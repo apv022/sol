@@ -39,6 +39,9 @@ const BundlePath = "/p/bundle"
 const (
 	maxPushBody    = 16 << 20 // bytes per POST /p/bundle
 	maxPushBundles = 1024     // bundles per POST /p/bundle
+	// relayBatchBytes bounds one relay POST, well under maxPushBody: ML-DSA bundles are tens of
+	// KB, so a count limit alone could exceed the body limit (or PushTimeout on a slow link).
+	relayBatchBytes = 2 << 20
 )
 
 // PushTimeout bounds one push of bundles to one peer.
@@ -135,15 +138,20 @@ func (m *Manager) relayAll(s *Session) {
 		}
 	}
 	for len(all) > 0 {
-		n := min(len(all), maxPushBundles)
+		n, size := 0, 0
+		for n < len(all) && n < maxPushBundles && (n == 0 || size+len(all[n]) <= relayBatchBytes) {
+			size += len(all[n])
+			n++
+		}
 		ctx, cancel := context.WithTimeout(m.ctx, PushTimeout)
 		err := PushBundles(ctx, s, all[:n])
 		cancel()
 		if err != nil {
-			if m.ctx.Err() == nil {
-				m.log.Debug("relaying contacts' bundles failed", "peer", short(s.peer.Device), "err", err)
+			if m.ctx.Err() != nil {
+				return
 			}
-			return
+			// One failed batch must not cost the sibling every other contact: go on.
+			m.log.Debug("relaying contacts' bundles failed", "peer", short(s.peer.Device), "err", err)
 		}
 		all = all[n:]
 	}

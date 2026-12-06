@@ -62,6 +62,10 @@ func solActions() ActionApp {
 			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"person", "privacy"}, Properties: map[string]*sol.Schema{
 				"person":  {Type: "string"},
 				"privacy": {Type: "string", Enum: enumOf([]string{"anonymous", "buddy"})}}}},
+		{Name: "sol.inbox.dismiss", Description: "Remove a notice, or an approval already answered, from the Inbox on this device (an open approval is approved or denied instead)",
+			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*sol.Schema{"id": {Type: "string"}}}},
+		{Name: "sol.inbox.clear", Description: "Remove every notice and answered approval from the Inbox on this device; open approvals, and approved ones whose result the asker has not collected yet, stay",
+			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object"}},
 		{Name: "sol.devices.list", Description: "List my devices: name, id, online, admin (holds the person key, can manage Sol), anchor, last seen",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "id", "online", "admin", "anchor", "last_seen"}},
 		// Destructive: an admin device can add and remove devices and sign for me, so an agent
@@ -232,14 +236,35 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 			}
 			res = p
 		}
+	case "sol.inbox.dismiss":
+		if c.DryRun {
+			res = map[string]any{"dry_run": true, "would_dismiss": args["id"]}
+		} else if err := d.dismissInbox(args["id"]); err != nil {
+			return nil, true, err
+		} else {
+			res = map[string]string{"dismissed": args["id"]}
+		}
+	case "sol.inbox.clear":
+		if c.DryRun {
+			res = map[string]any{"dry_run": true, "would_clear": "every notice and answered approval"}
+		} else if res, err = d.clearInbox(); err != nil {
+			return nil, true, err
+		}
 	case "sol.devices.list":
 		res = d.Devices()
 	case "sol.devices.set":
 		id := args["device"]
+		var named []string
 		for _, dv := range d.Devices() {
-			if strings.EqualFold(dv.Name, id) {
-				id = dv.ID
+			if strings.EqualFold(dv.Name, args["device"]) {
+				named = append(named, dv.ID)
 			}
+		}
+		switch {
+		case len(named) == 1:
+			id = named[0]
+		case len(named) > 1: // never guess which one gets the person key
+			return nil, true, sol.Errorf("bad_request", "several devices are called "+args["device"]+"; pass one of their IDs: "+strings.Join(named, ", "))
 		}
 		var p DevicePatch
 		if v, ok := args["name"]; ok {

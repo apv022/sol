@@ -4,3 +4,4 @@
 /android/build/
 /android/shots/
 /internal/runtime/bin/*/
+!internal/daemon/testdata/ed25519-era/**/*.log

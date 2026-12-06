@@ -133,7 +133,7 @@ func keysDir(dir string) string { return filepath.Join(dir, "keys") }
 // Init creates a data directory: the identity (a new person, or with Join a bare device key),
 // config.json and the builtin apps.
 func Init(dir string, o InitOptions) error {
-	if _, err := identity.Open(keysDir(dir)); err == nil {
+	if Initialised(dir) { // an Ed25519-era identity counts: Start upgrades it, Init must not touch it
 		return ErrExists
 	}
 	if o.Join && o.Config.DeviceName == "" {
@@ -339,6 +339,7 @@ type Daemon struct {
 	online   map[string]int       // person ID -> live sessions
 	since    map[string]time.Time // device ID -> when its live session came up
 	lastSeen map[string]time.Time // device or person ID -> when its last session ended (persisted: lastseen.json)
+	seenMu   sync.Mutex           // serializes lastseen.json writes (saveLastSeen)
 	settle   *time.Timer          // the second endpoint check after a network change
 
 	netMu sync.Mutex // serializes refreshEndpoints with itself and Close
@@ -930,6 +931,7 @@ func (d *Daemon) Close() error {
 	}
 	if d.Sessions != nil {
 		_ = d.Sessions.Close()
+		d.saveLastSeen() // the sessions that just ended (markSeen no longer writes)
 	}
 	if d.nodeLn != nil {
 		_ = d.nodeLn.Close()
@@ -960,13 +962,38 @@ func (d *Daemon) Close() error {
 }
 
 // markSeen records when a device and its person were last connected and saves it, so "last
-// seen" survives a restart. Only the end of a session writes (rare), never a heartbeat.
+// seen" survives a restart. Only the end of a session writes (rare), never a heartbeat. Once
+// the daemon is closing, sessions ending only update memory: Close saves once, so nothing is
+// written into the data directory after Close returns.
 func (d *Daemon) markSeen(did, pid string, at time.Time) {
 	d.mu.Lock()
 	d.lastSeen[did], d.lastSeen[pid] = at, at
+	d.mu.Unlock()
+	if d.ctx.Err() == nil {
+		d.saveLastSeen()
+	}
+}
+
+// saveLastSeen writes lastseen.json (0600, atomically). seenMu orders the snapshots and the
+// writes together, so an older snapshot never overwrites a newer file.
+func (d *Daemon) saveLastSeen() {
+	d.seenMu.Lock()
+	defer d.seenMu.Unlock()
+	d.mu.Lock()
 	b, _ := json.Marshal(d.lastSeen)
 	d.mu.Unlock()
 	if err := fsutil.WriteFileAtomic(filepath.Join(d.dir, "lastseen.json"), b, 0o600); err != nil {
 		d.log.Warn("saving last seen", "err", err)
 	}
+}
+
+// forgetSeen drops the last-seen times of ids (an unpaired contact and its devices, a removed
+// device): what the rest of the daemon forgets is not kept on disk either.
+func (d *Daemon) forgetSeen(ids ...string) {
+	d.mu.Lock()
+	for _, id := range ids {
+		delete(d.lastSeen, id)
+	}
+	d.mu.Unlock()
+	d.saveLastSeen()
 }

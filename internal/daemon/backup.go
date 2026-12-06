@@ -59,7 +59,7 @@ type RestoreOptions struct {
 // Restore sets up a fresh data directory from the recovery words after every device was lost:
 // a new device holding a new person key, under the same person ID. It runs without a daemon.
 func Restore(ctx context.Context, dir string, o RestoreOptions) error {
-	if _, err := identity.Open(keysDir(dir)); err == nil {
+	if Initialised(dir) { // an Ed25519-era identity counts too (Start upgrades it)
 		return ErrExists
 	}
 	if o.Log == nil {

@@ -466,8 +466,19 @@ func (s *Server) Answer(ctx context.Context, id string, approve bool) (json.RawM
 	return out, err
 }
 
+// pendingLocked reports whether an answered approval still owes its requester something: the
+// approved action is still running (no outcome yet), or its output waits to be collected
+// (in.results, at most resultTTL). Removing it then would lose the outcome. in.mu is held.
+func (in *inbox) pendingLocked(it item) bool {
+	if _, held := in.results[it.ID]; held {
+		return true
+	}
+	return it.Kind == "approval" && it.Answer == "approved" && it.Action != nil && it.Outcome == ""
+}
+
 // Dismiss removes a notice, or an approval already answered, from the inbox. An open approval
-// must be approved or denied instead.
+// must be approved or denied instead, and an approved one whose result its requester has not
+// collected yet stays until it has (pendingLocked).
 func (s *Server) Dismiss(id string) error {
 	in := s.inbox
 	in.mu.Lock()
@@ -479,6 +490,9 @@ func (s *Server) Dismiss(id string) error {
 		if it.Kind == "approval" && it.Answer == "" {
 			return sol.Errorf("conflict", "approve or deny it instead")
 		}
+		if in.pendingLocked(it) {
+			return sol.Errorf("conflict", "the app or agent that asked has not collected the result yet; dismiss it once it has (at most 10 minutes)")
+		}
 		in.dropLocked(id)
 		in.items = slices.Delete(in.items, i, i+1)
 		return in.saveLocked()
@@ -487,7 +501,8 @@ func (s *Server) Dismiss(id string) error {
 }
 
 // DismissAll removes every notice and every answered approval from the inbox ("clear all"),
-// leaving open approvals, which need an answer. It returns the ids it removed.
+// leaving open approvals, which need an answer, and approved ones whose result is still owed to
+// their requester (pendingLocked). It returns the ids it removed.
 func (s *Server) DismissAll() ([]string, error) {
 	in := s.inbox
 	in.mu.Lock()
@@ -495,7 +510,7 @@ func (s *Server) DismissAll() ([]string, error) {
 	var gone []string
 	keep := in.items[:0:0]
 	for _, it := range in.items {
-		if it.Kind == "approval" && it.Answer == "" {
+		if it.Kind == "approval" && it.Answer == "" || in.pendingLocked(it) {
 			keep = append(keep, it)
 			continue
 		}

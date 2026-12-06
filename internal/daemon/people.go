@@ -243,11 +243,14 @@ func (d *Daemon) dropContact(pub []byte) error {
 	if err := d.Contacts.RemoveContact(pub); err != nil {
 		return err
 	}
+	seen := []string{id}
 	if _, dl, ok := d.Cache.Latest(pub); ok {
 		for _, dv := range dl.Devices {
 			d.Sessions.Forget(dv.Ref())
+			seen = append(seen, identity.ID(dv.Ref()))
 		}
 	}
+	d.forgetSeen(seen...)
 	for _, s := range d.Sessions.Sessions() {
 		if bytes.Equal(s.Peer().Person, pub) {
 			s.Close()
@@ -413,6 +416,7 @@ func (d *Daemon) RemoveDevice(id string) error {
 		}
 		return err
 	}
+	d.forgetSeen(id)
 	d.emit(EvDevice, removed("id", id))
 	return nil
 }

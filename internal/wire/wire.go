@@ -5,7 +5,7 @@
 //	caller -> callee : ClientHello "SOLH" | u16 min | u16 max
 //	callee -> caller : Hello       "SOLH" | u16 min | u16 max | D_b | nonce_b | X25519_b | ML-KEM-768 ek_b
 //	caller -> callee : frame(Request JSON, with kx = X25519_a | ML-KEM ciphertext) | bframe(bundle_a)
-//	callee -> caller : 0x01 | bframe(bundle_b) | sig_b (64 bytes)
+//	callee -> caller : 0x01 | bframe(bundle_b) | sig_b (an ML-DSA-87 signature, identity.SignatureSize)
 //	                   or the callee closes without sending anything
 //
 // After the callee's reply every byte is end-to-end encrypted with keys from a hybrid
@@ -53,9 +53,9 @@ import (
 	"github.com/apv022/sol/internal/identity"
 )
 
-// The protocol versions this build speaks. Version 3 adds the post-quantum
-// key exchange and, like version 2 before it, is a clean break: there is no downgrade to a
-// version without it.
+// The protocol versions this build speaks. Version 3 added the
+// post-quantum key exchange and version 4 ML-DSA-87 signatures; each was a clean break, with no
+// downgrade to a version without them.
 const (
 	MinVersion = 4
 	MaxVersion = 4

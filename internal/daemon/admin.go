@@ -670,21 +670,9 @@ func (d *Daemon) adminHandler() http.Handler {
 	j("POST /admin/v1/inbox/{id}/approve", "inbox.approve", answer(true))
 	j("POST /admin/v1/inbox/{id}/deny", "inbox.deny", answer(false))
 	j("POST /admin/v1/inbox/{id}/dismiss", "inbox.dismiss", func(r *http.Request) (any, error) {
-		id := r.PathValue("id")
-		if err := d.API.Dismiss(id); err != nil {
-			return nil, err
-		}
-		d.emit(EvInbox, removed("id", id))
-		return nil, nil
+		return nil, d.dismissInbox(r.PathValue("id"))
 	})
-
-	j("POST /admin/v1/inbox/clear", "inbox.clear", func(r *http.Request) (any, error) {
-		ids, err := d.API.DismissAll()
-		for _, id := range ids {
-			d.emit(EvInbox, removed("id", id))
-		}
-		return map[string]int{"cleared": len(ids)}, err
-	})
+	j("POST /admin/v1/inbox/clear", "inbox.clear", func(r *http.Request) (any, error) { return d.clearInbox() })
 
 	// Actions (sol do).
 	j("GET /admin/v1/actions", "", func(r *http.Request) (any, error) {
@@ -1150,4 +1138,23 @@ func (c *Client) Upload(ctx context.Context, path string, body io.Reader, out an
 		return json.Unmarshal(b, out)
 	}
 	return nil
+}
+
+// dismissInbox removes one notice or answered approval (also the sol.inbox.dismiss action).
+func (d *Daemon) dismissInbox(id string) error {
+	if err := d.API.Dismiss(id); err != nil {
+		return err
+	}
+	d.emit(EvInbox, removed("id", id))
+	return nil
+}
+
+// clearInbox removes every notice and answered approval whose result nobody still waits for
+// (also the sol.inbox.clear action).
+func (d *Daemon) clearInbox() (map[string]int, error) {
+	ids, err := d.API.DismissAll()
+	for _, id := range ids {
+		d.emit(EvInbox, removed("id", id))
+	}
+	return map[string]int{"cleared": len(ids)}, err
 }

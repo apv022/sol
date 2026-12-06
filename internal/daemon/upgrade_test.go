@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -27,6 +28,13 @@ func TestUpgradeFromEd25519(t *testing.T) {
 	}
 	if !Initialised(dir) {
 		t.Fatal("an Ed25519-era directory is not seen as set up (it would start setup over it)")
+	}
+	cfgBefore, _ := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err := Init(dir, InitOptions{Name: "X", Device: "y"}); !errors.Is(err, ErrExists) {
+		t.Fatalf("init over an Ed25519-era identity: %v", err)
+	}
+	if cfgAfter, _ := os.ReadFile(filepath.Join(dir, "config.json")); string(cfgAfter) != string(cfgBefore) {
+		t.Fatal("init over an Ed25519-era identity rewrote config.json")
 	}
 	start := func() *Daemon {
 		d, err := Start(Options{Dir: dir, InProcessApps: true, Log: slog.New(slog.DiscardHandler)})
