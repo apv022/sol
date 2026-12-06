@@ -88,13 +88,16 @@ func (m *Manager) NoteNearby(device identity.Ref, addrs map[string]string) bool 
 }
 
 // NoteBLE records that a Bluetooth LE link to device waits at addr (transport.BLEAddr) and wakes
-// its keeper, which dials it if no IP path answers (ble ranks last). It reports false, and does
-// nothing, for a device that isn't kept or is an anonymous contact's.
+// its keeper, which dials it if no IP path answers (ble ranks last). The hint is kept even when
+// no keeper runs yet (a device that just started may learn of the link before its keepers are
+// up: dropping it would lose the link until the shell opens another), and a keeper that starts
+// within NearbyTTL uses it. It reports whether a keeper was woken; for an anonymous contact it
+// does nothing (Bluetooth would reveal where they are).
 func (m *Manager) NoteBLE(device identity.Ref, addr string) bool {
 	m.mu.Lock()
 	k := m.keepers[string(device)]
 	m.mu.Unlock()
-	if k == nil || m.Anonymous(k.person) {
+	if k != nil && m.Anonymous(k.person) {
 		return false
 	}
 	m.mu.Lock()
@@ -103,6 +106,9 @@ func (m *Manager) NoteBLE(device identity.Ref, addr string) bool {
 	}
 	m.bleHints[string(device)] = nearbyHint{addrs: map[string]string{"ble": addr}, at: time.Now()}
 	m.mu.Unlock()
+	if k == nil {
+		return false
+	}
 	k.poke()
 	return true
 }
