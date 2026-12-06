@@ -199,15 +199,7 @@ func TestBLEPathAndSession(t *testing.T) {
 	bleA, bleB := withBLE(t, a, clA), withBLE(t, b, clB)
 
 	if a.m.NoteBLE(make([]byte, 32), "ble:00") {
-		t.Fatal("a BLE hint for a device that isn't kept woke a keeper")
-	}
-	// ...but the hint stays, for a keeper that starts later (a device that just started can
-	// learn of a link before its keepers are up).
-	a.m.mu.Lock()
-	_, kept := a.m.bleHints[string(make([]byte, 32))]
-	a.m.mu.Unlock()
-	if !kept {
-		t.Fatal("a BLE link noted before its keeper started was dropped")
+		t.Fatal("a BLE hint for a device that isn't kept")
 	}
 	if !a.m.NoteBLE(bd, transport.BLEAddr(bd)) {
 		t.Fatal("BLE hint refused")

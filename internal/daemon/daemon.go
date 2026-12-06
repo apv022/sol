@@ -340,7 +340,6 @@ type Daemon struct {
 	since    map[string]time.Time // device ID -> when its live session came up
 	lastSeen map[string]time.Time // device or person ID -> when its last session ended (persisted: lastseen.json)
 	seenMu   sync.Mutex           // serializes lastseen.json writes (saveLastSeen)
-	seenLate bool                 // lastSeen changed while closing, not saved yet (d.mu)
 	settle   *time.Timer          // the second endpoint check after a network change
 
 	netMu sync.Mutex // serializes refreshEndpoints with itself and Close
@@ -932,12 +931,7 @@ func (d *Daemon) Close() error {
 	}
 	if d.Sessions != nil {
 		_ = d.Sessions.Close()
-		d.mu.Lock()
-		late := d.seenLate
-		d.mu.Unlock()
-		if late { // the sessions that ended while closing (markSeen no longer writes)
-			d.saveLastSeen()
-		}
+		d.saveLastSeen() // the sessions that just ended (markSeen no longer writes)
 	}
 	if d.nodeLn != nil {
 		_ = d.nodeLn.Close()
@@ -974,10 +968,8 @@ func (d *Daemon) Close() error {
 func (d *Daemon) markSeen(did, pid string, at time.Time) {
 	d.mu.Lock()
 	d.lastSeen[did], d.lastSeen[pid] = at, at
-	closing := d.ctx.Err() != nil
-	d.seenLate = d.seenLate || closing
 	d.mu.Unlock()
-	if !closing {
+	if d.ctx.Err() == nil {
 		d.saveLastSeen()
 	}
 }
