@@ -1,6 +1,36 @@
 # Changelog
 
-## Unreleased
+## v0.2.0-beta.6 (beta)
+
+- **Post-quantum signatures: every key is ML-DSA-87.** Device, person, recovery, agent and app
+  channel keys are now ML-DSA-87 (FIPS 204, NIST's highest level); Ed25519 is gone from Sol's own
+  keys. Together with the post-quantum encryption below, nothing Sol signs or sends rests on
+  elliptic curves any more (Tor's own onion keys are Tor's). This is protocol version 4: older Sol
+  versions cannot connect. **Your data comes along:** the first start upgrades the data folder in
+  place: same name and device name, your synced folder, settings, theme, notes, tasks and
+  calendars stay; the old identity is kept in `pre-pq/`. Redo by hand: pair your devices and
+  contacts again, make new agent keys, follow app channels again, write down your new backup
+  words. `sol status` and Settings show what is left.
+- **Post-quantum encryption, on every connection.** Sol now encrypts each connection end to end
+  itself, with keys from a hybrid X25519 + ML-KEM-768 exchange that the devices' signatures
+  cover, whatever carries it (direct, WireGuard, Tor, Bluetooth, Wi-Fi Direct). Traffic recorded
+  today stays unreadable to a future quantum computer. **This is protocol version 3: older Sol
+  versions can no longer connect, so update all your devices (desktop and Android) and tell your
+  contacts to update too.** 
+- **Make another device an admin.** Devices > a device > Can manage Sol (or `sol do
+  sol.devices.set --device phone --admin on`): it gets the person key over the encrypted session and
+  can then add and remove devices and change your profile. The device must be online. Turning it
+  off again makes it drop the key.
+- **`sol ssh [user@]person`.** SSH into a contact's computer through Sol, with no open port or
+  public address. They allow it with `sol service add ssh 22 --with you`; their own sshd still
+  decides who may log in. The host key is remembered per person.
+- **Inbox: Dismiss works, and Clear all.** Dismiss on a notice used to deny it instead of
+  removing it, so it stayed. Answered approvals can be dismissed too, and Clear all (`sol inbox
+  clear`) removes every notice and answered approval (open approvals stay).
+- **"Last seen" for people.** A contact who is offline now shows when they were last connected,
+  and that survives a restart (it was never filled in for people and was lost on restart).
+
+## v0.2.0-beta.5 (beta)
 
 - Linux: ignore netlink address notifications that only refresh IPv6 preferred/valid lifetimes,
   avoiding unnecessary Tor restarts when the usable addresses have not changed.

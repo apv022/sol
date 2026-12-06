@@ -288,7 +288,8 @@ func TestNewestBundle(t *testing.T) {
 	pairNodes(t, alice, bob)
 	// Alice's identity moves on after pairing; Bob's cache is behind.
 	time.Sleep(1100 * time.Millisecond) // seqs are floored at unix seconds
-	if _, err := alice.kr.AddDevice(bytes.Repeat([]byte{1}, 32), "x", 0, time.Now()); err != nil {
+	x, _ := identity.NewKey()
+	if _, err := alice.kr.AddDevice(x.PublicKey(), bytes.Repeat([]byte{9}, 32), "x", 0, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	b, err := bob.m.NewestBundle(context.Background(), alice.kr.Person())
@@ -320,17 +321,17 @@ func TestRecover(t *testing.T) {
 	cl.Start(ctx)
 	defer cl.Stop()
 	ts := []transport.Transport{cl}
-	pc, dl, err := Recover(ctx, ts, bob.kr.Endpoints(), nil, r)
+	pc, dl, err := Recover(ctx, ts, bob.kr.DevicePublic(), bob.kr.Endpoints(), nil, r)
 	want := mustBundle(t, alice.kr)
 	if err != nil || pc.Seq != want.Person.Seq || dl.Seq != want.Devices.Seq {
 		t.Fatalf("from a contact: %v (%d %d)", err, pc.Seq, dl.Seq)
 	}
 	// Alice's own device answers too.
-	if pc, _, err = Recover(ctx, ts, alice.kr.Endpoints(), nil, r); err != nil || pc.Seq != want.Person.Seq {
+	if pc, _, err = Recover(ctx, ts, alice.kr.DevicePublic(), alice.kr.Endpoints(), nil, r); err != nil || pc.Seq != want.Person.Seq {
 		t.Fatalf("from my own device: %v", err)
 	}
 	// Carol never paired with Alice: nothing, and nothing sent.
-	if _, _, err := Recover(ctx, ts, carol.kr.Endpoints(), nil, r); !errors.Is(err, ErrNothingKnown) {
+	if _, _, err := Recover(ctx, ts, carol.kr.DevicePublic(), carol.kr.Endpoints(), nil, r); !errors.Is(err, ErrNothingKnown) {
 		t.Fatalf("stranger: %v", err)
 	}
 }

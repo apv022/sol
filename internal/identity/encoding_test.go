@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
 	"testing"
@@ -28,14 +27,15 @@ func TestEncodingGolden(t *testing.T) {
 // Expected bytes computed independently (Python struct.pack) from the
 // IDENTITY.md grammar.
 func TestSignedBodyGolden(t *testing.T) {
-	pc := PersonCert{Person: bytes.Repeat([]byte{1}, 32), Seq: 1, Key: bytes.Repeat([]byte{2}, 32), Issued: 2, Name: "A"}
-	const wantPC = "00000012736f6c20706572736f6e2d63657274207631000000200101010101010101010101010101010101010101010101010101010101010101000000000000000100000020020202020202020202020202020202020202020202020202020202020202020200000000000000020000000141"
+	// Short stand-ins for the keys: Body encodes fields as they are; check() is what sizes them.
+	pc := PersonCert{Person: bytes.Repeat([]byte{1}, 32), Root: bytes.Repeat([]byte{4}, 8), Seq: 1, Key: bytes.Repeat([]byte{2}, 8), Issued: 2, Name: "A"}
+	const wantPC = "00000012736f6c20706572736f6e2d63657274207632000000200101010101010101010101010101010101010101010101010101010101010101000000080404040404040404000000000000000100000008020202020202020200000000000000020000000141"
 	if got := hex.EncodeToString(pc.Body()); got != wantPC {
 		t.Fatalf("person cert body\ngot  %s\nwant %s", got, wantPC)
 	}
 	dl := DeviceList{Person: bytes.Repeat([]byte{1}, 32), Seq: 7,
 		Devices: []Device{{Key: bytes.Repeat([]byte{3}, 32), Name: "pc", Flags: FlagAdmin | FlagAnchor, Added: 9}}}
-	const wantDL = "00000012736f6c206465766963652d6c6973742076310000002001010101010101010101010101010101010101010101010101010101010101010000000000000007000000000000000100000020030303030303030303030303030303030303030303030303030303030303030300000002706300000000000000030000000000000009"
+	const wantDL = "00000012736f6c206465766963652d6c697374207632000000200101010101010101010101010101010101010101010101010101010101010101000000000000000700000000000000010000002003030303030303030303030303030303030303030303030303030303030303030000000000000002706300000000000000030000000000000009"
 	if got := hex.EncodeToString(dl.Body()); got != wantDL {
 		t.Fatalf("device list body\ngot  %s\nwant %s", got, wantDL)
 	}
@@ -66,7 +66,8 @@ func TestDecodeRejects(t *testing.T) {
 }
 
 func TestIDs(t *testing.T) {
-	pub, _, _ := ed25519.GenerateKey(nil)
+	k, _ := NewKey()
+	pub := k.Ref()
 	id := ID(pub)
 	if len(id) != IDLen || id != NodeID(pub) {
 		t.Fatalf("bad id %q", id)

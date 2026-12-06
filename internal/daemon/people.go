@@ -60,6 +60,9 @@ type PersonInfo struct {
 	// default address label derived from their name, and UIs show Name.
 	Renamed bool `json:"renamed,omitempty"`
 	Online  bool `json:"online"`
+	// LastSeen is when one of their devices was last connected (absent: never since this
+	// device started recording); while Online it is now.
+	LastSeen time.Time `json:"last_seen,omitzero"`
 	// Anonymous: reached over Tor only, both ways; they only ever learn my onion addresses.
 	Anonymous    bool         `json:"anonymous"`
 	Devices      []sol.Device `json:"devices"`
@@ -118,6 +121,12 @@ func (d *Daemon) person(id string) (PersonInfo, bool) {
 	pi := PersonInfo{ID: c.ID, Name: c.Name, Petname: c.Petname, Online: c.Online, Devices: c.Devices,
 		SharesWithMe: []ShareRef{}, IShare: []ShareRef{}}
 	pi.Renamed = d.pets.get(id) != ""
+	d.mu.Lock()
+	pi.LastSeen = d.lastSeen[id]
+	d.mu.Unlock()
+	if pi.Online {
+		pi.LastSeen = time.Now().UTC()
+	}
 	pi.DisplayName, pi.NameSource, pi.ProfileName, pi.Avatar = d.shownName(id, c.Name, c.Petname, pi.Renamed)
 	if pub, err := identity.ParseID(c.ID); err == nil {
 		pi.Anonymous = d.Contacts.Anonymous(pub)
@@ -236,7 +245,7 @@ func (d *Daemon) dropContact(pub []byte) error {
 	}
 	if _, dl, ok := d.Cache.Latest(pub); ok {
 		for _, dv := range dl.Devices {
-			d.Sessions.Forget(dv.Key)
+			d.Sessions.Forget(dv.Ref())
 		}
 	}
 	for _, s := range d.Sessions.Sessions() {
@@ -275,12 +284,12 @@ func (d *Daemon) Devices() []DeviceInfo {
 	}
 	mine := d.Keyring.DevicePublic()
 	for _, dv := range b.Devices.Devices {
-		this := bytes.Equal(dv.Key, mine)
-		di := DeviceInfo{ID: identity.ID(dv.Key), Name: dv.Name, Admin: dv.Admin(), Anchor: dv.Anchor(), This: this}
+		this := dv.Ref().Equal(mine)
+		di := DeviceInfo{ID: identity.ID(dv.Ref()), Name: dv.Name, Admin: dv.Admin(), Anchor: dv.Anchor(), This: this}
 		if dv.Added > 0 {
 			di.Added = time.Unix(int64(dv.Added), 0).UTC()
 		}
-		if s, ok := d.Sessions.Session(dv.Key); this || ok && s.Alive() {
+		if s, ok := d.Sessions.Session(dv.Ref()); this || ok && s.Alive() {
 			di.Online = true
 		}
 		d.mu.Lock()
@@ -301,9 +310,15 @@ type DevicePatch struct {
 	Admin  *bool   `json:"admin"`
 }
 
-// UpdateDevice renames a device or marks it an anchor (admin devices only: it re-signs my
-// device list). Changing who is an admin needs handing P over, which is not built yet.
-func (d *Daemon) UpdateDevice(id string, p DevicePatch) (DeviceInfo, error) {
+// AdminGrantTimeout bounds handing the person key to a device becoming an admin.
+var AdminGrantTimeout = 30 * time.Second
+
+// UpdateDevice renames a device, marks it an anchor, or makes it an admin or not (admin
+// devices only: it re-signs my device list). Making a device an admin hands it the person
+// key P over our end-to-end encrypted session, so it must be online; if the handover fails the
+// list is put back. Making one not an admin re-signs the list without the flag, and the device
+// lets go of P when it adopts it; a lost device is cut off by rotating P with the words.
+func (d *Daemon) UpdateDevice(ctx context.Context, id string, p DevicePatch) (DeviceInfo, error) {
 	if !d.Keyring.IsAdmin() {
 		return DeviceInfo{}, sol.Errorf("forbidden", "only an admin device can change the device list")
 	}
@@ -319,10 +334,18 @@ func (d *Daemon) UpdateDevice(id string, p DevicePatch) (DeviceInfo, error) {
 	if !ok {
 		return DeviceInfo{}, sol.Errorf("not_found", "no such device")
 	}
-	if p.Admin != nil && *p.Admin != dv.Admin() {
-		return DeviceInfo{}, sol.Errorf("not_implemented", "making a device an admin (or not) needs handing over the person key, which is not built yet")
-	}
+	this := bytes.Equal(pub, d.Keyring.DevicePublic())
 	flags := dv.Flags
+	promote := p.Admin != nil && *p.Admin && !dv.Admin()
+	if p.Admin != nil && !*p.Admin && dv.Admin() {
+		if this {
+			return DeviceInfo{}, sol.Errorf("bad_request", "this device cannot stop being an admin itself: do it from another admin device")
+		}
+		flags &^= identity.FlagAdmin
+	}
+	if promote {
+		flags |= identity.FlagAdmin
+	}
 	if p.Anchor != nil {
 		if *p.Anchor {
 			flags |= identity.FlagAnchor
@@ -340,8 +363,21 @@ func (d *Daemon) UpdateDevice(id string, p DevicePatch) (DeviceInfo, error) {
 	if name == dv.Name && flags == dv.Flags {
 		return d.device(id), nil
 	}
-	if _, err := d.Keyring.AddDevice(pub, name, flags, time.Now()); err != nil {
+	if _, err := d.Keyring.AddDevice(dv.Key, dv.Pair, name, flags, time.Now()); err != nil {
 		return DeviceInfo{}, err
+	}
+	if promote {
+		gctx, cancel := context.WithTimeout(ctx, AdminGrantTimeout)
+		err := d.Sessions.GrantAdmin(gctx, pub)
+		cancel()
+		if err != nil {
+			// Never leave a list naming an admin that does not hold P.
+			if _, rerr := d.Keyring.AddDevice(dv.Key, dv.Pair, dv.Name, dv.Flags, time.Now()); rerr != nil {
+				d.log.Warn("putting the device list back after a failed admin handover", "err", rerr)
+			}
+			d.Sessions.BundleChanged()
+			return DeviceInfo{}, sol.Errorf("unavailable", dv.Name+" could not take the person key (it must be online): "+err.Error())
+		}
 	}
 	d.Sessions.BundleChanged() // contacts and my other devices see the new name or flags now
 	di := d.device(id)
@@ -431,7 +467,7 @@ func (d *Daemon) peerApp(w http.ResponseWriter, r *http.Request, person, app, or
 	}
 	var ss *session.Session
 	for _, dv := range dl.Devices {
-		if s, ok := d.Sessions.Session(dv.Key); ok && s.Alive() {
+		if s, ok := d.Sessions.Session(dv.Ref()); ok && s.Alive() {
 			ss = s
 			break
 		}
@@ -439,7 +475,7 @@ func (d *Daemon) peerApp(w http.ResponseWriter, r *http.Request, person, app, or
 	if ss == nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		for _, dv := range dl.Devices {
-			if s, err := d.Sessions.Connect(ctx, pub, dv.Key); err == nil {
+			if s, err := d.Sessions.Connect(ctx, pub, dv.Ref()); err == nil {
 				ss = s
 				break
 			}

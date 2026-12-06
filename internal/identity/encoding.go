@@ -15,8 +15,8 @@ import (
 var errMalformed = errors.New("identity: malformed encoding")
 
 // maxField bounds a single lp field on decode, so a hostile peer cannot make
-// us allocate much. Signed objects are small.
-const maxField = 64 << 10
+// us allocate much. A device list carries an ML-DSA-87 key (2.6 KB) per device.
+const maxField = 1 << 20
 
 // enc appends fields to a byte string.
 type enc struct{ b []byte }

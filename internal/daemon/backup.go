@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"log/slog"
 	"strings"
@@ -100,12 +99,8 @@ func Restore(ctx context.Context, dir string, o RestoreOptions) error {
 
 // recoverFrom asks the device of o.From for the newest identity state of r's person, over the
 // configured transports (listening only on loopback while it runs).
-func recoverFrom(ctx context.Context, dir string, o RestoreOptions, r ed25519.PrivateKey) (identity.PersonCert, identity.DeviceList, error) {
+func recoverFrom(ctx context.Context, dir string, o RestoreOptions, r identity.PrivateKey) (identity.PersonCert, identity.DeviceList, error) {
 	l, err := pairing.ParseLink(o.From)
-	if err != nil {
-		return identity.PersonCert{}, identity.DeviceList{}, err
-	}
-	_, dk, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		return identity.PersonCert{}, identity.DeviceList{}, err
 	}
@@ -114,7 +109,7 @@ func recoverFrom(ctx context.Context, dir string, o RestoreOptions, r ed25519.Pr
 		tc.Listen, tc.Advertise = "127.0.0.1:0", nil
 		tcs[i] = tc
 	}
-	ts := newTransports(dir, tcs, dk, nil, o.Config.TorBin, o.Log)
+	ts := newTransports(dir, tcs, nil, o.Config.TorBin, o.Log)
 	for _, t := range ts {
 		if err := t.Start(ctx); err != nil {
 			o.Log.Warn("transport did not start", "transport", t.Name(), "err", err)
@@ -123,7 +118,7 @@ func recoverFrom(ctx context.Context, dir string, o RestoreOptions, r ed25519.Pr
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	pc, dl, err := session.Recover(ctx, ts, l.Endpoints, l.Secret, r)
+	pc, dl, err := session.Recover(ctx, ts, l.Device, l.Endpoints, l.Secret, r)
 	if errors.Is(err, session.ErrNothingKnown) {
 		return pc, dl, errors.New("daemon: that device knows nothing of this person (is it yours, or a contact's?)")
 	}

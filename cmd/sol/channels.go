@@ -107,7 +107,7 @@ func channelCmd(args []string) error {
 		if err := c.Do(ctx, "GET", "/admin/v1/channels/hosted", nil, &hosted); err != nil {
 			return err
 		}
-		ch := identity.ID(r.Channel)
+		ch := identity.ID(r.Channel.Ref())
 		mine := *name != ""
 		for _, h := range hosted {
 			if h.Channel == ch {

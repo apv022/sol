@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,10 +11,10 @@ import (
 
 // Context strings: the first field of every signed object (IDENTITY.md).
 const (
-	ctxPersonCert = "sol person-cert v1"
-	ctxDeviceList = "sol device-list v1"
-	ctxAgentCert  = "sol agent-cert v1"
-	ctxEndpoints  = "sol endpoints v1"
+	ctxPersonCert = "sol person-cert v2"
+	ctxDeviceList = "sol device-list v2"
+	ctxAgentCert  = "sol agent-cert v2"
+	ctxEndpoints  = "sol endpoints v2"
 )
 
 // Device list flags.
@@ -55,9 +54,16 @@ func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
 
-func checkKey(k ed25519.PublicKey, what string) error {
-	if len(k) != ed25519.PublicKeySize {
-		return invalid("%s key must be %d bytes", what, ed25519.PublicKeySize)
+func checkKey(k PublicKey, what string) error {
+	if len(k) != PublicKeySize {
+		return invalid("%s key must be %d bytes", what, PublicKeySize)
+	}
+	return nil
+}
+
+func checkRef(r Ref, what string) error {
+	if len(r) != RefSize {
+		return invalid("%s must be a %d-byte key reference", what, RefSize)
 	}
 	return nil
 }
@@ -70,18 +76,18 @@ func checkText(s, what string, max int) error {
 }
 
 // sign signs body with priv after checking priv belongs to want.
-func sign(priv ed25519.PrivateKey, want ed25519.PublicKey, body []byte) ([]byte, error) {
-	if len(priv) != ed25519.PrivateKeySize {
-		return nil, invalid("private key must be %d bytes", ed25519.PrivateKeySize)
+func sign(priv PrivateKey, want PublicKey, body []byte) ([]byte, error) {
+	if priv.IsZero() {
+		return nil, invalid("no private key")
 	}
-	if !bytes.Equal(priv.Public().(ed25519.PublicKey), want) {
+	if !bytes.Equal(priv.PublicKey(), want) {
 		return nil, invalid("signing key does not match the signer named in the object")
 	}
-	return ed25519.Sign(priv, body), nil
+	return priv.SignMsg(body)
 }
 
-func verifySig(pub ed25519.PublicKey, body, sig []byte) error {
-	if len(pub) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize || !ed25519.Verify(pub, body, sig) {
+func verifySig(pub PublicKey, body, sig []byte) error {
+	if !pub.Verify(body, sig) {
 		return ErrBadSignature
 	}
 	return nil
@@ -102,22 +108,32 @@ func unmarshalSigned(b []byte) (body, sig []byte, err error) {
 	return body, sig, d.done()
 }
 
-// keyField reads an lp field that must be an ed25519 public key.
-func keyField(d *dec) ed25519.PublicKey {
+// keyField reads an lp field that must be a public key.
+func keyField(d *dec) PublicKey {
 	k := d.lp()
-	if d.err == nil && len(k) != ed25519.PublicKeySize {
+	if d.err == nil && len(k) != PublicKeySize {
 		d.fail()
 	}
-	return ed25519.PublicKey(k)
+	return PublicKey(k)
 }
 
-// PersonCert names the current person key P of the person whose ID is R's
-// public key. Signed by R. The highest Seq wins.
+// refField reads an lp field that must be a Ref.
+func refField(d *dec) Ref {
+	r := d.lp()
+	if d.err == nil && len(r) != RefSize {
+		d.fail()
+	}
+	return Ref(r)
+}
+
+// PersonCert names the current person key P of the person whose ID is the Ref of R's public
+// key. Signed by R. The highest Seq wins.
 type PersonCert struct {
-	Person ed25519.PublicKey // R_pub: the person ID
+	Person Ref       // Ref(R_pub): the person ID
+	Root   PublicKey // R_pub
 	Seq    uint64
-	Key    ed25519.PublicKey // P_pub
-	Issued uint64            // unix seconds
+	Key    PublicKey // P_pub
+	Issued uint64    // unix seconds
 	Name   string
 	Sig    []byte
 }
@@ -127,6 +143,7 @@ func (c PersonCert) Body() []byte {
 	var e enc
 	e.str(ctxPersonCert)
 	e.lp(c.Person)
+	e.lp(c.Root)
 	e.u64(c.Seq)
 	e.lp(c.Key)
 	e.u64(c.Issued)
@@ -135,8 +152,11 @@ func (c PersonCert) Body() []byte {
 }
 
 func (c PersonCert) check() error {
-	if err := checkKey(c.Person, "person"); err != nil {
+	if err := checkKey(c.Root, "person root"); err != nil {
 		return err
+	}
+	if !c.Root.Ref().Equal(c.Person) {
+		return invalid("person ID is not the root key's reference")
 	}
 	if err := checkKey(c.Key, "person-cert P"); err != nil {
 		return err
@@ -145,11 +165,11 @@ func (c PersonCert) check() error {
 }
 
 // Sign fills Sig using r, which must be the key named in c.Person.
-func (c *PersonCert) Sign(r ed25519.PrivateKey) error {
+func (c *PersonCert) Sign(r PrivateKey) error {
 	if err := c.check(); err != nil {
 		return err
 	}
-	sig, err := sign(r, c.Person, c.Body())
+	sig, err := sign(r, c.Root, c.Body())
 	c.Sig = sig
 	return err
 }
@@ -159,7 +179,7 @@ func (c PersonCert) Verify() error {
 	if err := c.check(); err != nil {
 		return err
 	}
-	return verifySig(c.Person, c.Body(), c.Sig)
+	return verifySig(c.Root, c.Body(), c.Sig)
 }
 
 // Marshal returns the wire form: lp(body) | lp(sig).
@@ -173,17 +193,23 @@ func ParsePersonCert(b []byte) (PersonCert, error) {
 	}
 	d := dec{b: body}
 	d.expect(ctxPersonCert)
-	c := PersonCert{Person: keyField(&d), Seq: d.u64(), Key: keyField(&d), Issued: d.u64(), Name: d.str(), Sig: sig}
+	c := PersonCert{Person: refField(&d), Root: keyField(&d), Seq: d.u64(), Key: keyField(&d), Issued: d.u64(), Name: d.str(), Sig: sig}
 	return c, d.done()
 }
 
 // Device is one entry of a device list.
 type Device struct {
-	Key   ed25519.PublicKey // D_pub
+	Key PublicKey // D_pub: the full key, so anyone holding the list can check D's signatures
+	// Pair is the device's X25519 pair key (as in its endpoint record), so anyone holding the
+	// list can derive the Tor access and nearby keys it shares with the device.
+	Pair  []byte
 	Name  string
 	Flags uint64 // FlagAdmin, FlagAnchor; unknown bits are kept and ignored
 	Added uint64 // unix seconds
 }
+
+// Ref returns the device's Ref (its ID's bytes).
+func (d Device) Ref() Ref { return d.Key.Ref() }
 
 // Admin reports whether the device holds P.
 func (d Device) Admin() bool { return d.Flags&FlagAdmin != 0 }
@@ -194,7 +220,7 @@ func (d Device) Anchor() bool { return d.Flags&FlagAnchor != 0 }
 // DeviceList is the set of devices that belong to a person. Signed by P.
 // The highest Seq wins; a device not in the latest list is not the person's.
 type DeviceList struct {
-	Person  ed25519.PublicKey // R_pub
+	Person  Ref // the person ID
 	Seq     uint64
 	Devices []Device
 	Sig     []byte
@@ -209,6 +235,7 @@ func (l DeviceList) Body() []byte {
 	e.count(len(l.Devices))
 	for _, d := range l.Devices {
 		e.lp(d.Key)
+		e.lp(d.Pair)
 		e.str(d.Name)
 		e.u64(d.Flags)
 		e.u64(d.Added)
@@ -217,7 +244,7 @@ func (l DeviceList) Body() []byte {
 }
 
 func (l DeviceList) check() error {
-	if err := checkKey(l.Person, "person"); err != nil {
+	if err := checkRef(l.Person, "person"); err != nil {
 		return err
 	}
 	if len(l.Devices) > MaxDevices {
@@ -227,6 +254,9 @@ func (l DeviceList) check() error {
 	for _, d := range l.Devices {
 		if err := checkKey(d.Key, "device"); err != nil {
 			return err
+		}
+		if len(d.Pair) != 32 {
+			return invalid("device pair key must be 32 bytes")
 		}
 		if err := checkText(d.Name, "device name", MaxNameLen); err != nil {
 			return err
@@ -240,30 +270,31 @@ func (l DeviceList) check() error {
 }
 
 // Sign fills Sig using p, the current person key.
-func (l *DeviceList) Sign(p ed25519.PrivateKey) error {
+func (l *DeviceList) Sign(p PrivateKey) error {
 	if err := l.check(); err != nil {
 		return err
 	}
-	if len(p) != ed25519.PrivateKeySize {
-		return invalid("private key must be %d bytes", ed25519.PrivateKeySize)
+	if p.IsZero() {
+		return invalid("no private key")
 	}
-	l.Sig = ed25519.Sign(p, l.Body())
-	return nil
+	sig, err := p.SignMsg(l.Body())
+	l.Sig = sig
+	return err
 }
 
 // Verify checks the list is well formed and signed by the person key p
 // (taken from a verified PersonCert for the same person).
-func (l DeviceList) Verify(p ed25519.PublicKey) error {
+func (l DeviceList) Verify(p PublicKey) error {
 	if err := l.check(); err != nil {
 		return err
 	}
 	return verifySig(p, l.Body(), l.Sig)
 }
 
-// Find returns the entry for device key d.
-func (l DeviceList) Find(d ed25519.PublicKey) (Device, bool) {
+// Find returns the entry for device d.
+func (l DeviceList) Find(d Ref) (Device, bool) {
 	for _, x := range l.Devices {
-		if bytes.Equal(x.Key, d) {
+		if x.Ref().Equal(d) {
 			return x, true
 		}
 	}
@@ -281,10 +312,10 @@ func ParseDeviceList(b []byte) (DeviceList, error) {
 	}
 	d := dec{b: body}
 	d.expect(ctxDeviceList)
-	l := DeviceList{Person: keyField(&d), Seq: d.u64(), Sig: sig}
+	l := DeviceList{Person: refField(&d), Seq: d.u64(), Sig: sig}
 	n := d.count(MaxDevices)
 	for i := 0; i < n && d.err == nil; i++ {
-		l.Devices = append(l.Devices, Device{Key: keyField(&d), Name: d.str(), Flags: d.u64(), Added: d.u64()})
+		l.Devices = append(l.Devices, Device{Key: keyField(&d), Pair: d.lp(), Name: d.str(), Flags: d.u64(), Added: d.u64()})
 	}
 	return l, d.done()
 }
@@ -292,9 +323,9 @@ func ParseDeviceList(b []byte) (DeviceList, error) {
 // AgentCert authorizes agent key G to act for the person through device D,
 // within Scopes, until Expires. Signed by D.
 type AgentCert struct {
-	Person  ed25519.PublicKey // R_pub
-	Device  ed25519.PublicKey // D_pub, the signer
-	Agent   ed25519.PublicKey // G_pub
+	Person  Ref       // the person ID
+	Device  PublicKey // D_pub, the signer
+	Agent   PublicKey // G_pub
 	Name    string
 	Issued  uint64   // unix seconds
 	Expires uint64   // unix seconds, at most MaxAgentTTL after Issued
@@ -320,13 +351,14 @@ func (c AgentCert) Body() []byte {
 }
 
 func (c AgentCert) check() error {
-	for _, k := range []struct {
-		k    ed25519.PublicKey
-		what string
-	}{{c.Person, "person"}, {c.Device, "device"}, {c.Agent, "agent"}} {
-		if err := checkKey(k.k, k.what); err != nil {
-			return err
-		}
+	if err := checkRef(c.Person, "person"); err != nil {
+		return err
+	}
+	if err := checkKey(c.Device, "device"); err != nil {
+		return err
+	}
+	if err := checkKey(c.Agent, "agent"); err != nil {
+		return err
 	}
 	if err := checkText(c.Name, "agent name", MaxNameLen); err != nil {
 		return err
@@ -352,7 +384,7 @@ func (c AgentCert) check() error {
 }
 
 // Sign fills Sig using d, which must be the key named in c.Device.
-func (c *AgentCert) Sign(d ed25519.PrivateKey) error {
+func (c *AgentCert) Sign(d PrivateKey) error {
 	if err := c.check(); err != nil {
 		return err
 	}
@@ -389,7 +421,7 @@ func ParseAgentCert(b []byte) (AgentCert, error) {
 	}
 	d := dec{b: body}
 	d.expect(ctxAgentCert)
-	c := AgentCert{Person: keyField(&d), Device: keyField(&d), Agent: keyField(&d), Name: d.str(),
+	c := AgentCert{Person: refField(&d), Device: keyField(&d), Agent: keyField(&d), Name: d.str(),
 		Issued: d.u64(), Expires: d.u64(), Sig: sig}
 	n := d.count(MaxScopes)
 	for i := 0; i < n && d.err == nil; i++ {
@@ -408,8 +440,11 @@ type Endpoint struct {
 // EndpointRecord says where a device can be reached. Signed by that device.
 // The highest Seq wins.
 type EndpointRecord struct {
-	Device    ed25519.PublicKey // D_pub, the signer
-	Seq       uint64
+	Device PublicKey // D_pub, the signer
+	Seq    uint64
+	// Pair is the device's static X25519 public key: two devices derive the keys they share
+	// for Tor client authorization and nearby beacons from it (toraccess.go, nearby.go).
+	Pair      []byte
 	Endpoints []Endpoint
 	Sig       []byte
 }
@@ -420,6 +455,7 @@ func (r EndpointRecord) Body() []byte {
 	e.str(ctxEndpoints)
 	e.lp(r.Device)
 	e.u64(r.Seq)
+	e.lp(r.Pair)
 	e.count(len(r.Endpoints))
 	for _, ep := range r.Endpoints {
 		e.str(ep.Transport)
@@ -432,6 +468,9 @@ func (r EndpointRecord) Body() []byte {
 func (r EndpointRecord) check() error {
 	if err := checkKey(r.Device, "device"); err != nil {
 		return err
+	}
+	if len(r.Pair) != 0 && len(r.Pair) != 32 {
+		return invalid("pair key must be 32 bytes")
 	}
 	if len(r.Endpoints) > MaxEndpoints {
 		return invalid("more than %d endpoints", MaxEndpoints)
@@ -447,7 +486,7 @@ func (r EndpointRecord) check() error {
 }
 
 // Sign fills Sig using d, which must be the key named in r.Device.
-func (r *EndpointRecord) Sign(d ed25519.PrivateKey) error {
+func (r *EndpointRecord) Sign(d PrivateKey) error {
 	if err := r.check(); err != nil {
 		return err
 	}
@@ -475,7 +514,10 @@ func ParseEndpointRecord(b []byte) (EndpointRecord, error) {
 	}
 	d := dec{b: body}
 	d.expect(ctxEndpoints)
-	r := EndpointRecord{Device: keyField(&d), Seq: d.u64(), Sig: sig}
+	r := EndpointRecord{Device: keyField(&d), Seq: d.u64(), Pair: d.lp(), Sig: sig}
+	if len(r.Pair) == 0 {
+		r.Pair = nil
+	}
 	n := d.count(MaxEndpoints)
 	for i := 0; i < n && d.err == nil; i++ {
 		r.Endpoints = append(r.Endpoints, Endpoint{Transport: d.str(), Address: d.str(), Access: d.str()})

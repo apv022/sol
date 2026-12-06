@@ -1,4 +1,4 @@
-# Wire protocol, version 2
+# Wire protocol, version 4
 
 Status: spec for tickets C3–C5. Builds on the PoC handshake (`~/solbak/docs/PROTOCOL.md`, version
 1), keeping its good properties: silent to scanners, no clocks, fresh challenges, transport
@@ -6,12 +6,22 @@ agnostic, version negotiated in the first 8 bytes. New in v2: **both** sides pro
 identities are people (via [IDENTITY.md](IDENTITY.md)), and a connection becomes a long-lived,
 multiplexed **session** instead of one stream per request.
 
-Clean break: this build speaks only version 2. A v1 node gets the standard "update Sol" answer
-from the hello prefix, nothing more.
+Version 3 (2026-12) added **post-quantum end-to-end encryption** of every connection (§Post-quantum
+encryption), independent of the transport; version 4 made every signature ML-DSA-87
+([PQ_IDENTITY.md](PQ_IDENTITY.md)): `D_a`, `D_b`, `R_pub` in the handshake are ML-DSA-87 public
+keys (2592 bytes), signatures are 4627 bytes, and a Request frame may be up to 65535 bytes.
+Clean break again: this build speaks only version 4. An older node gets the standard "update Sol"
+answer from the hello prefix, nothing more, so all of
+a person's devices (desktop and the Android app, which run the same node) and their contacts must
+update together. There is no downgrade to a version without the post-quantum exchange.
 
 ## Transports underneath
 
-The handshake runs on any byte stream. Confidentiality comes from the transport:
+The handshake runs on any byte stream. Since version 3 confidentiality no longer depends on the
+transport: every session is end-to-end encrypted by Sol itself (§Post-quantum encryption), and the
+transport's own encryption below is a second layer. That matters because all of these rest on
+elliptic curves (X25519), which a quantum computer breaks: traffic recorded today could be read
+later. TLS direct also negotiates Go's hybrid X25519MLKEM768 by default.
 
 | Transport | Encryption | Used for |
 |---|---|---|
@@ -61,8 +71,8 @@ descriptor to nobody else, so a stranger who learns the address can't even tell 
 are derived, never sent: for owner device `O` and client device `C`,
 
 ```
-shared = X25519(x(D_O), x(D_C))   x() = the Ed25519 key in Montgomery form (both sides can compute it)
-key    = X25519 private key SHA-256("sol tor access v1" | O_pub | C_pub | shared)
+shared = X25519(pair_O, pair_C)   pair = the device's X25519 pair key, in its device-list entry
+key    = X25519 private key SHA-256("sol tor access v2" | Ref(O) | Ref(C) | shared)
 ```
 
 `O` lists the public half, `C` installs the private half (`ONION_CLIENT_AUTH_ADD`) before dialing.
@@ -85,15 +95,16 @@ identity bundle, is `u32 len | bytes` (1..1 MiB). The handshake must finish with
 
 ```
 caller                                         callee
- | ClientHello "SOLH" | u16 min | u16 max        |   min=max=2 in this build
+ | ClientHello "SOLH" | u16 min | u16 max        |   min=max=4 in this build
  |---------------------------------------------->|   anything else: close, send nothing
  | Hello "SOLH" | min | max | D_b | nonce_b      |   no common version: 8-byte prefix, close
+ |       | X25519_b (32) | ML-KEM-768 ek_b (1184)|
  |<----------------------------------------------|
  | Request frame (JSON) + identity bundle frame  |
  |---------------------------------------------->|   verify chain + sig, then decide
  | Accept: 0x01 | frame: identity bundle | sig_b |   or close with nothing sent
  |<----------------------------------------------|
- |============ session (mux) or result ==========|
+ |== AES-256-GCM records: session (mux) or result =|
 ```
 
 `D_b` is the callee's 32-byte device public key; nonces are 32 random bytes.
@@ -102,13 +113,14 @@ caller                                         callee
 
 | Field | Meaning |
 |---|---|
-| `v` | negotiated version (2) |
+| `v` | negotiated version (4) |
 | `op` | `session`, `pair` (add a person), `join` (add my device), `recover`, `probe` (check a path) |
 | `device` | caller's device public key `D_a` (base64) |
 | `nonce` | caller's 32-byte nonce `nonce_a` (base64) |
 | `secret` | one-time secret, `pair` and `join` only |
 | `name` | `join` only: the joining device's display name (optional) |
 | `person`, `rsig` | `recover` only: `R_pub`, and R's signature of `T` |
+| `kx` | caller's key exchange: X25519_a (32) \| ML-KEM-768 ciphertext to `ek_b` (1088), base64 |
 | `sig` | caller's signature (below) |
 
 The identity bundle frame follows (IDENTITY.md §The identity bundle), binary encoded.
@@ -117,14 +129,37 @@ The identity bundle frame follows (IDENTITY.md §The identity bundle), binary en
 
 Transcript, with `lp` as in IDENTITY.md:
 ```
-T = lp("sol handshake v2") | versions(10 bytes, as in v1) | lp(D_a) | lp(D_b)
+T = lp("sol handshake v4") | versions(10 bytes, as in v1) | lp(D_a) | lp(D_b)
     | lp(nonce_a) | lp(nonce_b) | lp(op) | lp(secret) | lp(sha256(bundle_a))
+    | lp(X25519_b | ek_b) | lp(kx)
     [ | lp(name) for join, lp(R_pub) for recover ]
 ```
 The caller signs `T` with `D_a`. The callee, if it accepts, signs `T | lp(sha256(bundle_b))` with
 `D_b`. Both nonces and both device keys are covered, so each signature is valid for exactly one
 connection between exactly these two devices, and neither side can be impersonated even on a
 transport that doesn't authenticate the callee (unlike v1).
+
+### Post-quantum encryption (version 3)
+
+Both key-exchange messages are in `T`, so both signatures cover them: a man in the middle can't
+swap them. Each side ends with two shared secrets: `ss_x` from X25519 and `ss_k` from ML-KEM-768
+(FIPS 203). The keys need **both**, so the session is as strong as the stronger of the two (a
+hybrid, like TLS's X25519MLKEM768):
+
+```
+k_c2s = HKDF-SHA256(ikm = ss_x | ss_k, salt = sha256(T), info = "sol v3 caller to callee", 32)
+k_s2c = HKDF-SHA256(ikm = ss_x | ss_k, salt = sha256(T), info = "sol v3 callee to caller", 32)
+```
+
+After the callee's Accept, every byte each way is a record `u16 len | AES-256-GCM(k, nonce =
+0^4 | u64 counter, aad = len)`, at most 16384 bytes of plaintext. A record that fails
+authentication closes the connection. Both key pairs are fresh per connection (forward secrecy).
+Only Go's standard library is used (`crypto/mlkem`, `crypto/hkdf`, `crypto/aes`).
+
+**Signatures are post-quantum too (version 4).** Every device, person, recovery, agent and
+channel key is ML-DSA-87 ([PQ_IDENTITY.md](PQ_IDENTITY.md)). What stays classical is outside Sol's
+hands: Tor's own onion keys, and the TLS and WireGuard layers underneath, whose confidentiality no
+longer matters because Sol's own encryption above them is post-quantum.
 
 ### Callee decision
 
@@ -175,24 +210,25 @@ bundle) and that `sig_b` verifies; otherwise it closes.
 ## Pairing links
 
 ```
-sol://pair?v=3&k=<base64url(payload)>
-sol://join?v=3&k=<base64url(payload)>
+sol://pair?v=4&k=<base64url(payload)>
+sol://join?v=4&k=<base64url(payload)>
 
-payload = R_pub (32) | D_pub (32) | secret (32) | [flags] | up to two addresses
+payload = Ref(R) (32) | Ref(D) (32) | secret (32) | [flags] | up to two addresses
 flags   = 0x06 | u8 (bit 0: anonymous; written only when non-zero)
 address = 0x01 | onion v3 public key (32)
         | 0x02 | IPv4 (4) | port (2)      a candidate of the direct (TLS) transport
         | 0x03 | IPv6 (16) | port (2)
         | 0x04 / 0x05                     the same for clearnet (tests)
+        | 0x07 | direct TLS key (32)      once, before the first direct candidate
 ```
 `pair` adds a person (both become contacts). `join` adds a device to *my* identity. Secrets are 32
 random bytes, valid once, for 10 minutes. Shown as a QR code and as text.
 
-A link carries only what first contact needs, so it is at most 200 characters (a QR code a phone
+A link carries only what first contact needs, so it is at most 256 characters (a QR code a phone
 scans at a glance): the onion if there is one (it works from anywhere) and the best IPv4 address
 that still fits (same room, same Wi-Fi), or without an onion the two best IP addresses. The
-addresses are unsigned hints; the handshake checks that whoever answers is `D_pub` speaking for
-`R_pub`, and brings the full signed bundle, endpoint record included. The onion's checksum is
+addresses are unsigned hints; the handshake checks that whoever answers has the key of `Ref(D)` and speaks
+for `Ref(R)`, and brings the full signed bundle, endpoint record included. The onion's checksum is
 recomputed from the key. A pending secret opens the onion (§Tor client authorization).
 
 An **anonymous** pair link (§Anonymous contacts) sets the anonymous flag and carries only the
@@ -249,6 +285,7 @@ The caller's verified person, device and relation (`self` or `contact`) are know
 | `POST /p/bundle` | any (see §Settled in C3) | push bundles: my changed bundle, or a contact's relayed between my devices; 204 |
 | `GET /p/profile` | self, contacts | my latest profile (IDENTITY.md §Profile) as `u32 len \| profile` records: a buddy gets the full form, an anonymous contact the form without the avatar, my own devices both; 404 when I never set one |
 | `POST /p/profile` | self, contacts | push profiles (same body): my changed profile, or (between my devices) a contact's, relayed like bundles; 204. Pushed to every open session when it changes here (set here, or learned from a sibling), and fetched by the other side when a session comes up; a sibling that comes up also gets every contact profile, after their bundles |
+| `POST /p/person-key` | self, admin devices only | an admin device makes this one an admin: JSON `{bundle, seed}`, its bundle with the device list marking me admin, and P's seed. I adopt the list, then take P only if it is the P of the current person certificate and the list names me admin; 204, else 403/409. Only ever over the end-to-end encrypted session |
 | `POST /p/profile/edit` | self | a device of mine without P asks an admin device to sign a change, JSON `{name?, avatar? (base64 bytes), clear_avatar?}`; answers the new records (as `GET /p/profile` to self), 409 on a device without P |
 | `GET /p/avatar/{hash}` | self, buddies (never anonymous contacts) | a picture: to a buddy only my current or previous avatar; to my own devices any picture this device holds (mine and contacts', so a relayed contact profile shows its picture); 403 is decided before looking it up |
 | `POST /p/sync` | self, contacts | feed replication: body is the list of feeds + `have` seqs; the response streams missing entries, then new ones live |
@@ -266,9 +303,9 @@ The caller's verified person, device and relation (`self` or `contact`) are know
 
 An entry is signed by the device key of the device that wrote it:
 ```
-E = lp("sol entry v1") | lp(feed address) | u64(seq) | lp(prev hash) | u64(unix_ms)
-    | lp(D_pub) | lp(app id) | lp(body: canonical JSON bytes)
-sig = ed25519(D, E);  hash = sha256(E | sig)
+E = lp("sol entry v2") | lp(feed address) | u64(seq) | lp(prev hash) | u64(unix_ms)
+    | lp(Ref(D)) | lp(app id) | lp(body: canonical JSON bytes)
+sig = ML-DSA-87(D, E), checked with D's key from the owner's device list;  hash = sha256(E | sig)
 ```
 A receiver accepts an entry only if: the device was in the owner's device list (at any `seq` it
 has seen, unless the device was later removed **and** the entry's seq is after the removal

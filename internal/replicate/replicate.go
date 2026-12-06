@@ -53,7 +53,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -120,7 +119,7 @@ type Config struct {
 	// Refresh, if set, asks person's devices for their newest device list
 	// (session.Manager.Refresh). It is called once per stream when an
 	// entry comes from a device not in the list known here.
-	Refresh func(ctx context.Context, person ed25519.PublicKey) error
+	Refresh func(ctx context.Context, person identity.Ref) error
 	Log     *slog.Logger
 }
 

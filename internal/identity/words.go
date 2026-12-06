@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -29,7 +28,7 @@ const EntropySize = 32
 const WordCount = 24
 
 // recoveryContext prefixes the entropy when deriving R's seed.
-const recoveryContext = "sol recovery v1"
+const recoveryContext = "sol recovery v2"
 
 var (
 	wordList  []string
@@ -107,16 +106,16 @@ func WordsToEntropy(words []string) ([]byte, error) {
 // ParseWords splits a typed or pasted phrase into words and decodes it.
 func ParseWords(phrase string) ([]byte, error) { return WordsToEntropy(strings.Fields(phrase)) }
 
-// RecoveryKey derives R from the entropy: the ed25519 seed is
-// SHA-256("sol recovery v1" || entropy), a plain concatenation (no length
-// prefixes; this is a key derivation, not a signed object). Its public key is
-// the person ID.
-func RecoveryKey(entropy []byte) (ed25519.PrivateKey, error) {
+// RecoveryKey derives R from the entropy: the ML-DSA-87 seed is
+// SHA-256("sol recovery v2" || entropy), a plain concatenation (no length
+// prefixes; this is a key derivation, not a signed object). The Ref of its
+// public key is the person ID.
+func RecoveryKey(entropy []byte) (PrivateKey, error) {
 	if len(entropy) != EntropySize {
-		return nil, fmt.Errorf("identity: entropy must be %d bytes", EntropySize)
+		return PrivateKey{}, fmt.Errorf("identity: entropy must be %d bytes", EntropySize)
 	}
 	h := sha256.New()
 	h.Write([]byte(recoveryContext))
 	h.Write(entropy)
-	return ed25519.NewKeyFromSeed(h.Sum(nil)), nil
+	return KeyFromSeed(h.Sum(nil))
 }

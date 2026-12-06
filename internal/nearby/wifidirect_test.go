@@ -2,13 +2,14 @@ package nearby
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"errors"
 	"net"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // An ad is recognised only by the devices it has entries for; the credentials of the group it
@@ -105,11 +106,11 @@ func TestDecide(t *testing.T) {
 		lo, hi = y, x
 	}
 	now := time.Now()
-	never := func(ed25519.PublicKey) bool { return false }
+	never := func(identity.Ref) bool { return false }
 	loT := NewAdTable([]PeerKey{peerKey(t, lo, hi.DevicePublic())}, now)
 	hiT := NewAdTable([]PeerKey{peerKey(t, hi, lo.DevicePublic())}, now)
 	ad := func(from, to interface {
-		DevicePublic() ed25519.PublicKey
+		DevicePublic() identity.Ref
 	}, k PeerKey, g *P2PGroup) AdSeen {
 		txt, _, err := EncodeAd([]PeerKey{k}, from.DevicePublic(), g, now)
 		if err != nil {
@@ -133,7 +134,7 @@ func TestDecide(t *testing.T) {
 	if q := Decide(lo.DevicePublic(), "owner", loT, []AdSeen{hiAd}, never); q.Role != "stay" {
 		t.Fatalf("owner: %+v", q)
 	}
-	always := func(ed25519.PublicKey) bool { return true }
+	always := func(identity.Ref) bool { return true }
 	if q := Decide(lo.DevicePublic(), "none", loT, []AdSeen{hiAd}, always); q.Role != "none" || len(q.Matched) != 1 {
 		t.Fatalf("connected: %+v", q)
 	}

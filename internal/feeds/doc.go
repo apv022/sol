@@ -6,7 +6,7 @@
 //
 // A feed <person>/<app>/<name> is, under the hood, one signed chain per
 // device of its owner. Each entry is signed by the device key that wrote it
-// (E = lp("sol entry v1") | lp(addr) | u64(seq) | lp(prev) | u64(unix_ms) |
+// (E = lp("sol entry v2") | lp(addr) | u64(seq) | lp(prev) | u64(unix_ms) |
 // lp(D) | lp(app) | lp(body); hash = sha256(E | sig)), so two devices
 // appending offline never conflict. The store also keeps, per feed, a local
 // cursor pos: 1, 2, 3... in arrival order across chains.
@@ -15,7 +15,7 @@
 //
 //	<person>/<app>/<name>/<device ID>.log   one chain, append-only records
 //	<person>/<app>/<name>/pos.idx           arrival order: 40-byte records
-//	                                        (32-byte device key | u64 seq)
+//	                                        (32-byte device Ref | u64 seq)
 //
 // A chain record is u32 len | JSON Wire | u32 CRC-32C. Directories are 0700,
 // files 0600.

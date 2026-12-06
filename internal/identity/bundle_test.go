@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"errors"
 	"testing"
 	"time"
@@ -10,27 +9,28 @@ import (
 
 var t0 = time.Unix(1_800_000_000, 0)
 
-func key(t *testing.T) ed25519.PrivateKey {
+func key(t *testing.T) PrivateKey {
 	t.Helper()
-	_, k, err := ed25519.GenerateKey(nil)
+	k, err := NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return k
 }
 
-func pubOf(k ed25519.PrivateKey) ed25519.PublicKey { return k.Public().(ed25519.PublicKey) }
+// pubOf is the Ref of k (what lists and IDs use); k.PublicKey() is the full key.
+func pubOf(k PrivateKey) Ref { return k.Ref() }
 
 // fixture is one person with R, P and two devices, signed by hand (no Keyring).
 type fixture struct {
-	r, p, d1, d2 ed25519.PrivateKey
+	r, p, d1, d2 PrivateKey
 	pc           PersonCert
 	dl           DeviceList
 }
 
 func newFixture(t *testing.T) *fixture {
 	f := &fixture{r: key(t), p: key(t), d1: key(t), d2: key(t)}
-	f.pc = PersonCert{Person: pubOf(f.r), Seq: 1, Key: pubOf(f.p), Issued: 1, Name: "Ada"}
+	f.pc = PersonCert{Person: pubOf(f.r), Root: f.r.PublicKey(), Seq: 1, Key: f.p.PublicKey(), Issued: 1, Name: "Ada"}
 	if err := f.pc.Sign(f.r); err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +38,11 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func (f *fixture) list(t *testing.T, seq uint64, devs ...ed25519.PrivateKey) DeviceList {
+func (f *fixture) list(t *testing.T, seq uint64, devs ...PrivateKey) DeviceList {
 	t.Helper()
 	l := DeviceList{Person: pubOf(f.r), Seq: seq}
 	for i, d := range devs {
-		l.Devices = append(l.Devices, Device{Key: pubOf(d), Name: "dev", Flags: uint64(i % 2), Added: 1})
+		l.Devices = append(l.Devices, Device{Key: d.PublicKey(), Pair: bytes.Repeat([]byte{9}, 32), Name: "dev", Flags: uint64(i % 2), Added: 1})
 	}
 	if err := l.Sign(f.p); err != nil {
 		t.Fatal(err)
@@ -50,16 +50,16 @@ func (f *fixture) list(t *testing.T, seq uint64, devs ...ed25519.PrivateKey) Dev
 	return l
 }
 
-func endpoints(t *testing.T, d ed25519.PrivateKey, seq uint64) EndpointRecord {
+func endpoints(t *testing.T, d PrivateKey, seq uint64) EndpointRecord {
 	t.Helper()
-	r := EndpointRecord{Device: pubOf(d), Seq: seq, Endpoints: []Endpoint{{"tor", "x.onion:1", "auth"}}}
+	r := EndpointRecord{Device: d.PublicKey(), Seq: seq, Endpoints: []Endpoint{{"tor", "x.onion:1", "auth"}}}
 	if err := r.Sign(d); err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-func (f *fixture) bundle(t *testing.T, d ed25519.PrivateKey) Bundle {
+func (f *fixture) bundle(t *testing.T, d PrivateKey) Bundle {
 	return Bundle{Person: f.pc, Devices: f.dl, Endpoints: endpoints(t, d, 1)}
 }
 
@@ -91,7 +91,7 @@ func TestBundleTamperEveryByte(t *testing.T) {
 	f := newFixture(t)
 	b := f.bundle(t, f.d1)
 	raw := b.Marshal()
-	for i := range raw {
+	for _, i := range tamperPositions(len(raw)) {
 		for _, bit := range []byte{0x01, 0x80} {
 			mut := append([]byte{}, raw...)
 			mut[i] ^= bit
@@ -110,45 +110,45 @@ func TestVerifyBundleRejects(t *testing.T) {
 	f := newFixture(t)
 	other := newFixture(t)
 	stranger := key(t)
-	cases := map[string]func() (Bundle, ed25519.PublicKey){
-		"device not in list": func() (Bundle, ed25519.PublicKey) {
+	cases := map[string]func() (Bundle, Ref){
+		"device not in list": func() (Bundle, Ref) {
 			b := f.bundle(t, stranger)
 			return b, pubOf(stranger)
 		},
-		"list signed by other P": func() (Bundle, ed25519.PublicKey) {
+		"list signed by other P": func() (Bundle, Ref) {
 			b := f.bundle(t, f.d1)
-			b.Devices.Sig = ed25519.Sign(other.p, b.Devices.Body())
+			b.Devices.Sig, _ = other.p.SignMsg(b.Devices.Body())
 			return b, pubOf(f.d1)
 		},
-		"list of another person": func() (Bundle, ed25519.PublicKey) {
+		"list of another person": func() (Bundle, Ref) {
 			b := f.bundle(t, f.d1)
 			b.Devices = other.list(t, 1, f.d1) // signed by other's P, names other's R
-			b.Person.Key = pubOf(other.p)      // and breaks the person cert sig
+			b.Person.Key = other.p.PublicKey() // and breaks the person cert sig
 			return b, pubOf(f.d1)
 		},
-		"list of another person, valid sigs": func() (Bundle, ed25519.PublicKey) {
+		"list of another person, valid sigs": func() (Bundle, Ref) {
 			// R1 certifies a P that other person also uses: the list names R2.
 			b := f.bundle(t, f.d1)
-			l := DeviceList{Person: pubOf(other.r), Seq: 1, Devices: []Device{{Key: pubOf(f.d1)}}}
+			l := DeviceList{Person: pubOf(other.r), Seq: 1, Devices: []Device{{Key: f.d1.PublicKey(), Pair: bytes.Repeat([]byte{9}, 32)}}}
 			_ = l.Sign(f.p)
 			b.Devices = l
 			return b, pubOf(f.d1)
 		},
-		"person cert signed by other R": func() (Bundle, ed25519.PublicKey) {
+		"person cert signed by other R": func() (Bundle, Ref) {
 			b := f.bundle(t, f.d1)
-			b.Person.Sig = ed25519.Sign(other.r, b.Person.Body())
+			b.Person.Sig, _ = other.r.SignMsg(b.Person.Body())
 			return b, pubOf(f.d1)
 		},
-		"endpoint record from another device": func() (Bundle, ed25519.PublicKey) {
+		"endpoint record from another device": func() (Bundle, Ref) {
 			b := f.bundle(t, f.d2)
 			return b, pubOf(f.d1)
 		},
-		"endpoint record forged": func() (Bundle, ed25519.PublicKey) {
+		"endpoint record forged": func() (Bundle, Ref) {
 			b := f.bundle(t, f.d1)
 			b.Endpoints.Endpoints[0].Address = "evil.onion:1"
 			return b, pubOf(f.d1)
 		},
-		"missing signature": func() (Bundle, ed25519.PublicKey) {
+		"missing signature": func() (Bundle, Ref) {
 			b := f.bundle(t, f.d1)
 			b.Person.Sig = nil
 			return b, pubOf(f.d1)
@@ -168,9 +168,9 @@ func TestWrongContext(t *testing.T) {
 	// A body identical to a person cert except for its context string.
 	pc := f.pc
 	var e enc
-	e.str("sol person-cert v2")
+	e.str("sol person-cert v1") // the Ed25519 era's context
 	e.b = append(e.b, pc.Body()[4+len(ctxPersonCert):]...)
-	pc.Sig = ed25519.Sign(f.r, e.b)
+	pc.Sig, _ = f.r.SignMsg(e.b)
 	if err := pc.Verify(); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("context not bound: %v", err)
 	}
@@ -200,21 +200,21 @@ func TestSignRefusesWrongKey(t *testing.T) {
 	if err := pc.Sign(f.p); err == nil {
 		t.Error("person cert signed by a key other than R")
 	}
-	ep := EndpointRecord{Device: pubOf(f.d1), Seq: 1}
+	ep := EndpointRecord{Device: f.d1.PublicKey(), Seq: 1}
 	if err := ep.Sign(f.d2); err == nil {
 		t.Error("endpoint record signed by another device")
 	}
-	dl := DeviceList{Person: pubOf(f.r), Devices: []Device{{Key: pubOf(f.d1)}, {Key: pubOf(f.d1)}}}
+	dl := DeviceList{Person: pubOf(f.r), Devices: []Device{{Key: f.d1.PublicKey(), Pair: bytes.Repeat([]byte{9}, 32)}, {Key: f.d1.PublicKey(), Pair: bytes.Repeat([]byte{9}, 32)}}}
 	if err := dl.Sign(f.p); err == nil {
 		t.Error("duplicate device accepted")
 	}
 }
 
-func agentCert(t *testing.T, f *fixture, d ed25519.PrivateKey, issued, expires uint64) AgentCert {
-	c := AgentCert{Person: pubOf(f.r), Device: pubOf(d), Agent: pubOf(key(t)), Name: "bot",
+func agentCert(t *testing.T, f *fixture, d PrivateKey, issued, expires uint64) AgentCert {
+	c := AgentCert{Person: pubOf(f.r), Device: d.PublicKey(), Agent: key(t).PublicKey(), Name: "bot",
 		Issued: issued, Expires: expires, Scopes: []string{"files.*", "person:" + ID(pubOf(f.r))}}
 	// Signed by hand so invalid lifetimes can be built too.
-	c.Sig = ed25519.Sign(d, c.Body())
+	c.Sig, _ = d.SignMsg(c.Body())
 	return c
 }
 
@@ -269,7 +269,7 @@ func TestAgentCert(t *testing.T) {
 	}
 	none := agentCert(t, f, f.d1, now, now+day)
 	none.Scopes = nil
-	none.Sig = ed25519.Sign(f.d1, none.Body())
+	none.Sig, _ = f.d1.SignMsg(none.Body())
 	if err := VerifyAgent(none, b, t0); err == nil {
 		t.Error("cert without scopes accepted")
 	}
@@ -341,4 +341,18 @@ func TestCacheOrdering(t *testing.T) {
 	if _, _, ok := c.Latest(pubOf(f.r)); ok {
 		t.Fatal("Forget kept state")
 	}
+}
+
+// tamperPositions lists the byte positions a tamper test flips: every one in a short object,
+// and in a long one (ML-DSA keys and signatures make objects kilobytes long, and each check is a
+// signature verification) the first and last 512 bytes, where lengths, contexts and seqs sit, plus
+// every 37th byte between.
+func tamperPositions(n int) []int {
+	var out []int
+	for i := 0; i < n; i++ {
+		if n <= 2048 || i < 512 || i >= n-512 || i%37 == 0 {
+			out = append(out, i)
+		}
+	}
+	return out
 }

@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -140,7 +139,7 @@ func (d *Daemon) changeProfile(ctx context.Context, c session.ProfileChange) (Me
 
 // profileChanged is session.Config.OnProfile: the shown name or picture of me or a contact
 // changed, so the Sol app (and apps that follow people) hear of it.
-func (d *Daemon) profileChanged(person ed25519.PublicKey) {
+func (d *Daemon) profileChanged(person identity.Ref) {
 	if pk := d.Keyring.Person(); pk != nil && string(pk) == string(person) {
 		go d.emitStatus()
 		return

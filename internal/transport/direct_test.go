@@ -14,8 +14,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/apv022/sol/internal/identity"
 )
 
 // echoTarget is a plain TCP echo server standing in for the node listener.
@@ -41,7 +39,7 @@ func echoTarget(t *testing.T) string {
 func startDirect(t *testing.T) (*Direct, string) {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	d := NewDirect("127.0.0.1:0", priv)
+	d := newDirectWithKey("127.0.0.1:0", priv)
 	if err := d.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +73,7 @@ func TestDirectDialPinsTheNodeKey(t *testing.T) {
 	// someone else's node).
 	other, _, _ := ed25519.GenerateKey(rand.Reader)
 	_, cands, _ := ParseDirectAddr(addr)
-	forged := "sol-direct:" + identity.NodeID(other) + "@" + cands[0]
+	forged := "sol-direct:" + directKeyID(other) + "@" + cands[0]
 	// (It never even gets a certificate: the preamble tag doesn't match.)
 	if c, err := d.Dial(context.Background(), forged); err == nil {
 		c.Close()
@@ -132,8 +130,8 @@ func TestDirectFallsThroughDeadCandidates(t *testing.T) {
 
 func TestDirectSkipsUnsafeCandidates(t *testing.T) {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	d := NewDirect(":0", priv) // not on loopback
-	id := identity.NodeID(priv.Public().(ed25519.PublicKey))
+	d := newDirectWithKey(":0", priv) // not on loopback
+	id := directKeyID(priv.Public().(ed25519.PublicKey))
 	for _, cand := range []string{"127.0.0.1:22", "localhost:80", "intranet.local:80", "[::1]:22", "0.0.0.0:1", "[fe80::1]:7701", "224.0.0.1:1"} {
 		if _, err := d.Dial(context.Background(), "sol-direct:"+id+"@"+cand); err == nil || !strings.Contains(err.Error(), "no usable address") {
 			t.Errorf("%s: dialled (%v)", cand, err)
@@ -154,7 +152,7 @@ func TestCandidatesMatchTheListener(t *testing.T) {
 
 func TestParseDirectAddr(t *testing.T) {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	id := identity.NodeID(priv.Public().(ed25519.PublicKey))
+	id := directKeyID(priv.Public().(ed25519.PublicKey))
 	for _, bad := range []string{"", "sol-direct:", "sol-direct:" + id, "sol-direct:" + id + "@", "sol-direct:nope@1.2.3.4:1", "x.onion:80"} {
 		if _, _, err := ParseDirectAddr(bad); err == nil {
 			t.Errorf("%q parsed", bad)
@@ -174,7 +172,7 @@ func TestDirectRetriesABusyPort(t *testing.T) {
 	retryListenEvery = 20 * time.Millisecond
 	t.Cleanup(func() { retryListenEvery = old })
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	d := NewDirect(busy.Addr().String(), priv)
+	d := newDirectWithKey(busy.Addr().String(), priv)
 	d.Start(context.Background())
 	t.Cleanup(func() { d.Stop() })
 	if _, err := d.Publish(context.Background(), Publication{ID: "node", Target: echoTarget(t)}); err == nil {
@@ -216,8 +214,8 @@ func TestDirectRejectsAnImpostorCertificate(t *testing.T) {
 			}()
 		}
 	}()
-	d := NewDirect("127.0.0.1:0", impostor)
-	addr := "sol-direct:" + identity.NodeID(victim.Public().(ed25519.PublicKey)) + "@" + ln.Addr().String()
+	d := newDirectWithKey("127.0.0.1:0", impostor)
+	addr := "sol-direct:" + directKeyID(victim.Public().(ed25519.PublicKey)) + "@" + ln.Addr().String()
 	if _, err := d.Dial(context.Background(), addr); err == nil || !strings.Contains(err.Error(), "different node") {
 		t.Fatalf("impostor accepted: %v", err)
 	}
@@ -229,7 +227,7 @@ func TestDirectRetryAfterRestart(t *testing.T) {
 	t.Cleanup(func() { retryListenEvery = old })
 	busy, _ := net.Listen("tcp", "127.0.0.1:0")
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	d := NewDirect(busy.Addr().String(), priv)
+	d := newDirectWithKey(busy.Addr().String(), priv)
 	target := echoTarget(t)
 	for range 2 { // a Stop/Start cycle must leave a working retry loop
 		d.Start(context.Background())
@@ -258,7 +256,7 @@ func TestDirectBusyPortKeepsTargetAndSurvivesRestart(t *testing.T) {
 	t.Cleanup(func() { retryListenEvery = old })
 	busy, _ := net.Listen("tcp", "127.0.0.1:0")
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	d := NewDirect(busy.Addr().String(), priv)
+	d := newDirectWithKey(busy.Addr().String(), priv)
 	d.Start(context.Background())
 	d.Publish(context.Background(), Publication{ID: "node", Target: "127.0.0.1:1"})
 	d.Start(context.Background()) // again, without Stop
@@ -293,7 +291,7 @@ func TestDirectBusyPortKeepsTargetAndSurvivesRestart(t *testing.T) {
 // no addresses, so the node never dials through it.
 func TestDirectHandlesOnlyWhileStarted(t *testing.T) {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	d := NewDirect("127.0.0.1:0", priv)
+	d := newDirectWithKey("127.0.0.1:0", priv)
 	a := "sol-direct:x@10.0.0.2:7701"
 	if d.Handles(a) {
 		t.Fatal("handles before Start")
@@ -315,7 +313,7 @@ func TestUnpublishStopsTheRetryLoop(t *testing.T) {
 	busy, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := busy.Addr().String()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	d := NewDirect(addr, priv)
+	d := newDirectWithKey(addr, priv)
 	d.Start(context.Background())
 	t.Cleanup(func() { d.Stop() })
 	d.Publish(context.Background(), Publication{ID: "node", Target: echoTarget(t)})

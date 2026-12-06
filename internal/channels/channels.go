@@ -17,7 +17,6 @@
 package channels
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -29,15 +28,21 @@ import (
 	"github.com/apv022/sol/internal/identity"
 )
 
-// LinkScheme starts a channel link: sol://channel?k=<C_pub as an ID>&o=<onion>.
+// LinkScheme starts a channel link: sol://channel?k=<Ref(C_pub) as an ID>&o=<onion>.
 const LinkScheme = "sol://channel"
 
 // Key is the content of a channel key file (sol channel new): the one secret of a channel.
 type Key struct {
 	Name string `json:"name"`
-	// Seed is C's ed25519 seed (32 bytes).
+	// Alg is KeyAlg; a key file without it is from the Ed25519 era and is refused (its seed
+	// would silently make a different key).
+	Alg string `json:"alg"`
+	// Seed is C's ML-DSA-87 seed (32 bytes).
 	Seed []byte `json:"key"`
 }
+
+// KeyAlg names the signature algorithm of channel keys.
+const KeyAlg = "ml-dsa-87"
 
 // NameRe is what a channel's name may be: it names the key file and the onion publication
 // (pub-channel-<name>), so lowercase letters, digits and dashes, at most 24.
@@ -48,11 +53,11 @@ func NewKey(name string) (Key, error) {
 	if !NameRe.MatchString(name) {
 		return Key{}, errors.New("channels: a channel name is lowercase letters, digits and dashes (at most 24)")
 	}
-	_, priv, err := ed25519.GenerateKey(nil)
+	priv, err := identity.NewKey()
 	if err != nil {
 		return Key{}, err
 	}
-	return Key{Name: name, Seed: priv.Seed()}, nil
+	return Key{Name: name, Alg: KeyAlg, Seed: priv.Seed()}, nil
 }
 
 // LoadKey reads a channel key file.
@@ -62,8 +67,11 @@ func LoadKey(path string) (Key, error) {
 	if err != nil {
 		return k, err
 	}
-	if err := json.Unmarshal(b, &k); err != nil || len(k.Seed) != ed25519.SeedSize || !NameRe.MatchString(k.Name) {
+	if err := json.Unmarshal(b, &k); err != nil || len(k.Seed) != identity.SeedSize || !NameRe.MatchString(k.Name) {
 		return Key{}, errors.New("channels: not a channel key file")
+	}
+	if k.Alg != KeyAlg {
+		return Key{}, errors.New("channels: " + path + " is a channel key from before post-quantum keys; make a new channel (sol channel new)")
 	}
 	return k, nil
 }
@@ -79,16 +87,19 @@ func (k Key) Save(path string) error {
 }
 
 // Private returns C.
-func (k Key) Private() ed25519.PrivateKey { return ed25519.NewKeyFromSeed(k.Seed) }
+func (k Key) Private() identity.PrivateKey {
+	p, _ := identity.KeyFromSeed(k.Seed) // LoadKey and NewKey checked the size
+	return p
+}
 
-// Public returns C_pub.
-func (k Key) Public() ed25519.PublicKey { return k.Private().Public().(ed25519.PublicKey) }
+// Public returns C's Ref: what a link carries and followers pin.
+func (k Key) Public() identity.Ref { return k.Private().Ref() }
 
-// ID is the channel's identity: C_pub as an ID.
+// ID is the channel's identity: the Ref of C_pub as an ID.
 func (k Key) ID() string { return identity.ID(k.Public()) }
 
 // FormatLink is the link followers paste or scan.
-func FormatLink(channel ed25519.PublicKey, onion string) string {
+func FormatLink(channel identity.Ref, onion string) string {
 	q := url.Values{"k": {identity.ID(channel)}}
 	if onion != "" {
 		q.Set("o", onion)
@@ -97,7 +108,7 @@ func FormatLink(channel ed25519.PublicKey, onion string) string {
 }
 
 // ParseLink decodes a channel link; both the key and the onion are required.
-func ParseLink(link string) (channel ed25519.PublicKey, onion string, err error) {
+func ParseLink(link string) (channel identity.Ref, onion string, err error) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(link), LinkScheme+"?")
 	if !ok {
 		return nil, "", errors.New("channels: a channel link starts with " + LinkScheme + "?")

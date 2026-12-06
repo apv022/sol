@@ -261,10 +261,27 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request) {
 		ok()
 	case p == "inbox":
 		write(w, 200, s.inbox)
+	case p == "inbox/clear":
+		// Like the daemon: every notice and answered approval goes, open approvals stay.
+		keep := []m{}
+		for _, it := range s.inbox {
+			if it["kind"] == "approval" && it["answer"] == nil {
+				keep = append(keep, it)
+			}
+		}
+		n := len(s.inbox) - len(keep)
+		s.inbox = keep
+		s.publish("inbox", m{})
+		write(w, 200, m{"cleared": n})
 	case parts[0] == "inbox" && len(parts) == 3:
+		// Like the daemon: approve and deny answer an item (it stays, answered); dismiss removes it.
 		i := s.find(s.inbox, "id", parts[1])
 		if i >= 0 {
-			s.inbox = append(s.inbox[:i], s.inbox[i+1:]...)
+			if parts[2] == "dismiss" {
+				s.inbox = append(s.inbox[:i], s.inbox[i+1:]...)
+			} else {
+				s.inbox[i]["answer"] = map[string]string{"approve": "approved", "deny": "denied"}[parts[2]]
+			}
 		}
 		s.publish("inbox", m{})
 		ok()

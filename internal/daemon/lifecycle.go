@@ -52,7 +52,8 @@ var Version = "dev"
 // Initialised reports whether dir holds a Sol identity (Init or Restore ran there).
 func Initialised(dir string) bool {
 	_, err := identity.Open(keysDir(dir))
-	return err == nil
+	// An Ed25519-era identity is set up too: Start upgrades it (upgrade.go).
+	return err == nil || errors.Is(err, identity.ErrOldKeyring)
 }
 
 // Running asks the daemon on dir for its status. ErrNotRunning (or a dial error) means none

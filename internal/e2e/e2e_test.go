@@ -3,7 +3,6 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"fmt"
 	"io"
 	"log/slog"
@@ -120,7 +119,7 @@ func (d *daemon) startNet(listen string) {
 	}
 	var m *session.Manager
 	rep, err := replicate.New(replicate.Config{Store: d.store, Shares: d.shares, Log: slog.New(slog.DiscardHandler),
-		Refresh: func(ctx context.Context, p ed25519.PublicKey) error { return m.Refresh(ctx, p) }})
+		Refresh: func(ctx context.Context, p identity.Ref) error { return m.Refresh(ctx, p) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +190,7 @@ func (d *daemon) restart() {
 	d.start(d.addr)
 }
 
-func (d *daemon) dev() ed25519.PublicKey { return d.kr.DevicePublic() }
+func (d *daemon) dev() identity.Ref { return d.kr.DevicePublic() }
 
 func (d *daemon) session(t *testing.T, other *daemon) *session.Session {
 	t.Helper()

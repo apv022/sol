@@ -3,7 +3,6 @@ package daemon
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -50,6 +49,8 @@ type Status struct {
 	API          string           `json:"api"`
 	UI           string           `json:"ui"`
 	Files        string           `json:"files"`
+	// Upgrade is set when this data directory was upgraded to post-quantum keys (upgrade.go).
+	Upgrade *UpgradeInfo `json:"upgrade,omitempty"`
 }
 
 // StatusMe is who this device is. Person.Name is the name shown for me (my profile's, else my
@@ -126,6 +127,7 @@ func (d *Daemon) Status() Status {
 
 func (d *Daemon) status(browser string) Status {
 	st := Status{Version: Version, PID: os.Getpid(), API: d.apiURL, UI: d.UIURL(), Files: d.cfg.Files, Endpoints: []EndpointInfo{},
+		Upgrade:    d.upgradeInfo(),
 		Transports: d.Transports(), PeerSessions: []SessionInfo{}, Sessions: d.browser.list(browser)}
 	st.Me.Person.ID, st.Me.Device.ID = d.me()
 	st.Me.Profile = d.Me()
@@ -420,7 +422,7 @@ func (d *Daemon) adminHandler() http.Handler {
 		if err := body(r, &p); err != nil {
 			return nil, err
 		}
-		return d.UpdateDevice(r.PathValue("id"), p)
+		return d.UpdateDevice(r.Context(), r.PathValue("id"), p)
 	})
 	j("DELETE /admin/v1/devices/{id}", "devices.remove", func(r *http.Request) (any, error) {
 		return nil, d.RemoveDevice(r.PathValue("id"))
@@ -594,7 +596,7 @@ func (d *Daemon) adminHandler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"app": rec.App, "version": rec.Version, "seq": rec.Seq, "channel": identity.ID(rec.Channel)}, nil
+		return map[string]any{"app": rec.App, "version": rec.Version, "seq": rec.Seq, "channel": identity.ID(rec.Channel.Ref())}, nil
 	})
 	j("GET /admin/v1/channels/apps", "", func(r *http.Request) (any, error) { return d.chans.Available(), nil })
 	j("GET /admin/v1/channels/updates", "", func(r *http.Request) (any, error) { return d.chans.Updates(), nil })
@@ -676,6 +678,14 @@ func (d *Daemon) adminHandler() http.Handler {
 		return nil, nil
 	})
 
+	j("POST /admin/v1/inbox/clear", "inbox.clear", func(r *http.Request) (any, error) {
+		ids, err := d.API.DismissAll()
+		for _, id := range ids {
+			d.emit(EvInbox, removed("id", id))
+		}
+		return map[string]int{"cleared": len(ids)}, err
+	})
+
 	// Actions (sol do).
 	j("GET /admin/v1/actions", "", func(r *http.Request) (any, error) {
 		return d.actionApps(r.URL.Query().Get("app"), nil), nil
@@ -706,18 +716,18 @@ func (d *Daemon) adminHandler() http.Handler {
 		}
 		var b struct {
 			Name   string   `json:"name"`
-			Key    string   `json:"key"` // the agent's public key, as an ID
+			Key    string   `json:"key"` // the agent's public key, base64
 			Scopes []string `json:"scopes"`
 			Days   int      `json:"days"`
 		}
 		if err := body(r, &b); err != nil {
 			return nil, err
 		}
-		pub, err := identity.ParseID(b.Key)
+		pub, err := base64.StdEncoding.DecodeString(b.Key)
 		if err != nil {
 			return nil, sol.Errorf("bad_request", "bad agent key")
 		}
-		return d.IssueAgent(b.Name, pub, b.Scopes, time.Duration(b.Days)*24*time.Hour)
+		return d.IssueAgent(b.Name, identity.PublicKey(pub), b.Scopes, time.Duration(b.Days)*24*time.Hour)
 	})
 	j("POST /admin/v1/agents/{name}/renew", "agents.renew", func(r *http.Request) (any, error) {
 		var b struct {
@@ -1060,7 +1070,7 @@ func (c *Client) renewed(b64 string) {
 		return
 	}
 	nc, err := identity.ParseAgentCert(raw)
-	if err != nil || !bytes.Equal(nc.Agent, c.agent.private().Public().(ed25519.PublicKey)) {
+	if err != nil || !bytes.Equal(nc.Agent, c.agent.private().PublicKey()) {
 		return
 	}
 	c.agent.Cert = raw

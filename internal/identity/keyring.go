@@ -3,7 +3,7 @@ package identity
 import (
 	"bytes"
 	"crypto"
-	"crypto/ed25519"
+	"crypto/ecdh"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -18,7 +18,11 @@ import (
 // KeyringFile is the name of the keyring file inside a keyring directory.
 const KeyringFile = "identity.key"
 
-const ctxKeyring = "sol keyring v1"
+const ctxKeyring = "sol keyring v2"
+
+// ctxKeyringV1 starts a keyring of the Ed25519 era; Open reports it as ErrOldKeyring so the
+// daemon can upgrade the data directory (design/PQ_IDENTITY.md §Upgrade).
+const ctxKeyringV1 = "sol keyring v1"
 
 // Keyring errors.
 var (
@@ -29,6 +33,8 @@ var (
 	ErrWrongWords = errors.New("identity: these words belong to another identity")
 	ErrSelf       = errors.New("identity: a device cannot remove itself")
 	ErrNoBackup   = errors.New("identity: no unconfirmed recovery words are stored")
+	// ErrOldKeyring means the directory holds an Ed25519-era keyring (before ML-DSA).
+	ErrOldKeyring = errors.New("identity: this keyring is from before the switch to post-quantum keys")
 )
 
 // Keyring holds the keys of one device, stored in one directory: the device
@@ -50,10 +56,11 @@ type Keyring struct {
 // state is the on-disk content. Methods build a new state, persist it, and
 // only then swap it in, so memory never runs ahead of disk.
 type state struct {
-	device  ed25519.PrivateKey
-	person  ed25519.PrivateKey // nil unless admin
-	entropy []byte             // nil once the backup is confirmed
-	pc      *PersonCert        // nil until the device belongs to a person
+	device  PrivateKey
+	person  PrivateKey       // zero unless admin
+	pair    *ecdh.PrivateKey // static X25519 pair key (toraccess.go, nearby.go)
+	entropy []byte           // nil once the backup is confirmed
+	pc      *PersonCert      // nil until the device belongs to a person
 	dl      *DeviceList
 	ep      EndpointRecord
 }
@@ -62,8 +69,9 @@ func (s state) marshal() []byte {
 	var e enc
 	e.str(ctxKeyring)
 	e.lp(s.device.Seed())
+	e.lp(s.pair.Bytes())
 	var pseed, pc, dl []byte
-	if s.person != nil {
+	if !s.person.IsZero() {
 		pseed = s.person.Seed()
 	}
 	if s.pc != nil {
@@ -79,24 +87,36 @@ func (s state) marshal() []byte {
 
 func parseState(b []byte) (state, error) {
 	d := dec{b: b}
-	d.expect(ctxKeyring)
-	dseed, pseed, ent, pc, dl, ep := d.lp(), d.lp(), d.lp(), d.lp(), d.lp(), d.lp()
+	if ctx := d.str(); ctx == ctxKeyringV1 {
+		return state{}, ErrOldKeyring
+	} else if d.err == nil && ctx != ctxKeyring {
+		d.fail()
+	}
+	dseed, pairSeed, pseed, ent, pc, dl, ep := d.lp(), d.lp(), d.lp(), d.lp(), d.lp(), d.lp(), d.lp()
 	if err := d.done(); err != nil {
 		return state{}, fmt.Errorf("keyring file: %w", err)
 	}
 	bad := errors.New("identity: keyring file is corrupt")
-	if len(dseed) != ed25519.SeedSize || (len(pseed) != 0 && len(pseed) != ed25519.SeedSize) ||
+	if len(dseed) != SeedSize || (len(pseed) != 0 && len(pseed) != SeedSize) ||
 		(len(ent) != 0 && len(ent) != EntropySize) || (len(pc) == 0) != (len(dl) == 0) {
 		return state{}, bad
 	}
-	s := state{device: ed25519.NewKeyFromSeed(dseed)}
+	var s state
+	var err error
+	if s.device, err = KeyFromSeed(dseed); err != nil {
+		return state{}, bad
+	}
+	if s.pair, err = ecdh.X25519().NewPrivateKey(pairSeed); err != nil {
+		return state{}, bad
+	}
 	if len(pseed) != 0 {
-		s.person = ed25519.NewKeyFromSeed(pseed)
+		if s.person, err = KeyFromSeed(pseed); err != nil {
+			return state{}, bad
+		}
 	}
 	if len(ent) != 0 {
 		s.entropy = ent
 	}
-	var err error
 	if len(pc) != 0 {
 		c, err1 := ParsePersonCert(pc)
 		l, err2 := ParseDeviceList(dl)
@@ -139,35 +159,33 @@ func prepare(dir string) (*Keyring, error) {
 	return k, nil
 }
 
-func newKey() (ed25519.PrivateKey, error) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	return priv, err
-}
+func newKey() (PrivateKey, error) { return NewKey() }
 
 // newPerson issues a fresh P, a person certificate signed by r, and a device
 // list signed by P holding devs. prevPC and prevDL are the seqs to exceed.
-func newPerson(r ed25519.PrivateKey, name string, devs []Device, prevPC, prevDL uint64, now time.Time) (ed25519.PrivateKey, *PersonCert, *DeviceList, error) {
+func newPerson(r PrivateKey, name string, devs []Device, prevPC, prevDL uint64, now time.Time) (PrivateKey, *PersonCert, *DeviceList, error) {
 	p, err := newKey()
 	if err != nil {
-		return nil, nil, nil, err
+		return PrivateKey{}, nil, nil, err
 	}
-	rpub := r.Public().(ed25519.PublicKey)
-	pc := &PersonCert{Person: rpub, Seq: nextSeq(prevPC, now), Key: p.Public().(ed25519.PublicKey),
+	pc := &PersonCert{Person: r.Ref(), Root: r.PublicKey(), Seq: nextSeq(prevPC, now), Key: p.PublicKey(),
 		Issued: unix(now), Name: name}
 	if err := pc.Sign(r); err != nil {
-		return nil, nil, nil, err
+		return PrivateKey{}, nil, nil, err
 	}
-	dl := &DeviceList{Person: rpub, Seq: nextSeq(prevDL, now), Devices: devs}
+	dl := &DeviceList{Person: r.Ref(), Seq: nextSeq(prevDL, now), Devices: devs}
 	if err := dl.Sign(p); err != nil {
-		return nil, nil, nil, err
+		return PrivateKey{}, nil, nil, err
 	}
 	return p, pc, dl, nil
 }
 
-func emptyEndpoints(d ed25519.PrivateKey, now time.Time) (EndpointRecord, error) {
-	ep := EndpointRecord{Device: d.Public().(ed25519.PublicKey), Seq: nextSeq(0, now)}
+func emptyEndpoints(d PrivateKey, pair *ecdh.PrivateKey, now time.Time) (EndpointRecord, error) {
+	ep := EndpointRecord{Device: d.PublicKey(), Seq: nextSeq(0, now), Pair: pair.PublicKey().Bytes()}
 	return ep, ep.Sign(d)
 }
+
+func newPair() (*ecdh.PrivateKey, error) { return ecdh.X25519().GenerateKey(rand.Reader) }
 
 // Create sets up a new identity on first run: fresh entropy (kept until
 // ConfirmBackup), R derived from it, a new P and D, the first person
@@ -216,7 +234,11 @@ func create(dir string, entropy []byte, keepEntropy bool, personName, deviceName
 	if err != nil {
 		return nil, err
 	}
-	self := Device{Key: d.Public().(ed25519.PublicKey), Name: deviceName, Flags: FlagAdmin, Added: unix(now)}
+	pair, err := newPair()
+	if err != nil {
+		return nil, err
+	}
+	self := Device{Key: d.PublicKey(), Pair: pair.PublicKey().Bytes(), Name: deviceName, Flags: FlagAdmin, Added: unix(now)}
 	var prevPC, prevDL uint64
 	if len(floors) == 2 {
 		prevPC, prevDL = floors[0], floors[1]
@@ -225,11 +247,11 @@ func create(dir string, entropy []byte, keepEntropy bool, personName, deviceName
 	if err != nil {
 		return nil, err
 	}
-	ep, err := emptyEndpoints(d, now)
+	ep, err := emptyEndpoints(d, pair, now)
 	if err != nil {
 		return nil, err
 	}
-	s := state{device: d, person: p, pc: pc, dl: dl, ep: ep}
+	s := state{device: d, person: p, pair: pair, pc: pc, dl: dl, ep: ep}
 	if keepEntropy {
 		s.entropy = entropy
 	} else {
@@ -252,13 +274,17 @@ func NewDevice(dir string, now time.Time) (*Keyring, error) {
 	if err != nil {
 		return nil, err
 	}
-	ep, err := emptyEndpoints(d, now)
+	pair, err := newPair()
+	if err != nil {
+		return nil, err
+	}
+	ep, err := emptyEndpoints(d, pair, now)
 	if err != nil {
 		return nil, err
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k, k.commit(state{device: d, ep: ep})
+	return k, k.commit(state{device: d, pair: pair, ep: ep})
 }
 
 // Open loads the keyring stored in dir.
@@ -287,11 +313,18 @@ func (k *Keyring) Endpoints() EndpointRecord {
 	return ep
 }
 
-// DevicePublic returns this device's public key D.
-func (k *Keyring) DevicePublic() ed25519.PublicKey {
+// DevicePublic returns this device's Ref (its device ID's bytes).
+func (k *Keyring) DevicePublic() Ref {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.st.device.Public().(ed25519.PublicKey)
+	return k.st.device.Ref()
+}
+
+// DeviceKey returns this device's public key D.
+func (k *Keyring) DeviceKey() PublicKey {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.st.device.PublicKey()
 }
 
 // Signer returns the device key as a crypto.Signer, for handshake
@@ -302,9 +335,9 @@ func (k *Keyring) Signer() crypto.Signer {
 	return k.st.device
 }
 
-// Person returns the person ID (R's public key), or nil before the device
-// has joined a person.
-func (k *Keyring) Person() ed25519.PublicKey {
+// Person returns the person's Ref (the person ID's bytes), or nil before the device has joined
+// a person.
+func (k *Keyring) Person() Ref {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.st.pc == nil {
@@ -317,7 +350,7 @@ func (k *Keyring) Person() ed25519.PublicKey {
 func (k *Keyring) IsAdmin() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.st.person != nil
+	return !k.st.person.IsZero()
 }
 
 // Bundle returns this device's identity bundle for handshakes.
@@ -367,7 +400,7 @@ func (k *Keyring) signList(devs []Device, now time.Time) (DeviceList, error) {
 	if k.st.pc == nil {
 		return DeviceList{}, ErrNoPerson
 	}
-	if k.st.person == nil {
+	if k.st.person.IsZero() {
 		return DeviceList{}, ErrNotAdmin
 	}
 	dl := &DeviceList{Person: k.st.pc.Person, Seq: nextSeq(k.st.dl.Seq, now), Devices: devs}
@@ -385,8 +418,8 @@ func (k *Keyring) signList(devs []Device, now time.Time) (DeviceList, error) {
 // AddDevice adds (or updates) a device in the device list; admin only. It
 // returns the new signed list, to send to the device and push to contacts.
 // Setting FlagAdmin only records the role; handing P to that device is the
-// caller's job.
-func (k *Keyring) AddDevice(pub ed25519.PublicKey, name string, flags uint64, now time.Time) (DeviceList, error) {
+// caller's job. pair is the device's pair key (from its endpoint record).
+func (k *Keyring) AddDevice(pub PublicKey, pair []byte, name string, flags uint64, now time.Time) (DeviceList, error) {
 	if err := checkKey(pub, "device"); err != nil {
 		return DeviceList{}, err
 	}
@@ -395,7 +428,7 @@ func (k *Keyring) AddDevice(pub ed25519.PublicKey, name string, flags uint64, no
 	if k.st.dl == nil {
 		return DeviceList{}, ErrNoPerson
 	}
-	entry := Device{Key: append(ed25519.PublicKey(nil), pub...), Name: name, Flags: flags, Added: unix(now)}
+	entry := Device{Key: append(PublicKey(nil), pub...), Pair: append([]byte(nil), pair...), Name: name, Flags: flags, Added: unix(now)}
 	var devs []Device
 	for _, d := range k.st.dl.Devices {
 		if bytes.Equal(d.Key, pub) {
@@ -409,18 +442,18 @@ func (k *Keyring) AddDevice(pub ed25519.PublicKey, name string, flags uint64, no
 
 // RemoveDevice removes a device from the device list; admin only. If it was
 // an admin device, also rotate P with RotatePerson, since it held P.
-func (k *Keyring) RemoveDevice(pub ed25519.PublicKey, now time.Time) (DeviceList, error) {
+func (k *Keyring) RemoveDevice(pub Ref, now time.Time) (DeviceList, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.st.dl == nil {
 		return DeviceList{}, ErrNoPerson
 	}
-	if bytes.Equal(pub, k.st.device.Public().(ed25519.PublicKey)) {
+	if pub.Equal(k.st.device.Ref()) {
 		return DeviceList{}, ErrSelf
 	}
 	var devs []Device
 	for _, d := range k.st.dl.Devices {
-		if !bytes.Equal(d.Key, pub) {
+		if !d.Ref().Equal(pub) {
 			devs = append(devs, d)
 		}
 	}
@@ -450,13 +483,13 @@ func (k *Keyring) RotatePerson(words []string, now time.Time) error {
 	if k.st.pc == nil {
 		return ErrNoPerson
 	}
-	if !bytes.Equal(r.Public().(ed25519.PublicKey), k.st.pc.Person) {
+	if !r.Ref().Equal(k.st.pc.Person) {
 		return ErrWrongWords
 	}
-	self := k.st.device.Public().(ed25519.PublicKey)
+	self := k.st.device.Ref()
 	devs := make([]Device, 0, len(k.st.dl.Devices))
 	for _, d := range k.st.dl.Devices {
-		if bytes.Equal(d.Key, self) {
+		if d.Ref().Equal(self) {
 			d.Flags |= FlagAdmin
 		} else {
 			d.Flags &^= FlagAdmin
@@ -490,7 +523,7 @@ func (k *Keyring) Adopt(pc PersonCert, dl DeviceList) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, ok := dl.Find(k.st.device.Public().(ed25519.PublicKey)); !ok {
+	if _, ok := dl.Find(k.st.device.Ref()); !ok {
 		return ErrNotInList
 	}
 	if k.st.pc != nil {
@@ -507,9 +540,51 @@ func (k *Keyring) Adopt(pc PersonCert, dl DeviceList) error {
 	}
 	s := k.st
 	s.pc, s.dl = &pc, &dl
-	if s.person != nil && !bytes.Equal(s.person.Public().(ed25519.PublicKey), pc.Key) {
-		s.person = nil
+	if !s.person.IsZero() && !bytes.Equal(s.person.PublicKey(), pc.Key) {
+		s.person = PrivateKey{}
 	}
+	// A list that no longer marks this device admin demotes it: it lets go of its copy of P.
+	// (A device that will not cooperate, a lost one, is cut off by rotating P with the words.)
+	if me, _ := dl.Find(k.st.device.Ref()); !s.person.IsZero() && !me.Admin() {
+		s.person = PrivateKey{}
+	}
+	return k.commit(s)
+}
+
+// PersonSeed returns the seed of P, to hand to another of my devices that is becoming an
+// admin (and only for that: callers must never log or store it elsewhere). ErrNotAdmin on a
+// device without P.
+func (k *Keyring) PersonSeed() ([]byte, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.st.person.IsZero() {
+		return nil, ErrNotAdmin
+	}
+	return k.st.person.Seed(), nil
+}
+
+// TakePersonKey makes this device an admin with the P seed another admin device handed over.
+// It accepts only the current P (the one the person certificate names) and only if the
+// current device list marks this device admin, so a device holding an old P, or one that
+// was not promoted, cannot push a key here.
+func (k *Keyring) TakePersonKey(seed []byte) error {
+	p, err := KeyFromSeed(seed)
+	if err != nil {
+		return invalid("person key seed has the wrong size")
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.st.pc == nil {
+		return ErrNoPerson
+	}
+	if !bytes.Equal(p.PublicKey(), k.st.pc.Key) {
+		return invalid("not the current person key")
+	}
+	if me, ok := k.st.dl.Find(k.st.device.Ref()); !ok || !me.Admin() {
+		return invalid("the device list does not make this device an admin")
+	}
+	s := k.st
+	s.person = p
 	return k.commit(s)
 }
 
@@ -517,8 +592,8 @@ func (k *Keyring) Adopt(pc PersonCert, dl DeviceList) error {
 func (k *Keyring) SetEndpoints(eps []Endpoint, now time.Time) (EndpointRecord, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	ep := EndpointRecord{Device: k.st.device.Public().(ed25519.PublicKey), Seq: nextSeq(k.st.ep.Seq, now),
-		Endpoints: append([]Endpoint(nil), eps...)}
+	ep := EndpointRecord{Device: k.st.device.PublicKey(), Seq: nextSeq(k.st.ep.Seq, now),
+		Pair: k.st.pair.PublicKey().Bytes(), Endpoints: append([]Endpoint(nil), eps...)}
 	if err := ep.Sign(k.st.device); err != nil {
 		return EndpointRecord{}, err
 	}
@@ -532,7 +607,7 @@ func (k *Keyring) SetEndpoints(eps []Endpoint, now time.Time) (EndpointRecord, e
 
 // IssueAgent signs an agent certificate for agent key g with this device's
 // key. ttl 0 means DefaultAgentTTL; more than MaxAgentTTL is refused.
-func (k *Keyring) IssueAgent(g ed25519.PublicKey, name string, scopes []string, ttl time.Duration, now time.Time) (AgentCert, error) {
+func (k *Keyring) IssueAgent(g PublicKey, name string, scopes []string, ttl time.Duration, now time.Time) (AgentCert, error) {
 	if ttl == 0 {
 		ttl = DefaultAgentTTL
 	}
@@ -544,8 +619,8 @@ func (k *Keyring) IssueAgent(g ed25519.PublicKey, name string, scopes []string, 
 	if k.st.pc == nil {
 		return AgentCert{}, ErrNoPerson
 	}
-	c := AgentCert{Person: k.st.pc.Person, Device: k.st.device.Public().(ed25519.PublicKey),
-		Agent: append(ed25519.PublicKey(nil), g...), Name: name, Issued: unix(now),
+	c := AgentCert{Person: k.st.pc.Person, Device: k.st.device.PublicKey(),
+		Agent: append(PublicKey(nil), g...), Name: name, Issued: unix(now),
 		Expires: unix(now) + uint64(ttl/time.Second), Scopes: append([]string(nil), scopes...)}
 	if err := c.Sign(k.st.device); err != nil {
 		return AgentCert{}, err
@@ -556,7 +631,7 @@ func (k *Keyring) IssueAgent(g ed25519.PublicKey, name string, scopes []string, 
 // RenewAgent reissues c (same agent, name and scopes) from now for ttl. Only
 // the device that issued c may renew it.
 func (k *Keyring) RenewAgent(c AgentCert, ttl time.Duration, now time.Time) (AgentCert, error) {
-	if !bytes.Equal(c.Device, k.DevicePublic()) {
+	if !bytes.Equal(c.Device, k.DeviceKey()) {
 		return AgentCert{}, invalid("agent certificate was issued by another device")
 	}
 	return k.IssueAgent(c.Agent, c.Name, c.Scopes, ttl, now)
@@ -591,10 +666,10 @@ func (k *Keyring) AnonymousBundle() (Bundle, error) {
 	}
 	dl := *k.st.dl
 	dl.Devices = append([]Device(nil), dl.Devices...)
-	ep := EndpointRecord{Device: k.st.ep.Device, Seq: k.st.ep.Seq, Endpoints: OnlyAnonymous(k.st.ep.Endpoints)}
-	if len(ep.Device) == 0 {
-		ep.Device = k.st.device.Public().(ed25519.PublicKey)
-	}
+	// The pair key is in both forms: it is no more identifying than the device key beside it,
+	// and an anonymous contact needs it for Tor client authorization.
+	ep := EndpointRecord{Device: k.st.device.PublicKey(), Seq: k.st.ep.Seq, Pair: k.st.pair.PublicKey().Bytes(),
+		Endpoints: OnlyAnonymous(k.st.ep.Endpoints)}
 	if err := ep.Sign(k.st.device); err != nil {
 		return Bundle{}, err
 	}

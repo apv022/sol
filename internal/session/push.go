@@ -225,7 +225,7 @@ func (m *Manager) servePush(w http.ResponseWriter, r *http.Request) {
 // take folds one pushed bundle from a verified peer (see the file comment for who may send
 // what).
 func (m *Manager) take(from Peer, b identity.Bundle) error {
-	person, dev := b.Person.Person, b.Endpoints.Device
+	person, dev := b.Person.Person, b.Endpoints.Device.Ref()
 
 	if _, err := identity.VerifyBundle(b, dev); err != nil {
 		return err
@@ -287,7 +287,7 @@ func (m *Manager) take(from Peer, b identity.Bundle) error {
 // devices).
 func (m *Manager) KeepContacts() {
 	for _, b := range m.cache.Bundles() {
-		person, dev := b.Person.Person, b.Endpoints.Device
+		person, dev := b.Person.Person, b.Endpoints.Device.Ref()
 		if m.cfg.Contacts.IsContact(person) && m.listed(person, dev) {
 			m.Keep(person, dev)
 		}

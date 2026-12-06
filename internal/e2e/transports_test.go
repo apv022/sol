@@ -194,6 +194,14 @@ type tapConn struct {
 	buf *bytes.Buffer
 }
 
+// TapPlaintext records what the session layer decrypted (wire.PlaintextTapper): the bytes on
+// the transport itself are encrypted end to end.
+func (c *tapConn) TapPlaintext(p []byte) {
+	c.mu.Lock()
+	c.buf.Write(p)
+	c.mu.Unlock()
+}
+
 func (c *tapConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.mu.Lock()

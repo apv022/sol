@@ -70,7 +70,7 @@ func (p *peerBook) seed(kr *identity.Keyring, cache *identity.Cache) {
 		if me != nil && bytes.Equal(b.Person.Person, me) {
 			continue
 		}
-		_, _ = cache.Accept(b, b.Endpoints.Device) // a stale or bad one is simply not used
+		_, _ = cache.Accept(b, b.Endpoints.Device.Ref()) // a stale or bad one is simply not used
 	}
 }
 
@@ -79,7 +79,7 @@ func (p *peerBook) keep(kr *identity.Keyring, cache *identity.Cache, contacts *f
 	me := kr.Person()
 	mine, _ := kr.Bundle()
 	for _, b := range p.bundles() {
-		dev := b.Endpoints.Device
+		dev := b.Endpoints.Device.Ref()
 		switch {
 		case me != nil && bytes.Equal(b.Person.Person, me):
 			if _, ok := mine.Devices.Find(dev); !ok || bytes.Equal(dev, kr.DevicePublic()) {
@@ -103,7 +103,7 @@ func (p *peerBook) keep(kr *identity.Keyring, cache *identity.Cache, contacts *f
 func (p *peerBook) put(b identity.Bundle) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	id := identity.ID(b.Endpoints.Device)
+	id := identity.ID(b.Endpoints.Device.Ref())
 	raw := b.Marshal()
 	if bytes.Equal(p.m[id], raw) {
 		return

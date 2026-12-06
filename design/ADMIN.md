@@ -106,8 +106,11 @@ Settled in C8: `POST login-code` (admin token only) answers `{code, url, expires
 apps/install` and `POST agents` (issuing a key for a public key the CLI made) are CLI-only, since they name files on this
 computer; the browser makes keys with `POST agents/new`, where the daemon makes the pair itself. A browser GET without `Origin` (EventSource and same-origin fetch omit it) is accepted
 unless `Sec-Fetch-Site` names another site; anything else needs `Origin` equal to the UI root.
-`PATCH devices/{id}` with a changed `admin` answers `not_implemented` until handing over P
-exists. Event data is the same object the matching GET returns (`{"id"|"name": …, "removed":
+`PATCH devices/{id}` with `admin: true` re-signs the list and hands P to that device over the
+session (PROTOCOL.md `POST /p/person-key`); the device must be online, else `unavailable` and the
+list is put back. `admin: false` re-signs the list without the flag and the device drops P when it
+adopts it; a device cannot demote itself (`bad_request`), and a lost or stolen admin device is cut
+off only by rotating P with the recovery words. Also `sol.devices.list` and `sol.devices.set`. Event data is the same object the matching GET returns (`{"id"|"name": …, "removed":
 true}` once gone; `session` adds `up`). Times are RFC 3339 strings everywhere (never unix numbers). Shapes the table leaves open, settled
 in A5b (the daemon and `home-dev` both follow them, and `make ui-e2e` checks the app against a real
 daemon): `GET themes` is `{active, settings, themes:[{name, title, author, supports, builtin}]}`

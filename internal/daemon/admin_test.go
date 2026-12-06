@@ -240,8 +240,8 @@ func TestAdminEndpoints(t *testing.T) {
 	if dv.Name != "desk" || !dv.Anchor {
 		t.Fatalf("%+v", dv)
 	}
-	fail(sol.ErrNotImplemented, do("PATCH", "/admin/v1/devices/"+devs[0].ID, map[string]any{"admin": false}, nil))
-	fail(sol.ErrBadRequest, do("DELETE", "/admin/v1/devices/"+devs[0].ID, nil, nil)) // cannot remove itself
+	fail(sol.ErrBadRequest, do("PATCH", "/admin/v1/devices/"+devs[0].ID, map[string]any{"admin": false}, nil)) // this device cannot demote itself
+	fail(sol.ErrBadRequest, do("DELETE", "/admin/v1/devices/"+devs[0].ID, nil, nil))                           // cannot remove itself
 
 	var inv struct {
 		Link    string
@@ -285,6 +285,23 @@ func TestAdminEndpoints(t *testing.T) {
 	must(do("GET", "/admin/v1/inbox", nil, &items))
 	for _, v := range []string{"approve", "deny", "dismiss"} {
 		fail(sol.ErrNotFound, do("POST", "/admin/v1/inbox/nope/"+v, nil, nil))
+	}
+	// Dismiss removes a notice; an open approval must be answered; clear removes every notice
+	// and answered approval and keeps open ones.
+	n1, _ := d.API.PostNotice("sol", "one", "")
+	n2, _ := d.API.PostNotice("sol", "two", "")
+	open, err := d.API.PostApproval("sol", "open", "", sol.ActionCall{Action: "sol.status"})
+	must(err)
+	done, err := d.API.PostApproval("sol", "done", "", sol.ActionCall{Action: "sol.status"})
+	must(err)
+	must(do("POST", "/admin/v1/inbox/"+done+"/deny", nil, nil))
+	must(do("POST", "/admin/v1/inbox/"+n1+"/dismiss", nil, nil))
+	fail(sol.ErrConflict, do("POST", "/admin/v1/inbox/"+open+"/dismiss", nil, nil))
+	var cleared struct{ Cleared int }
+	must(do("POST", "/admin/v1/inbox/clear", nil, &cleared))
+	must(do("GET", "/admin/v1/inbox", nil, &items))
+	if cleared.Cleared != 2 || len(items) != 1 || items[0].ID != open {
+		t.Fatalf("clear: %d cleared, left %+v (n2 %s)", cleared.Cleared, items, n2)
 	}
 
 	var th struct {

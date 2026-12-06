@@ -194,9 +194,10 @@ function deviceDialog(dev) {
   const me = dev.this;
   dialog(dev.name, html`<div class="form">
     <div class="list"><div data-item><span class="grow">Anchor<span class="row-sub">Stays on, so others can always reach your data</span></span><input type="checkbox" role="switch" data-k="anchor" ${dev.anchor ? raw('checked') : ''} aria-label="Anchor"></div>
-    <div data-item><span class="grow">Can manage Sol<span class="row-sub">Admin devices change settings and people</span></span><input type="checkbox" role="switch" data-k="admin" ${dev.admin ? raw('checked') : ''} ${me ? raw('disabled') : ''} aria-label="Can manage Sol"></div></div>
+    <div data-item><span class="grow">Can manage Sol<span class="row-sub">Admin devices add and remove devices and change your profile. It must be online to get the key.</span></span><input type="checkbox" role="switch" data-k="admin" ${dev.admin ? raw('checked') : ''} ${me ? raw('disabled') : ''} aria-label="Can manage Sol"></div></div>
     <div class="dlg-actions spread"><button type="button" class="danger" data-rm ${me ? raw('disabled') : ''}>Remove</button><span class="inline-actions"><button type="button" data-rename>Rename</button><button type="button" class="primary" data-ok>Done</button></span></div></div>`, (d, close) => {
-    d.querySelectorAll('input[data-k]').forEach((i) => { i.onchange = () => act(() => admin.updateDevice(dev.id, { [i.dataset.k]: i.checked })); });
+    // A failed change (making an offline device an admin, say) puts the switch back.
+    d.querySelectorAll('input[data-k]').forEach((i) => { i.onchange = () => act(async () => { try { await admin.updateDevice(dev.id, { [i.dataset.k]: i.checked }); } catch (e) { i.checked = !i.checked; throw e; } }, i.dataset.k === 'admin' ? (i.checked ? `${dev.name} can manage Sol` : `${dev.name} can no longer manage Sol`) : null); });
     d.querySelector('[data-ok]').onclick = close;
     d.querySelector('[data-rename]').onclick = () => { close(); renameDialog('Rename device', dev.name, (name) => admin.updateDevice(dev.id, { name })); };
     d.querySelector('[data-rm]').onclick = () => { close(); confirmDialog({ title: `Remove ${dev.name}?`, text: 'It leaves your device list. You can add it again later.', action: 'Remove', run: async () => { await admin.removeDevice(dev.id); toast('Removed'); } }); };
@@ -445,15 +446,18 @@ function devicesView() {
 }
 
 function inboxItem(i, mini = false) {
-  const approval = (i.kind || 'approval') === 'approval';
-  const actions = html`<span class="${mini ? 'mini-actions' : 'inline-actions'}">${approval ? html`<button class="primary" type="button" data-act="approve" data-id="${i.id}">Approve</button><button type="button" data-act="deny" data-id="${i.id}">Deny</button>` : html`<button type="button" data-act="deny" data-id="${i.id}">Dismiss</button>`}</span>`;
+  // Only an open approval is answered; a notice or an answered approval is dismissed (removed).
+  const open = (i.kind || 'approval') === 'approval' && !i.answer;
+  const approval = open;
+  const actions = html`<span class="${mini ? 'mini-actions' : 'inline-actions'}">${open ? html`<button class="primary" type="button" data-act="approve" data-id="${i.id}">Approve</button><button type="button" data-act="deny" data-id="${i.id}">Deny</button>` : html`<button type="button" data-act="dismiss" data-id="${i.id}">Dismiss</button>`}</span>`;
   return mini
     ? html`<div class="mini"><span><span class="row-title">${i.title}</span><span class="row-sub">${i.app} · ${relTime(i.time)}</span></span>${actions}</div>`
     : html`<div data-item class="wrap"><span class="grow"><span class="row-title wraps">${i.title}</span><span class="row-sub wraps">${i.body || ''}</span>${approval && !i.answer && i.action ? html`<span class="row-sub wraps"><code class="inline">${callText(i.action)}</code></span>` : ''}<span class="row-sub">${i.app} · ${relTime(i.time)}</span></span>${actions}</div>`;
 }
 function inboxView() {
   const items = list(state.inbox);
-  return html`<div class="page">${pageHead('Inbox')}${items.length ? html`<div class="list">${items.map((i) => inboxItem(i))}</div>` : html`<div class="empty"><h3>All caught up</h3><p>Requests from your apps and the people you share with appear here.</p></div>`}</div>`;
+  const clearable = items.some((i) => (i.kind || 'approval') !== 'approval' || i.answer);
+  return html`<div class="page">${pageHead('Inbox', clearable ? html`<button type="button" data-act="clear-inbox">Clear all</button>` : '')}${items.length ? html`<div class="list">${items.map((i) => inboxItem(i))}</div>` : html`<div class="empty"><h3>All caught up</h3><p>Requests from your apps and the people you share with appear here.</p></div>`}</div>`;
 }
 
 function sharingView() {
@@ -480,6 +484,7 @@ function settingsView() {
   const customs = list(state.wallpapers).filter((c) => /^[a-f0-9]{16}$/.test(c.id));
   const inApp = isAndroidApp();
   return html`<div class="page">${pageHead('Settings')}
+    ${st.upgrade ? html`<section class="section"><h3 class="group-title">Quantum-safe upgrade</h3><div class="list"><div data-item class="wrap"><span class="grow"><span class="row-title wraps">This Sol moved to post-quantum keys</span><span class="row-sub wraps">Your files, notes, tasks, calendars and settings came along${st.upgrade.entries_copied ? ` (${st.upgrade.entries_copied} entries of app data)` : ''}. Still to do: ${list(st.upgrade.redo).join('; ')}.</span></span></div></div></section>` : ''}
     ${profileCard(st)}
     ${phoneQ.matches ? html`<div class="list section"><a data-item data-chevron href="#/devices"><span class="row-icon">${ic('device')}</span><span class="grow">Devices</span></a><a data-item data-chevron href="#/sharing"><span class="row-icon">${ic('share')}</span><span class="grow">Sharing</span></a></div>` : ''}
     <section class="section"><h3 class="group-title">Appearance</h3><div class="list">
@@ -640,6 +645,8 @@ const ACTIONS = {
   unpair: (el) => { const p = personOf(el.dataset.id); if (p) confirmDialog({ title: `Unpair from ${nameOf(p)}?`, text: 'You both lose the connection. Things you already shared stay with whoever has them.', action: 'Unpair', run: async () => { await admin.unpair(p.id); location.hash = '#/people'; toast('Unpaired'); } }); },
   approve: (el) => act(() => admin.approve(el.dataset.id), 'Approved'),
   deny: (el) => act(() => admin.deny(el.dataset.id), 'Denied'),
+  dismiss: (el) => act(() => admin.dismiss(el.dataset.id), 'Dismissed'),
+  'clear-inbox': () => act(() => admin.clearInbox(), 'Cleared'),
   'rm-ext-app': (el) => confirmDialog({ title: `Remove ${el.dataset.name}?`, text: 'It can no longer use Sol. What it kept in Sol stays, so connecting it again loses nothing.', action: 'Remove', run: async () => { await admin.removeApp(el.dataset.id); toast('Removed'); } }),
   'rm-service': (el) => confirmDialog({ title: `Stop sharing ${el.dataset.id}?`, text: 'People lose access to it. Tunnels they have open will close.', action: 'Stop sharing', run: async () => { await admin.removeService(el.dataset.id); toast('Stopped'); } }),
   'close-tunnel': (el) => act(() => admin.closeTunnel(el.dataset.id), 'Closed'),

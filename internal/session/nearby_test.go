@@ -3,7 +3,6 @@ package session
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"io"
 	"log/slog"
@@ -28,20 +27,20 @@ type anonMem struct {
 	anon map[string]bool
 }
 
-func (c *anonMem) Anonymous(p ed25519.PublicKey) bool {
+func (c *anonMem) Anonymous(p identity.Ref) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.anon[string(p)]
 }
 
-func (c *anonMem) AddAnonymousContact(p ed25519.PublicKey, name string) error {
+func (c *anonMem) AddAnonymousContact(p identity.Ref, name string) error {
 	c.mu.Lock()
 	c.anon[string(p)] = true
 	c.mu.Unlock()
 	return c.AddContact(p, name)
 }
 
-func (c *anonMem) set(p ed25519.PublicKey, on bool) {
+func (c *anonMem) set(p identity.Ref, on bool) {
 	c.mu.Lock()
 	c.anon[string(p)] = on
 	c.mu.Unlock()
@@ -147,7 +146,7 @@ func TestAddCandidate(t *testing.T) {
 // relayBLE plays the Android shells and the radio between them: an L2CAP channel a opened
 // (bridged "out" with a handle a's transport issued for b's device) joined to the one b accepted
 // (bridged "in").
-func relayBLE(t *testing.T, a, b *transport.BLE, bDevice ed25519.PublicKey) {
+func relayBLE(t *testing.T, a, b *transport.BLE, bDevice identity.Ref) {
 	t.Helper()
 	dial := func(tr *transport.BLE, line string) net.Conn {
 		c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(tr.BridgePort())))
@@ -181,7 +180,7 @@ func withBLE(t *testing.T, n *node, cl *transport.Clearnet) *transport.BLE {
 	go n.m.ServeVia(ln, "ble")
 	b.OnLink = func(addr string) {
 		raw, _ := hex.DecodeString(strings.TrimPrefix(addr, "ble:"))
-		n.m.NoteBLE(ed25519.PublicKey(raw), addr)
+		n.m.NoteBLE(identity.Ref(raw), addr)
 	}
 	n.m.SetTransports([]transport.Transport{cl, b})
 	t.Cleanup(func() { b.Stop() })

@@ -8,7 +8,6 @@ package daemon
 // no contact ever holds both forms (full and onion-only) of one record.
 
 import (
-	"crypto/ed25519"
 	"time"
 
 	"github.com/apv022/sol/internal/identity"
@@ -55,7 +54,7 @@ func (d *Daemon) privacyChanged() {
 	d.privMu.Lock()
 	defer d.privMu.Unlock()
 	known, anon := map[string]bool{}, map[string]bool{}
-	var changed []ed25519.PublicKey
+	var changed []identity.Ref
 	for _, id := range d.Contacts.List() {
 		pub, err := identity.ParseID(id)
 		if err != nil {

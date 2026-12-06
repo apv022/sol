@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -83,20 +82,25 @@ type AgentInfo struct {
 // one secret it holds. Written 0600, atomically; never logged.
 type AgentKey struct {
 	Name string `json:"name"`
-	// Key is G's ed25519 seed (32 bytes).
+	// Alg is AgentKeyAlg; a file without it is from the Ed25519 era and is refused.
+	Alg string `json:"alg"`
+	// Key is G's ML-DSA-87 seed (32 bytes).
 	Key []byte `json:"key"`
 	// Cert is the certificate's wire form.
 	Cert []byte `json:"cert"`
 }
 
 // NewAgentKey generates an agent key pair for name (the certificate comes from the daemon).
-func NewAgentKey(name string) (AgentKey, ed25519.PublicKey, error) {
-	pub, priv, err := ed25519.GenerateKey(nil)
+func NewAgentKey(name string) (AgentKey, identity.PublicKey, error) {
+	priv, err := identity.NewKey()
 	if err != nil {
 		return AgentKey{}, nil, err
 	}
-	return AgentKey{Name: name, Key: priv.Seed()}, pub, nil
+	return AgentKey{Name: name, Alg: AgentKeyAlg, Key: priv.Seed()}, priv.PublicKey(), nil
 }
+
+// AgentKeyAlg names the signature algorithm of agent keys.
+const AgentKeyAlg = "ml-dsa-87"
 
 // LoadAgentKey reads an agent key file.
 func LoadAgentKey(path string) (AgentKey, error) {
@@ -105,8 +109,11 @@ func LoadAgentKey(path string) (AgentKey, error) {
 	if err != nil {
 		return k, err
 	}
-	if err := json.Unmarshal(b, &k); err != nil || len(k.Key) != ed25519.SeedSize {
+	if err := json.Unmarshal(b, &k); err != nil || len(k.Key) != identity.SeedSize {
 		return k, errors.New("daemon: not an agent key file")
+	}
+	if k.Alg != AgentKeyAlg {
+		return k, errors.New("daemon: " + path + " is an agent key from before post-quantum keys; make a new one with sol agent new")
 	}
 	return k, nil
 }
@@ -118,7 +125,10 @@ func (k AgentKey) Save(path string) error {
 }
 
 // private returns G.
-func (k AgentKey) private() ed25519.PrivateKey { return ed25519.NewKeyFromSeed(k.Key) }
+func (k AgentKey) private() identity.PrivateKey {
+	p, _ := identity.KeyFromSeed(k.Key) // NewAgentKey and LoadAgentKey checked the size
+	return p
+}
 
 // agentMessage is what an agent signs for one request.
 func agentMessage(method, uri string, ts int64, nonce, body []byte) []byte {
@@ -137,7 +147,7 @@ func (k AgentKey) sign(r *http.Request, body []byte, now time.Time) {
 	ts := now.Unix()
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
-	sig := ed25519.Sign(k.private(), agentMessage(r.Method, r.URL.RequestURI(), ts, nonce, body))
+	sig, _ := k.private().SignMsg(agentMessage(r.Method, r.URL.RequestURI(), ts, nonce, body))
 	r.Header.Set("Sol-Agent-Nonce", base64.StdEncoding.EncodeToString(nonce))
 	r.Header.Set("Sol-Agent-Cert", base64.StdEncoding.EncodeToString(k.Cert))
 	r.Header.Set("Sol-Agent-Time", strconv.FormatInt(ts, 10))
@@ -227,20 +237,20 @@ func (a *agents) fresh(sig []byte, now time.Time) bool {
 }
 
 func infoOf(c identity.AgentCert) AgentInfo {
-	return AgentInfo{Name: c.Name, ID: identity.ID(c.Agent), Scopes: c.Scopes,
+	return AgentInfo{Name: c.Name, ID: identity.ID(c.Agent.Ref()), Scopes: c.Scopes,
 		Issued: time.Unix(int64(c.Issued), 0).UTC(), Expires: time.Unix(int64(c.Expires), 0).UTC(), Cert: c.Marshal()}
 }
 
 // IssueAgent signs a certificate for the agent key pub, named name, with scopes, valid for
 // ttl (0: the default), and records it.
-func (d *Daemon) IssueAgent(name string, pub ed25519.PublicKey, scopes []string, ttl time.Duration) (AgentInfo, error) {
+func (d *Daemon) IssueAgent(name string, pub identity.PublicKey, scopes []string, ttl time.Duration) (AgentInfo, error) {
 	if !agentNameRe.MatchString(name) {
 		return AgentInfo{}, sol.Errorf("bad_request", "an agent name is lowercase letters, digits, . _ - (up to 64)")
 	}
 	if prev, ok := d.agents.find(name); ok && !prev.Revoked && time.Now().Before(prev.Expires) {
 		return AgentInfo{}, sol.Errorf("conflict", "an agent named "+name+" exists; revoke it first")
 	}
-	if len(pub) != ed25519.PublicKeySize {
+	if len(pub) != identity.PublicKeySize {
 		return AgentInfo{}, sol.Errorf("bad_request", "bad agent key")
 	}
 	if len(scopes) == 0 {
@@ -428,7 +438,7 @@ func (d *Daemon) agentAuth(r *http.Request) (identity.AgentCert, []byte, error) 
 	sig, err2 := base64.StdEncoding.DecodeString(r.Header.Get("Sol-Agent-Sig"))
 	ts, err3 := strconv.ParseInt(r.Header.Get("Sol-Agent-Time"), 10, 64)
 	nonce, err4 := base64.StdEncoding.DecodeString(r.Header.Get("Sol-Agent-Nonce"))
-	if errors.Join(err1, err2, err3, err4) != nil || len(raw) == 0 || len(sig) != ed25519.SignatureSize || len(nonce) != 16 {
+	if errors.Join(err1, err2, err3, err4) != nil || len(raw) == 0 || len(sig) != identity.SignatureSize || len(nonce) != 16 {
 		return unauthorized("agent credentials missing")
 	}
 	c, err := identity.ParseAgentCert(raw)
@@ -453,13 +463,13 @@ func (d *Daemon) agentAuth(r *http.Request) (identity.AgentCert, []byte, error) 
 	if err != nil {
 		return unauthorized("bad body")
 	}
-	if !ed25519.Verify(c.Agent, agentMessage(r.Method, r.URL.RequestURI(), ts, nonce, body), sig) {
+	if !c.Agent.Verify(agentMessage(r.Method, r.URL.RequestURI(), ts, nonce, body), sig) {
 		return unauthorized("bad agent signature")
 	}
 	if !d.agents.fresh(sig, now) {
 		return unauthorized("replayed agent request")
 	}
-	if d.revoked(identity.ID(c.Agent)) {
+	if d.revoked(identity.ID(c.Agent.Ref())) {
 		return unauthorized("the agent key is revoked")
 	}
 	return c, body, nil
@@ -470,10 +480,10 @@ func (d *Daemon) agentAuth(r *http.Request) (identity.AgentCert, []byte, error) 
 func (d *Daemon) renewIfDue(c identity.AgentCert) []byte {
 	life := c.Expires - c.Issued
 	left := int64(c.Expires) - time.Now().Unix()
-	if !bytes.Equal(c.Device, d.Keyring.DevicePublic()) || left > int64(life/3) {
+	if !bytes.Equal(c.Device, d.Keyring.DeviceKey()) || left > int64(life/3) {
 		return nil
 	}
-	info, ok := d.agents.find(identity.ID(c.Agent))
+	info, ok := d.agents.find(identity.ID(c.Agent.Ref()))
 	if !ok || info.Revoked {
 		return nil
 	}
@@ -567,7 +577,7 @@ func (d *Daemon) agentHandler() http.Handler {
 		})
 	}
 	j("GET /agent/v1/whoami", func(c identity.AgentCert, _ []byte, _ *http.Request) (any, error) {
-		return AgentWhoAmI{Name: c.Name, ID: identity.ID(c.Agent), Person: identity.ID(c.Person), Scopes: c.Scopes,
+		return AgentWhoAmI{Name: c.Name, ID: identity.ID(c.Agent.Ref()), Person: identity.ID(c.Person), Scopes: c.Scopes,
 			Expires: time.Unix(int64(c.Expires), 0).UTC()}, nil
 	})
 	j("GET /agent/v1/actions", func(c identity.AgentCert, _ []byte, r *http.Request) (any, error) {
@@ -588,11 +598,11 @@ func (d *Daemon) agentHandler() http.Handler {
 		}
 		// Sol's own actions go through the app API too (appapi.Builtin), so an agent's call
 		// gets the same approval policy, Inbox approval and activity log as an app's.
-		return d.API.CallAs(r.Context(), identity.ID(c.Agent), call)
+		return d.API.CallAs(r.Context(), identity.ID(c.Agent.Ref()), call)
 	})
 	j("GET /agent/v1/inbox", func(c identity.AgentCert, _ []byte, _ *http.Request) (any, error) {
 		// Its approved calls' outputs are handed over here once (API.md section 8).
-		return d.API.AgentInbox(identity.ID(c.Agent)), nil
+		return d.API.AgentInbox(identity.ID(c.Agent.Ref())), nil
 	})
 	mx.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		sol.WriteError(w, sol.Errorf("not_found", "no such path"))

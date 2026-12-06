@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -293,11 +292,11 @@ func TestChannels(t *testing.T) {
 		c, _ := sold.Connect(laptop.Dir())
 		return c.Do(ctx, "POST", "/admin/v1/channels/records", map[string]any{"record": r.Marshal()}, nil)
 	}
-	_, mallory, _ := ed25519.GenerateKey(nil)
+	mallory, _ := identity.NewKey()
 	sum := sha256.Sum256([]byte("evil"))
 	forged := identity.Release{Seq: 99, App: "demo", Version: "6.6.6", Artifacts: []identity.Artifact{{Platform: plat, Kind: identity.KindSolApp, SHA256: sum[:], Size: 4}}}
 	forged.Sign(mallory)
-	forged.Channel = key.Public() // claims to be the channel; the signature says otherwise
+	forged.Channel = key.Private().PublicKey() // claims to be the channel; the signature says otherwise
 	if err := importRec(forged); errCode(err) != "forbidden" {
 		t.Fatalf("forged record: %v", err)
 	}

@@ -11,7 +11,6 @@ package session
 // hint for one is ignored.
 
 import (
-	"crypto/ed25519"
 	"maps"
 	"slices"
 	"time"
@@ -31,7 +30,7 @@ type nearbyHint struct {
 
 // NearbyPeer is a device this device keeps a session with and that may recognise it on a LAN.
 type NearbyPeer struct {
-	Person, Device ed25519.PublicKey
+	Person, Device identity.Ref
 	// Connected: a live session with it exists.
 	Connected bool
 	// OverBLE: that session runs over Bluetooth LE (dialed over it, or accepted on the BLE
@@ -58,7 +57,7 @@ func (m *Manager) NearbyPeers() []NearbyPeer {
 // NoteNearby records that a beacon placed device at addrs (transport name -> host:port) and
 // wakes its keeper. It reports false, and does nothing, for a device that isn't kept or is an
 // anonymous contact's.
-func (m *Manager) NoteNearby(device ed25519.PublicKey, addrs map[string]string) bool {
+func (m *Manager) NoteNearby(device identity.Ref, addrs map[string]string) bool {
 	if len(addrs) == 0 {
 		return false
 	}
@@ -91,7 +90,7 @@ func (m *Manager) NoteNearby(device ed25519.PublicKey, addrs map[string]string) 
 // NoteBLE records that a Bluetooth LE link to device waits at addr (transport.BLEAddr) and wakes
 // its keeper, which dials it if no IP path answers (ble ranks last). It reports false, and does
 // nothing, for a device that isn't kept or is an anonymous contact's.
-func (m *Manager) NoteBLE(device ed25519.PublicKey, addr string) bool {
+func (m *Manager) NoteBLE(device identity.Ref, addr string) bool {
 	m.mu.Lock()
 	k := m.keepers[string(device)]
 	m.mu.Unlock()
@@ -114,14 +113,14 @@ func (m *Manager) NoteBLE(device ed25519.PublicKey, addr string) bool {
 // would be unknown). rec itself is not modified.
 func (m *Manager) withNearby(rec identity.EndpointRecord) identity.EndpointRecord {
 	m.mu.Lock()
-	h, ok := m.nearby[string(rec.Device)]
+	h, ok := m.nearby[string(rec.Device.Ref())]
 	if ok && time.Since(h.at) >= NearbyTTL {
-		delete(m.nearby, string(rec.Device))
+		delete(m.nearby, string(rec.Device.Ref()))
 		ok = false
 	}
-	bh, bok := m.bleHints[string(rec.Device)]
+	bh, bok := m.bleHints[string(rec.Device.Ref())]
 	if bok && time.Since(bh.at) >= NearbyTTL {
-		delete(m.bleHints, string(rec.Device))
+		delete(m.bleHints, string(rec.Device.Ref()))
 		bok = false
 	}
 	m.mu.Unlock()

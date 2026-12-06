@@ -3,7 +3,6 @@ package identity
 import (
 	"bytes"
 	"crypto"
-	"crypto/ed25519"
 	"errors"
 	"os"
 	"path/filepath"
@@ -106,7 +105,7 @@ func TestKeyringDevices(t *testing.T) {
 	}
 
 	// Join: admin adds the phone, the phone adopts the list.
-	dl, err := admin.AddDevice(phone.DevicePublic(), "phone", FlagAnchor, t0.Add(time.Second))
+	dl, err := admin.AddDevice(phone.DeviceKey(), phone.PairKey(), "phone", FlagAnchor, t0.Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +124,7 @@ func TestKeyringDevices(t *testing.T) {
 	if err != nil || !dev.Anchor() {
 		t.Fatalf("phone bundle: %v %+v", err, dev)
 	}
-	if _, err := phone.AddDevice(pubOf(key(t)), "x", 0, t0); !errors.Is(err, ErrNotAdmin) {
+	if _, err := phone.AddDevice(key(t).PublicKey(), bytes.Repeat([]byte{9}, 32), "x", 0, t0); !errors.Is(err, ErrNotAdmin) {
 		t.Fatalf("non-admin AddDevice: %v", err)
 	}
 
@@ -161,7 +160,7 @@ func TestKeyringRotateAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	b2, _ := NewDevice(t.TempDir(), t0)
-	dl, _ := a.AddDevice(b2.DevicePublic(), "desktop", FlagAdmin, t0.Add(time.Second))
+	dl, _ := a.AddDevice(b2.DeviceKey(), b2.PairKey(), "desktop", FlagAdmin, t0.Add(time.Second))
 	oldPC := mustBundle(t, a).Person
 	if err := b2.Adopt(oldPC, dl); err != nil {
 		t.Fatal(err)
@@ -204,7 +203,7 @@ func TestKeyringRotateAndRestore(t *testing.T) {
 	}
 	// A list signed by the old P under the new person cert fails the chain.
 	forged := DeviceList{Person: rotated.Person.Person, Seq: rotated.Devices.Seq + 1,
-		Devices: []Device{{Key: a.DevicePublic(), Flags: FlagAdmin}}}
+		Devices: []Device{{Key: a.DeviceKey(), Pair: a.PairKey(), Flags: FlagAdmin}}}
 	_ = forged.Sign(a.st.person)
 	if _, err := contact.Accept(Bundle{rotated.Person, forged, oldBundle.Endpoints}, a.DevicePublic()); err == nil {
 		t.Fatal("list signed by superseded P accepted")
@@ -246,7 +245,7 @@ func TestAdoptDropsStaleP(t *testing.T) {
 	a, _ := Create(t.TempDir(), "Ada", "laptop", t0)
 	words, _ := a.PendingWords()
 	b, _ := NewDevice(t.TempDir(), t0)
-	dl, _ := a.AddDevice(b.DevicePublic(), "desktop", 0, t0)
+	dl, _ := a.AddDevice(b.DeviceKey(), b.PairKey(), "desktop", 0, t0)
 	_ = b.Adopt(mustBundle(t, a).Person, dl)
 	if err := b.RotatePerson(words, t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
@@ -269,7 +268,7 @@ func TestAdoptDropsStaleP(t *testing.T) {
 
 func TestKeyringAgentsAndEndpoints(t *testing.T) {
 	k, _ := Create(t.TempDir(), "Ada", "laptop", t0)
-	g := pubOf(key(t))
+	g := key(t).PublicKey()
 	c, err := k.IssueAgent(g, "helper", []string{"docs.read"}, 0, t0)
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +323,7 @@ func TestKeyringAgentsAndEndpoints(t *testing.T) {
 	sig := k.Signer()
 	msg := []byte("transcript")
 	s, err := sig.Sign(nil, msg, crypto.Hash(0))
-	if err != nil || !ed25519.Verify(k.DevicePublic(), msg, s) {
+	if err != nil || !k.DeviceKey().Verify(msg, s) {
 		t.Fatal("Signer does not sign with the device key")
 	}
 }

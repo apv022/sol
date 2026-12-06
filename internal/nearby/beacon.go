@@ -1,7 +1,6 @@
 package nearby
 
 import (
-	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // The beacon format and token scheme (design/PROTOCOL.md §Nearby).
@@ -67,7 +68,7 @@ func window(t time.Time) uint64 {
 // under the pair's key: HMAC-SHA256(K, "beacon" | D_sender | u64 w). The sender's key is in
 // the input, so the two directions of a pair have different tags (an observer can't match
 // equal tags in two devices' beacons and learn that they know each other).
-func derive(key [32]byte, sender ed25519.PublicKey, w uint64) (tag, mask [8]byte) {
+func derive(key [32]byte, sender identity.Ref, w uint64) (tag, mask [8]byte) {
 	m := hmac.New(sha256.New, key[:])
 	m.Write([]byte("beacon"))
 	m.Write(sender)
@@ -82,7 +83,7 @@ func derive(key [32]byte, sender ed25519.PublicKey, w uint64) (tag, mask [8]byte
 
 // PeerKey is a device this device keeps, with the key the two share.
 type PeerKey struct {
-	Device ed25519.PublicKey
+	Device identity.Ref
 	Key    [32]byte
 }
 
@@ -90,7 +91,7 @@ type PeerKey struct {
 // masked ports), padded with random entries to a multiple of padTo, shuffled, at most
 // maxEntries per datagram. With no peers it returns nothing: a beacon nobody can recognise
 // would only tell the network that Sol is here.
-func Encode(peers []PeerKey, self ed25519.PublicKey, ports Ports, now time.Time) [][]byte {
+func Encode(peers []PeerKey, self identity.Ref, ports Ports, now time.Time) [][]byte {
 	if len(peers) == 0 {
 		return nil
 	}
@@ -151,12 +152,12 @@ func decode(b []byte) ([][entrySize]byte, error) {
 
 // Found is a peer device recognised in a beacon, with the ports it advertised.
 type Found struct {
-	Device ed25519.PublicKey
+	Device identity.Ref
 	Ports  Ports
 }
 
 type expect struct {
-	device ed25519.PublicKey
+	device identity.Ref
 	mask   [8]byte
 }
 

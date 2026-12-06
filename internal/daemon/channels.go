@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -393,7 +392,7 @@ func (cs *chanState) fold() {
 					continue
 				}
 				r, err := identity.ParseRelease(raw)
-				if err != nil || r.Verify() != nil || identity.ID(r.Channel) != ce.Channel {
+				if err != nil || r.Verify() != nil || identity.ID(r.Channel.Ref()) != ce.Channel {
 					continue
 				}
 				cs.keepReleaseLocked(r)
@@ -405,7 +404,7 @@ func (cs *chanState) fold() {
 // keepReleaseLocked records r when it is newer than the release held for its channel and app,
 // and reports whether it was.
 func (cs *chanState) keepReleaseLocked(r identity.Release) bool {
-	ch := identity.ID(r.Channel)
+	ch := identity.ID(r.Channel.Ref())
 	m := cs.releases[ch]
 	if m == nil {
 		m = map[string]identity.Release{}
@@ -499,7 +498,7 @@ func errNotNewer(r identity.Release) error {
 // a file): it must verify against the channel's key (expect, when the caller knows which channel
 // it asked) and be newer than the release held; then it goes into my channels feed, which
 // tells my other devices.
-func (cs *chanState) Offer(raw []byte, expect ed25519.PublicKey) (identity.Release, error) {
+func (cs *chanState) Offer(raw []byte, expect identity.Ref) (identity.Release, error) {
 	r, err := identity.ParseRelease(raw)
 	if err != nil {
 		return r, sol.Errorf("bad_request", "not a release record: "+err.Error())
@@ -512,7 +511,7 @@ func (cs *chanState) Offer(raw []byte, expect ed25519.PublicKey) (identity.Relea
 	if err != nil {
 		return r, sol.Errorf("forbidden", "the release record is not signed by the channel's key")
 	}
-	ch := identity.ID(r.Channel)
+	ch := identity.ID(r.Channel.Ref())
 	cs.fold()
 	cs.mu.Lock()
 	f := cs.follows[ch]
@@ -613,7 +612,7 @@ func torHTTP(tor *transport.Tor) *http.Client {
 }
 
 // hold keeps one channel's stream open until ctx ends, retrying with exponential backoff.
-func (cs *chanState) hold(ctx context.Context, ch string, pub ed25519.PublicKey, onion string) {
+func (cs *chanState) hold(ctx context.Context, ch string, pub identity.Ref, onion string) {
 	backoff := ChannelRetryMin
 	setState := func(s string) {
 		cs.mu.Lock()
@@ -709,7 +708,7 @@ func (cs *chanState) Available() []AvailableApp {
 	out := []AvailableApp{}
 	for _, r := range rs {
 		_, ok := pickArtifact(r)
-		a := AvailableApp{ID: r.App, Version: r.Version, Seq: r.Seq, Channel: identity.ID(r.Channel),
+		a := AvailableApp{ID: r.App, Version: r.Version, Seq: r.Seq, Channel: identity.ID(r.Channel.Ref()),
 			Time: time.Unix(int64(r.Time), 0).UTC(), Notes: r.Notes, Platforms: platforms(r), Installable: ok}
 		if m, ok := cs.d.Host.Manifest(r.App); ok {
 			a.Installed = m.Version
@@ -816,7 +815,7 @@ func (cs *chanState) Install(ctx context.Context, app, channel string, dry bool)
 		return nil, noBuild(r)
 	}
 	if dry {
-		return map[string]any{"dry_run": true, "would_install": app, "version": r.Version, "channel": identity.ID(r.Channel), "size": art.Size}, nil
+		return map[string]any{"dry_run": true, "would_install": app, "version": r.Version, "channel": identity.ID(r.Channel.Ref()), "size": art.Size}, nil
 	}
 	return cs.apply(ctx, r, art, nil)
 }
@@ -866,7 +865,7 @@ func (cs *chanState) fetch(ctx context.Context, r identity.Release, art identity
 	var errs []error
 	cs.mu.Lock()
 	onion := ""
-	if f := cs.follows[identity.ID(r.Channel)]; f != nil {
+	if f := cs.follows[identity.ID(r.Channel.Ref())]; f != nil {
 		onion = f.onion
 	}
 	cs.mu.Unlock()
@@ -903,7 +902,7 @@ func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity
 	defer cs.installMu.Unlock()
 	if prev != nil { // re-check under the lock: another update may have won
 		b, ok := cs.binding(r.App)
-		if !ok || b.Channel != identity.ID(r.Channel) {
+		if !ok || b.Channel != identity.ID(r.Channel.Ref()) {
 			return nil, sol.Errorf("conflict", r.App+" changed meanwhile; try again")
 		}
 		if b.Seq >= r.Seq {
@@ -963,7 +962,7 @@ func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity
 		}
 		return nil, err
 	}
-	b := appBinding{App: r.App, Channel: identity.ID(r.Channel), Kind: identity.KindSolApp, Policy: PolicyAuto}
+	b := appBinding{App: r.App, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindSolApp, Policy: PolicyAuto}
 	if prev != nil {
 		b = *prev
 	}
@@ -1151,7 +1150,7 @@ func (cs *chanState) bindExternal() {
 			continue // none, or ambiguous: the person installs from the channel they mean
 		}
 		r := offers[0]
-		b := appBinding{App: a.ID, Channel: identity.ID(r.Channel), Kind: identity.KindAPK, Policy: PolicyAsk, Version: a.Version}
+		b := appBinding{App: a.ID, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindAPK, Policy: PolicyAsk, Version: a.Version}
 		if r.Version == a.Version {
 			b.Seq = r.Seq // that release is what is installed
 		}
@@ -1203,7 +1202,7 @@ func (cs *chanState) serveLocked(h *hostedChannel) error {
 		if err != nil {
 			continue
 		}
-		if r, err := identity.ParseRelease(raw); err == nil && r.Verify() == nil && identity.ID(r.Channel) == h.Channel {
+		if r, err := identity.ParseRelease(raw); err == nil && r.Verify() == nil && identity.ID(r.Channel.Ref()) == h.Channel {
 			rs = append(rs, r)
 		}
 	}
@@ -1298,7 +1297,7 @@ func (cs *chanState) Publish(name string, raw []byte) (HostedInfo, error) {
 	if err := r.Verify(); err != nil {
 		return HostedInfo{}, sol.Errorf("forbidden", "the release record's signature does not verify")
 	}
-	ch := identity.ID(r.Channel)
+	ch := identity.ID(r.Channel.Ref())
 	if tor := cs.d.tor(); tor == nil {
 		return HostedInfo{}, sol.Errorf("unavailable", "Tor is off; a channel is served on a public onion: sol do sol.transports.enable --name tor")
 	}

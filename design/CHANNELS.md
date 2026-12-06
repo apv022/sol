@@ -13,8 +13,8 @@ No app store server and no account: the channel is a key, and the releases are s
 
 ## The pieces
 
-- **Channel key.** An ed25519 key the developer makes once (`sol channel new raypass`). Its
-  public key is the channel's identity. It is not the developer's person key: it can live in CI,
+- **Channel key.** An ML-DSA-87 key the developer makes once (`sol channel new raypass`). The
+  Ref of its public key is the channel's identity (links carry the Ref; records carry the key). It is not the developer's person key: it can live in CI,
   and losing it means making a new channel, not a new identity. Kept like an agent key (0600).
 - **Release record** (signed by the channel key, encoded like IDENTITY.md objects):
   ```

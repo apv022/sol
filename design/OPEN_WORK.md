@@ -17,6 +17,12 @@ app channels v1, Bluetooth LE, the Files rename-race fix, the agent design draft
 
 ## Features left from the plan
 
+- **Post-quantum identity follow-ups** ([PQ_IDENTITY.md](PQ_IDENTITY.md), built): bundles by
+  reference and signature-free resumption tickets for Bluetooth and Tor; signing only a feed
+  chain's newest entry if storage or sync time shows it.
+- **Delete the old test repos:** `apv022/sol-test` and `apv022/solmob-test` are unused (the
+  `test` remote is gone). Needs a token with `delete_repo`.
+
 - **Channels UI:** "Get more apps" and Updates on the Apps page; Settings › Apps shows each app's
   channel, version, policy and Rollback (actions and admin endpoints exist).
 - **Android APK updates through channels:** the shell downloads the APK, checks its sha256 against

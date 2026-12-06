@@ -32,14 +32,14 @@ func TestProfileSignVerifyParse(t *testing.T) {
 	}
 	// Every byte matters.
 	raw := full.Marshal()
-	for i := range raw {
+	for _, i := range tamperPositions(len(raw)) {
 		b := bytes.Clone(raw)
 		b[i] ^= 1
 		if p, err := ParseProfile(b); err == nil && p.Verify(pc) == nil {
 			t.Fatalf("flipping byte %d still verifies", i)
 		}
 	}
-	// Without a picture both forms are the same bytes (ed25519 is deterministic).
+	// Without a picture both forms are the same bytes (signing is deterministic).
 	f2, a2, _ := k.SignProfile(full.Seq, "Ada", "", t0)
 	if !bytes.Equal(f2.Marshal(), a2.Marshal()) || f2.Seq <= full.Seq {
 		t.Fatal("no-picture forms differ or seq did not move")
@@ -52,12 +52,12 @@ func TestProfileSignVerifyParse(t *testing.T) {
 	if _, err := ParseProfile(pc.Marshal()); err == nil {
 		t.Fatal("a person certificate parsed as a profile")
 	}
-	if err := (&Profile{Person: pc.Person, Avatar: "md5:x"}).Sign(nil); err == nil {
+	if err := (&Profile{Person: pc.Person, Avatar: "md5:x"}).Sign(PrivateKey{}); err == nil {
 		t.Fatal("bad avatar hash signed")
 	}
 	// A non-admin device cannot sign.
 	nd, _ := NewDevice(t.TempDir(), t0)
-	dl, _ := k.AddDevice(nd.DevicePublic(), "phone", 0, t0.Add(time.Second))
+	dl, _ := k.AddDevice(nd.DeviceKey(), nd.PairKey(), "phone", 0, t0.Add(time.Second))
 	if err := nd.Adopt(pc, dl); err != nil {
 		t.Fatal(err)
 	}

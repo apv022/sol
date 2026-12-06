@@ -2,7 +2,6 @@ package nearby
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"net/netip"
 	"sync"
 	"testing"
@@ -11,19 +10,32 @@ import (
 	"github.com/apv022/sol/internal/identity"
 )
 
+// pairKeys is every test device's pair key, as the daemon would know it from endpoint records.
+var pairKeys sync.Map // string(Ref) -> []byte
+
 func device(t *testing.T) *identity.Keyring {
 	t.Helper()
 	k, err := identity.NewDevice(t.TempDir(), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
+	pairKeys.Store(string(k.DevicePublic()), k.PairKey())
 	return k
 }
 
+// keyFunc is Config.Key for kr: its nearby key with a peer, the peer's pair key looked up.
+func keyFunc(kr *identity.Keyring) func(identity.Ref) ([32]byte, error) {
+	return func(peer identity.Ref) ([32]byte, error) {
+		pk, _ := pairKeys.Load(string(peer))
+		b, _ := pk.([]byte)
+		return kr.NearbyKey(peer, b)
+	}
+}
+
 // peerKey is what kr holds for peer.
-func peerKey(t *testing.T, kr *identity.Keyring, peer ed25519.PublicKey) PeerKey {
+func peerKey(t *testing.T, kr *identity.Keyring, peer identity.Ref) PeerKey {
 	t.Helper()
-	k, err := kr.NearbyKey(peer)
+	k, err := keyFunc(kr)(peer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +81,7 @@ func TestBeaconUnlinkable(t *testing.T) {
 	ab, ba := peerKey(t, a, b.DevicePublic()), peerKey(t, b, a.DevicePublic())
 	ports := Ports{WG: 7001, Direct: 7001}
 	t0 := time.Unix(1_800_000_000, 0)
-	entries := func(at time.Time, pk PeerKey, self ed25519.PublicKey) map[[entrySize]byte]bool {
+	entries := func(at time.Time, pk PeerKey, self identity.Ref) map[[entrySize]byte]bool {
 		out := map[[entrySize]byte]bool{}
 		for _, d := range Encode([]PeerKey{pk}, self, ports, at) {
 			es, err := decode(d)
@@ -182,7 +194,7 @@ func (f *fakePeers) get() []Peer {
 }
 
 type found struct {
-	dev   ed25519.PublicKey
+	dev   identity.Ref
 	src   netip.Addr
 	ports Ports
 }
@@ -190,9 +202,9 @@ type found struct {
 func service(t *testing.T, kr *identity.Keyring, net Network, ports Ports, peers *fakePeers) (*Service, chan found) {
 	t.Helper()
 	ch := make(chan found, 16)
-	s := New(Config{Self: kr.DevicePublic(), Key: kr.NearbyKey, Peers: peers.get,
+	s := New(Config{Self: kr.DevicePublic(), Key: keyFunc(kr), Peers: peers.get,
 		Ports: func() Ports { return ports }, Net: net, AllowLoopback: true,
-		Found: func(d ed25519.PublicKey, src netip.Addr, p Ports) {
+		Found: func(d identity.Ref, src netip.Addr, p Ports) {
 			select {
 			case ch <- found{d, src, p}:
 			default:
@@ -202,7 +214,7 @@ func service(t *testing.T, kr *identity.Keyring, net Network, ports Ports, peers
 	return s, ch
 }
 
-func waitFound(t *testing.T, ch chan found, want ed25519.PublicKey) found {
+func waitFound(t *testing.T, ch chan found, want identity.Ref) found {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {
@@ -280,10 +292,10 @@ func TestServiceSources(t *testing.T) {
 	bus := NewBus()
 	a, b := device(t), device(t)
 	ch := make(chan found, 16)
-	s := New(Config{Self: a.DevicePublic(), Key: a.NearbyKey,
+	s := New(Config{Self: a.DevicePublic(), Key: keyFunc(a),
 		Peers: func() []Peer { return []Peer{{Device: b.DevicePublic(), Connected: true}} },
 		Ports: func() Ports { return Ports{Direct: 1} }, Net: bus.Network(netip.MustParseAddr("10.0.0.1")),
-		Found: func(d ed25519.PublicKey, src netip.Addr, p Ports) { ch <- found{d, src, p} }})
+		Found: func(d identity.Ref, src netip.Addr, p Ports) { ch <- found{d, src, p} }})
 	defer s.Close()
 	s.SetEnabled(true)
 	d := Encode([]PeerKey{peerKey(t, b, a.DevicePublic())}, b.DevicePublic(), Ports{Direct: 2}, time.Now())[0]

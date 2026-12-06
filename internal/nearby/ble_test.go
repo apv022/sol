@@ -2,10 +2,11 @@ package nearby
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"testing"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // A BLE entry is 10 bytes (what a legacy advert leaves next to a 128-bit UUID), recognised only
@@ -113,7 +114,7 @@ func TestBLEDecide(t *testing.T) {
 	}
 	now := time.Unix(1_800_000_000, 0)
 	seenFrom := func(from, to interface {
-		DevicePublic() ed25519.PublicKey
+		DevicePublic() identity.Ref
 	}, k PeerKey, adv BLEAdvert, at time.Time) []BLESeen {
 		es, _ := EncodeBLE([]PeerKey{k}, from.DevicePublic(), adv, at)
 		s := BLESeen{ID: "dev"}

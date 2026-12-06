@@ -13,7 +13,7 @@ import (
 )
 
 // online reports whether a session with the device is up.
-func (s *Server) online(dev []byte) bool {
+func (s *Server) online(dev identity.Ref) bool {
 	if s.n.Sessions == nil {
 		return false
 	}
@@ -45,9 +45,9 @@ func (s *Server) Contact(id string) (sol.Contact, bool) {
 	if s.n.Cache != nil {
 		if _, dl, ok := s.n.Cache.Latest(pub); ok {
 			for _, d := range dl.Devices {
-				on := s.online(d.Key)
+				on := s.online(d.Ref())
 				c.Online = c.Online || on
-				c.Devices = append(c.Devices, sol.Device{ID: identity.ID(d.Key), Name: d.Name, Online: on, Anchor: d.Anchor()})
+				c.Devices = append(c.Devices, sol.Device{ID: identity.ID(d.Ref()), Name: d.Name, Online: on, Anchor: d.Anchor()})
 			}
 		}
 	}
@@ -110,8 +110,8 @@ func (s *Server) devices(q req, w http.ResponseWriter, r *http.Request) (any, er
 	}
 	mine := s.n.Keyring.DevicePublic()
 	for _, d := range b.Devices.Devices {
-		on := string(d.Key) == string(mine) || s.online(d.Key)
-		out = append(out, sol.Device{ID: identity.ID(d.Key), Name: d.Name, Online: on, Anchor: d.Anchor()})
+		on := d.Ref().Equal(mine) || s.online(d.Ref())
+		out = append(out, sol.Device{ID: identity.ID(d.Ref()), Name: d.Name, Online: on, Anchor: d.Anchor()})
 	}
 	return out, nil
 }

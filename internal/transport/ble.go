@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/internal/netutil"
 )
 
@@ -78,7 +78,7 @@ func (c *bleConn) Close() error {
 var ErrNoBLELink = errors.New("no Bluetooth link to that device now")
 
 // BLEAddr is the dial address of device over BLE: "ble:" and the key in hex.
-func BLEAddr(device ed25519.PublicKey) string { return "ble:" + hex.EncodeToString(device) }
+func BLEAddr(device identity.Ref) string { return "ble:" + hex.EncodeToString(device) }
 
 // IsBLE reports whether addr is a BLE address.
 func IsBLE(addr string) bool { return strings.HasPrefix(addr, "ble:") }

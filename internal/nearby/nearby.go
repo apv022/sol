@@ -26,7 +26,6 @@ package nearby
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -35,6 +34,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // Tunables (package variables so tests can shorten them; set them before New).
@@ -57,7 +58,7 @@ const dupFor = 2 * time.Second
 
 // Peer is a device this device keeps a session with and may be recognised by.
 type Peer struct {
-	Device ed25519.PublicKey
+	Device identity.Ref
 	// Connected: a live session with it runs over an IP path (a recognised beacon then needs no
 	// reply). A session only over Bluetooth LE doesn't count: an IP path is still worth finding.
 	Connected bool
@@ -66,9 +67,9 @@ type Peer struct {
 // Config configures a Service.
 type Config struct {
 	// Self is this device's key.
-	Self ed25519.PublicKey
+	Self identity.Ref
 	// Key returns the key this device shares with a peer (identity.Keyring.NearbyKey).
-	Key func(peer ed25519.PublicKey) ([32]byte, error)
+	Key func(peer identity.Ref) ([32]byte, error)
 	// Peers returns the devices to send entries for and to recognise: my other devices and my
 	// buddies' devices, never an anonymous contact's. Called per beacon sent or received, so it
 	// must be cheap and must not block.
@@ -78,7 +79,7 @@ type Config struct {
 	Ports func() Ports
 	// Found is told about every recognised beacon: the device, where it came from and its
 	// ports. It must not block.
-	Found func(device ed25519.PublicKey, src netip.Addr, p Ports)
+	Found func(device identity.Ref, src netip.Addr, p Ports)
 	// Net opens the sockets; nil means UDP multicast.
 	Net Network
 	// AllowLoopback accepts beacons from loopback sources (tests on one machine).
@@ -281,7 +282,7 @@ func (s *Service) peerKeys() ([]PeerKey, map[string]bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range peers {
-		if len(p.Device) != ed25519.PublicKeySize || bytes.Equal(p.Device, s.cfg.Self) {
+		if len(p.Device) != identity.RefSize || bytes.Equal(p.Device, s.cfg.Self) {
 			continue
 		}
 		k, ok := s.keys[string(p.Device)]

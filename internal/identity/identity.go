@@ -10,7 +10,8 @@
 //     fields (encoding.go), never JSON, and starts with its own context string,
 //     so a signature for one kind can never be replayed as another. Decoding
 //     and re-encoding is the identity, so objects carry no raw copy.
-//   - A person ID is R's public key; a bundle is trusted only if R signed the
+//   - Every signing key is ML-DSA-87 (keys.go). A person ID is the base32 of R's Ref (the hash
+//     of its public key), a device ID that of D's; a bundle is trusted only if R signed the
 //     person certificate, that certificate's P signed the device list, and the
 //     presenting device is in that list (VerifyBundle).
 //   - Sequence numbers only move forward. A Cache refuses any person
@@ -28,7 +29,6 @@ package identity
 
 import (
 	"crypto/ecdh"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/base64"
@@ -39,35 +39,35 @@ import (
 // b32 is unpadded base32 (RFC 4648 alphabet); IDs are its lowercase form.
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// IDLen is the length of an ID: 32 bytes of public key in unpadded base32.
+// IDLen is the length of an ID: a 32-byte Ref in unpadded base32.
 const IDLen = 52
 
-// ID returns the canonical ID of an ed25519 public key: lowercase, unpadded
-// base32. Person IDs (R), device IDs (D) and agent IDs (G) all use it.
-func ID(pub ed25519.PublicKey) string { return strings.ToLower(b32.EncodeToString(pub)) }
+// ID returns the canonical ID of a key reference: lowercase, unpadded base32. Person IDs (R),
+// device IDs (D) and agent IDs (G) all use it.
+func ID(r Ref) string { return strings.ToLower(b32.EncodeToString(r)) }
 
-// ParseID decodes a canonical ID back into a public key. Only the lowercase
-// form is accepted, so every key has exactly one ID.
-func ParseID(id string) (ed25519.PublicKey, error) {
+// ParseID decodes a canonical ID back into a key reference. Only the lowercase form is
+// accepted, so every key has exactly one ID.
+func ParseID(id string) (Ref, error) {
 	if len(id) != IDLen || strings.ToLower(id) != id {
 		return nil, fmt.Errorf("invalid id %q", id)
 	}
 	b, err := b32.DecodeString(strings.ToUpper(id))
-	if err != nil || len(b) != ed25519.PublicKeySize {
+	if err != nil || len(b) != RefSize {
 		return nil, fmt.Errorf("invalid id %q", id)
 	}
 	// Reject non-canonical trailing bits (52 chars carry 260 bits for 256).
 	if ID(b) != id {
 		return nil, fmt.Errorf("invalid id %q", id)
 	}
-	return ed25519.PublicKey(b), nil
+	return Ref(b), nil
 }
 
-// NodeID is ID under the name the transports use for a device key.
-func NodeID(pub ed25519.PublicKey) string { return ID(pub) }
+// NodeID is ID under the name the transports use for a device.
+func NodeID(r Ref) string { return ID(r) }
 
 // ParseNodeID is ParseID under the name the transports use.
-func ParseNodeID(id string) (ed25519.PublicKey, error) { return ParseID(id) }
+func ParseNodeID(id string) (Ref, error) { return ParseID(id) }
 
 // X25519Key is a keypair for Tor v3 client authorization.
 //

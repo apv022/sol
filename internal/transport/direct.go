@@ -5,16 +5,17 @@ package transport
 // public IP) when they can, and over Tor when they can't.
 //
 // Wire: the dialer sends the preamble "SOLD1" + tag (16 bytes,
-// SHA-256("sol direct" | node public key)), then a TLS 1.3 handshake, then
-// the usual Sol handshake (internal/protocol) inside TLS. The tag proves the
+// SHA-256("sol direct" | TLS public key)), then a TLS 1.3 handshake, then
+// the usual Sol handshake (internal/wire) inside TLS. The tag proves the
 // dialer already knows which node it wants, so the listener never shows its
-// certificate (the node's public key) to anyone who doesn't.
+// certificate to anyone who doesn't.
 //
 // Invariants:
-//   - The server certificate is self-signed with the node's own ed25519 key,
-//     and the dialer accepts only the exact key named in the address
-//     ("sol-direct:<node id>@host:port,..."). There is no CA and nothing to
-//     trust on first use: a man in the middle can't complete the handshake.
+//   - The server certificate is self-signed with this transport's own Ed25519 key (direct.key,
+//     0600; not an identity key: Sol's handshake inside authenticates the device with ML-DSA
+//     and encrypts end to end, so this key only pins the TLS layer), and the dialer accepts
+//     only the exact key named in the address ("sol-direct:<key id>@host:port,..."). There is
+//     no CA and nothing to trust on first use.
 //   - Anything that doesn't send this node's preamble gets no bytes back
 //     (port scanners and HTTP probes see a silent port, like the node
 //     listener), and can't learn the node's key.
@@ -33,6 +34,7 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -40,12 +42,14 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/apv022/sol/internal/fsutil"
 	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/internal/netutil"
 )
@@ -67,7 +71,8 @@ type Direct struct {
 	// port forwarded on the router). Empty means this machine's addresses.
 	Advertise []string
 
-	key      crypto.Signer // the node key (ed25519)
+	key      crypto.Signer // the TLS key (Ed25519, direct.key)
+	keyErr   error         // loading the key failed: Start reports it
 	nodeID   string
 	preamble []byte      // what dialers must send first (see the file comment)
 	srvTLS   *tls.Config // built once in Start
@@ -100,12 +105,57 @@ func preambleFor(pub ed25519.PublicKey) []byte {
 	return append([]byte(directMagic), h[:directTagSize]...)
 }
 
-// NewDirect constructs the transport for the node key (identity.Signer).
-func NewDirect(listenAddr string, key crypto.Signer, advertise ...string) *Direct {
+// NewDirect constructs the transport; keyPath holds its TLS key (made on first use).
+func NewDirect(listenAddr, keyPath string, advertise ...string) *Direct {
+	key, err := loadOrCreateDirectKey(keyPath)
+	if err != nil {
+		_, key, _ = ed25519.GenerateKey(rand.Reader) // never used: Start fails first
+	}
+	d := newDirectWithKey(listenAddr, key, advertise...)
+	d.keyErr = err
+	return d
+}
+
+// newDirectWithKey is NewDirect with the TLS key given.
+func newDirectWithKey(listenAddr string, key ed25519.PrivateKey, advertise ...string) *Direct {
 	pub := key.Public().(ed25519.PublicKey)
-	return &Direct{ListenAddr: listenAddr, Advertise: advertise, key: key,
-		nodeID: identity.NodeID(pub), preamble: preambleFor(pub), state: StateStopped,
+	return &Direct{ListenAddr: listenAddr, Advertise: advertise, state: StateStopped, key: key,
+		nodeID: directKeyID(pub), preamble: preambleFor(pub),
 		allowLoopback: netutil.IsLoopbackListen(listenAddr), retryEvery: retryListenEvery}
+}
+
+// DirectAddr formats a direct address: "sol-direct:<key id>@cand,cand".
+func DirectAddr(pub ed25519.PublicKey, cands []string) string {
+	return directScheme + directKeyID(pub) + "@" + strings.Join(cands, ",")
+}
+
+// directKeyID is the TLS key in an address: lowercase unpadded base32, like an ID.
+func directKeyID(pub ed25519.PublicKey) string { return identity.ID(identity.Ref(pub)) }
+
+// loadOrCreateDirectKey reads the TLS key's seed from path, or makes one (0600, atomic).
+func loadOrCreateDirectKey(path string) (ed25519.PrivateKey, error) {
+	b, err := os.ReadFile(path)
+	if err == nil {
+		seed, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+		if derr != nil || len(seed) != ed25519.SeedSize {
+			return nil, fmt.Errorf("%s: not a direct key", path)
+		}
+		return ed25519.NewKeyFromSeed(seed), nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if err := fsutil.WriteFileAtomic(path, []byte(base64.StdEncoding.EncodeToString(key.Seed())+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	return key, nil
 }
 
 // SetAdvertise replaces the advertised candidates (nil: this machine's
@@ -128,6 +178,12 @@ func (d *Direct) Start(ctx context.Context) error {
 	d.mu.Unlock()
 	if running {
 		return nil
+	}
+	if d.keyErr != nil {
+		d.mu.Lock()
+		d.state, d.detail = StateFailed, d.keyErr.Error()
+		d.mu.Unlock()
+		return d.keyErr
 	}
 	// The certificate is made outside the lock (crypto/rand could block at
 	// early boot, and Status must stay responsive), then checked again.
@@ -446,7 +502,7 @@ func (d *Direct) Handles(addr string) bool {
 // IsDirect reports whether addr is a direct-mode address.
 func IsDirect(addr string) bool { return strings.HasPrefix(addr, directScheme) }
 
-// ParseDirectAddr splits "sol-direct:<node id>@a,b" into the node key and
+// ParseDirectAddr splits "sol-direct:<key id>@a,b" into the TLS key and
 // the candidates.
 func ParseDirectAddr(addr string) (ed25519.PublicKey, []string, error) {
 	rest, ok := strings.CutPrefix(addr, directScheme)
@@ -457,10 +513,11 @@ func ParseDirectAddr(addr string) (ed25519.PublicKey, []string, error) {
 	if !ok || list == "" {
 		return nil, nil, fmt.Errorf("bad direct address %q", addr)
 	}
-	pub, err := identity.ParseNodeID(id)
+	ref, err := identity.ParseNodeID(id) // the same base32 form (directKeyID)
 	if err != nil {
 		return nil, nil, err
 	}
+	pub := ed25519.PublicKey(ref)
 	var cands []string
 	for _, c := range strings.Split(list, ",") {
 		if _, _, err := net.SplitHostPort(c); err == nil {

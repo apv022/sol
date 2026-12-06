@@ -31,6 +31,7 @@
 //	sol open [--print] [app]          open the Sol app (or one app, e.g. `sol open files`) in the browser, logged in
 //	sol service add|list|remove       share a local port with people (port sharing)
 //	sol tunnel open|list|close        open a contact's service on a local port
+//	sol ssh [user@]person [args]      ssh into a contact through their "ssh" service
 //
 // Every command takes --dir (default $SOL_DIR, else ~/.local/share/sol on Linux, ~/Library/Application
 // Support/Sol on macOS, %LOCALAPPDATA%\Sol on Windows). The logic lives in internal/daemon;
@@ -39,6 +40,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -61,7 +63,6 @@ import (
 	"github.com/apv022/sol/internal/builtins"
 	"github.com/apv022/sol/internal/cli"
 	"github.com/apv022/sol/internal/daemon"
-	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
@@ -148,7 +149,7 @@ const usage = `usage: sol <command> [flags]
   app connect < request.json        register an external app (JSON {manifest, package, cert} on stdin); prints its token once
   do <app>.<action> [--name value ...] [--args JSON|-] [--json] [--dry-run] [--person ID] [--as-agent NAME]
   agent new <name> --scope PATTERN... [--person ID|self] [--days N] [--out FILE] | agent list | agent revoke <name|id> | agent renew <name> [--days N]
-  inbox [--json] | inbox approve <id> | inbox deny <id> | inbox dismiss <id>
+  inbox [--json] | inbox approve <id> | inbox deny <id> | inbox dismiss <id> | inbox clear
   events [--json]                   follow the admin events (inbox items, apps, ...) until interrupted
   notifications on|off|status       desktop notifications for Inbox items on this device (SOL_NOTIFY=off|on overrides)
   theme list | theme set <name> | theme settings [--scheme S] [--accent #rrggbb] [--density D] [--radius R] [--glass on|off] [--font F]
@@ -163,6 +164,7 @@ const usage = `usage: sol <command> [flags]
   open [--print] [app]              open the Sol app, or one app (sol open files), in the browser; --print only prints the URL
   service add <name> <port> [--http] [--with PERSON]... | service list | service remove <name>
   tunnel open <person> <service> [--port N] | tunnel list | tunnel close <id>
+  ssh [user@]person [ssh args...]   ssh into a contact's device through their shared "ssh" service (they allow it with sol service add ssh 22 --with YOU)
   channel new <name> | channel publish --key K --app ID --version V --artifact PLATFORM=FILE... | channel import <record> | channel list | channel remove <name>
                                     publish app releases on this node's public onion (sol channel for more)
 
@@ -198,7 +200,7 @@ func run(args []string) error {
 		}
 		cmd, rest = cmd+" "+rest[0], rest[1:]
 	case "inbox":
-		if len(rest) > 0 && (rest[0] == "approve" || rest[0] == "deny" || rest[0] == "dismiss") {
+		if len(rest) > 0 && (rest[0] == "approve" || rest[0] == "deny" || rest[0] == "dismiss" || rest[0] == "clear") {
 			cmd, rest = cmd+" "+rest[0], rest[1:]
 		}
 	}
@@ -314,7 +316,13 @@ func run(args []string) error {
 	for _, k := range []string{"scheme", "accent", "density", "radius", "glass", "font"} {
 		settings[k] = fs.String(k, "\x00", "theme settings: "+k+" (\"\" resets it)")
 	}
-	if err := parseAnywhere(fs, rest); err != nil {
+	// `sol ssh` takes Sol's flags only before the person; everything after it is ssh's own
+	// (-v, -o, -L ...), never parsed here.
+	parse := parseAnywhere
+	if cmd == "ssh" {
+		parse = (*flag.FlagSet).Parse
+	}
+	if err := parse(fs, rest); err != nil {
 		return err
 	}
 	if cmd == "open" && !daemon.Initialised(*dir) {
@@ -341,6 +349,10 @@ func run(args []string) error {
 		}
 		fmt.Printf("version  %s\n", st.Version)
 		fmt.Printf("person   %s (%s)\ndevice   %s (%s)\nui       %s\nfiles    %s\n", st.Me.Person.Name, st.Me.Person.ID, st.Me.Device.Name, st.Me.Device.ID, st.UI, st.Files)
+		if u := st.Upgrade; u != nil {
+			fmt.Printf("upgrade  moved to post-quantum keys on %s (%d entries of app data copied); still to do: %s\n",
+				u.At.Local().Format("2006-01-02"), u.Copied, strings.Join(u.Redo, "; "))
+		}
 		for _, e := range st.Endpoints {
 			fmt.Printf("endpoint %s %s\n", e.Kind, e.Addr)
 		}
@@ -521,6 +533,18 @@ func run(args []string) error {
 		}
 		fmt.Println("Dismissed", fs.Arg(0))
 		return nil
+	case "inbox clear":
+		var res struct {
+			Cleared int `json:"cleared"`
+		}
+		if err := c.Do(ctx, "POST", "/admin/v1/inbox/clear", nil, &res); err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(res)
+		}
+		fmt.Printf("Cleared %d item(s); open approvals stay.\n", res.Cleared)
+		return nil
 	case "inbox approve", "inbox deny":
 		if fs.NArg() != 1 {
 			return errors.New("usage: sol " + cmd + " <id>")
@@ -632,6 +656,8 @@ func run(args []string) error {
 		return notificationsCmd(ctx, c, cmd, *asJSON)
 	case "open":
 		return openUI(ctx, c, *noBrowser, fs.Args())
+	case "ssh":
+		return sshCmd(ctx, c, fs.Args())
 	case "service add", "service list", "service remove", "tunnel open", "tunnel list", "tunnel close":
 		return portCmd(ctx, c, cmd, fs.Args(), *asJSON, *svcHTTP, people, *port)
 	case "transports list", "transports enable", "transports disable":
@@ -749,7 +775,7 @@ func agentNew(ctx context.Context, c *daemon.Client, dir string, args, scopes []
 		return err
 	}
 	var a daemon.AgentInfo
-	if err := c.Do(ctx, "POST", "/admin/v1/agents", map[string]any{"name": name, "key": identity.ID(pub), "scopes": scopes, "days": days}, &a); err != nil {
+	if err := c.Do(ctx, "POST", "/admin/v1/agents", map[string]any{"name": name, "key": base64.StdEncoding.EncodeToString(pub), "scopes": scopes, "days": days}, &a); err != nil {
 		return err
 	}
 	k.Cert = a.Cert

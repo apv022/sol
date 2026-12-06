@@ -18,7 +18,6 @@ package session
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"errors"
 	"slices"
 
@@ -30,9 +29,9 @@ import (
 // anonymous. Without it nobody is.
 type AnonymousContacts interface {
 	// Anonymous reports whether person is a contact reached only over Tor.
-	Anonymous(person ed25519.PublicKey) bool
+	Anonymous(person identity.Ref) bool
 	// AddAnonymousContact records a person who redeemed an anonymous invite.
-	AddAnonymousContact(person ed25519.PublicKey, name string) error
+	AddAnonymousContact(person identity.Ref, name string) error
 }
 
 // ErrNotAnonymousPath refuses an anonymous contact (or an anonymous invite) that arrived over
@@ -40,7 +39,7 @@ type AnonymousContacts interface {
 var ErrNotAnonymousPath = errors.New("session: an anonymous contact must come over Tor")
 
 // Anonymous reports whether person is an anonymous contact of mine.
-func (m *Manager) Anonymous(person ed25519.PublicKey) bool {
+func (m *Manager) Anonymous(person identity.Ref) bool {
 	if me := m.kr.Person(); me != nil && bytes.Equal(person, me) {
 		return false
 	}
@@ -49,7 +48,7 @@ func (m *Manager) Anonymous(person ed25519.PublicKey) bool {
 }
 
 // bundleFor returns the wire form of this device's bundle as person may see it.
-func (m *Manager) bundleFor(person ed25519.PublicKey) ([]byte, error) {
+func (m *Manager) bundleFor(person identity.Ref) ([]byte, error) {
 	if len(person) > 0 && m.Anonymous(person) {
 		b, err := m.kr.AnonymousBundle()
 		if err != nil {
@@ -70,7 +69,7 @@ func onlyAnonymous(rec identity.EndpointRecord) identity.EndpointRecord {
 // e.g. replicated from my other devices). Sessions that no longer fit are closed (an anonymous
 // contact over a direct path), WireGuard learns or forgets their devices, and the keepers
 // redial over what is allowed now. The caller re-signs and pushes the endpoint record.
-func (m *Manager) ContactChanged(person ed25519.PublicKey) {
+func (m *Manager) ContactChanged(person identity.Ref) {
 	anon := m.Anonymous(person)
 	var drop []*Session
 	var devs [][]byte
@@ -102,7 +101,7 @@ func (m *Manager) ContactChanged(person ed25519.PublicKey) {
 
 // syncPeer tells every transport that keeps per-peer state (WireGuard) about device: its
 // address while the device is kept and allowed on that transport, nothing otherwise.
-func (m *Manager) syncPeer(person, device ed25519.PublicKey) {
+func (m *Manager) syncPeer(person, device identity.Ref) {
 	m.mu.Lock()
 	kept := m.keepers[string(device)] != nil && !m.closed
 	m.mu.Unlock()
@@ -151,7 +150,7 @@ func (m *Manager) SetTransports(ts []transport.Transport) {
 	m.trMu.Lock()
 	m.ts = slices.Clone(ts)
 	m.trMu.Unlock()
-	type kd struct{ p, d ed25519.PublicKey }
+	type kd struct{ p, d identity.Ref }
 	var kept []kd
 	m.mu.Lock()
 	clear(m.peerAddrs)

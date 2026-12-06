@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"net/url"
 	"regexp"
@@ -10,7 +9,7 @@ import (
 	"time"
 )
 
-// App release records (design/CHANNELS.md): a channel is an ed25519 key C that a developer makes
+// App release records (design/CHANNELS.md): a channel is an ML-DSA-87 key C that a developer makes
 // once, and a release record is one version of one app signed by C. The record names each
 // artifact by its SHA-256, so the bytes may come from anywhere (the channel's onion, a mirror):
 // the signature, not the host, says what a release is. A channel key is not a person or device
@@ -64,7 +63,7 @@ func (a Artifact) Hash() string { return hex.EncodeToString(a.SHA256) }
 // Release is a release record. For one (channel, app) the highest Seq wins; a record with a
 // lower or equal Seq is never taken over the one held (CompareRelease).
 type Release struct {
-	Channel   ed25519.PublicKey // C_pub
+	Channel   PublicKey // C_pub
 	Seq       uint64
 	App       string // the app's manifest id
 	Version   string // the manifest version it carries
@@ -165,15 +164,19 @@ func ValidMirrorURL(m string) bool {
 }
 
 // Sign fills Channel and Sig with the channel key c, after checking the record is well formed.
-func (r *Release) Sign(c ed25519.PrivateKey) error {
-	if len(c) != ed25519.PrivateKeySize {
-		return invalid("private key must be %d bytes", ed25519.PrivateKeySize)
+func (r *Release) Sign(c PrivateKey) error {
+	if c.IsZero() {
+		return invalid("no private key")
 	}
-	r.Channel = c.Public().(ed25519.PublicKey)
+	r.Channel = c.PublicKey()
 	if err := r.check(); err != nil {
 		return err
 	}
-	r.Sig = ed25519.Sign(c, r.Body())
+	sig, err := c.SignMsg(r.Body())
+	if err != nil {
+		return err
+	}
+	r.Sig = sig
 	return nil
 }
 
@@ -186,9 +189,9 @@ func (r Release) Verify() error {
 	return verifySig(r.Channel, r.Body(), r.Sig)
 }
 
-// VerifyFrom is Verify plus: the record is of channel c.
-func (r Release) VerifyFrom(c ed25519.PublicKey) error {
-	if !bytes.Equal(r.Channel, c) {
+// VerifyFrom is Verify plus: the record is of channel c (the Ref of its key).
+func (r Release) VerifyFrom(c Ref) error {
+	if !r.Channel.Ref().Equal(c) {
 		return invalid("release is of another channel")
 	}
 	return r.Verify()

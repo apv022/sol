@@ -3,7 +3,6 @@ package feeds
 import (
 	"bufio"
 	"crypto"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -26,33 +25,35 @@ import (
 // Identity is what the store needs of this device (an *identity.Keyring
 // satisfies it): who I am, and a signer for my device key.
 type Identity interface {
-	Person() ed25519.PublicKey
-	DevicePublic() ed25519.PublicKey
+	Person() identity.Ref
+	DevicePublic() identity.Ref
 	Signer() crypto.Signer
 }
 
-// Lists reports whether device is in the newest device list known for
-// person. It is the receiver's device-list check for Accept.
-type Lists func(person, device ed25519.PublicKey) bool
+// Lists returns device's public key if device is in the newest device list known for person.
+// It is the receiver's device-list check for Accept, and gives the key the entry's signature is
+// checked with.
+type Lists func(person, device identity.Ref) (identity.PublicKey, bool)
 
 // IdentityLists answers Lists from my keyring (for my own person) and the
 // identity cache the session layer keeps for contacts.
 func IdentityLists(kr *identity.Keyring, cache *identity.Cache) Lists {
-	return func(person, device ed25519.PublicKey) bool {
-		if me := kr.Person(); me != nil && string(me) == string(person) {
+	return func(person, device identity.Ref) (identity.PublicKey, bool) {
+		var dl identity.DeviceList
+		if me := kr.Person(); me != nil && me.Equal(person) {
 			b, err := kr.Bundle()
 			if err != nil {
-				return false
+				return nil, false
 			}
-			_, ok := b.Devices.Find(device)
-			return ok
+			dl = b.Devices
+		} else {
+			var ok bool
+			if _, dl, ok = cache.Latest(person); !ok {
+				return nil, false
+			}
 		}
-		_, dl, ok := cache.Latest(person)
-		if !ok {
-			return false
-		}
-		_, ok = dl.Find(device)
-		return ok
+		d, ok := dl.Find(device)
+		return d.Key, ok
 	}
 }
 
@@ -103,7 +104,7 @@ type Store struct {
 
 type feed struct {
 	addr  string
-	owner ed25519.PublicKey
+	owner identity.Ref
 	dir   string
 
 	mu      sync.RWMutex
@@ -118,7 +119,7 @@ type ref struct {
 }
 
 type chain struct {
-	dev    ed25519.PublicKey
+	dev    identity.Ref
 	id     string
 	path   string
 	offs   []int64  // offs[seq-1]: offset of that record
@@ -143,7 +144,7 @@ func (c *chain) lastHash() string {
 const (
 	indexFile  = "pos.idx"
 	chainExt   = ".log"
-	idxRecSize = ed25519.PublicKeySize + 8
+	idxRecSize = identity.RefSize + 8
 	// maxRecord bounds one stored record: a 64 KiB body JSON-escaped can
 	// grow, so leave plenty of room, but refuse absurd lengths from a torn
 	// header.
@@ -286,8 +287,8 @@ func (s *Store) loadIndex(f *feed) error {
 	var good int
 	for good+idxRecSize <= len(raw) {
 		rec := raw[good : good+idxRecSize]
-		id := identity.ID(ed25519.PublicKey(rec[:ed25519.PublicKeySize]))
-		seq := binary.BigEndian.Uint64(rec[ed25519.PublicKeySize:])
+		id := identity.ID(identity.Ref(rec[:identity.RefSize]))
+		seq := binary.BigEndian.Uint64(rec[identity.RefSize:])
 		c := f.chains[id]
 		if c == nil || seq != seen[id]+1 || seq > c.last() {
 			break
@@ -322,7 +323,7 @@ func (s *Store) loadIndex(f *feed) error {
 	return nil
 }
 
-func idxRecord(dev ed25519.PublicKey, seq uint64) []byte {
+func idxRecord(dev identity.Ref, seq uint64) []byte {
 	return binary.BigEndian.AppendUint64(append([]byte{}, dev...), seq)
 }
 
@@ -475,7 +476,7 @@ func (s *Store) Append(app, name string, body []byte) (Entry, error) {
 // Accepted entries are not fsynced one by one: call Flush after a batch.
 // A crash may lose them, and replication fetches them again.
 func (s *Store) Accept(w Wire) (Entry, error) {
-	hash, err := w.verify()
+	e, hash, err := w.check()
 	if err != nil {
 		return Entry{}, err
 	}
@@ -484,8 +485,24 @@ func (s *Store) Accept(w Wire) (Entry, error) {
 		return Entry{}, err
 	}
 	dev, _ := identity.ParseID(w.Device)
+	// The signature is checked with the key the owner's device list gives for the device, before
+	// anything else looks at the entry; a device not listed is refused here.
+	key, listed := s.lists(f.owner, dev)
+	if !listed {
+		person, _, _, _ := ParseAddress(w.Feed)
+		s.mu.Lock()
+		known := s.devices[person+"|"+w.Device]
+		s.mu.Unlock()
+		if known {
+			return Entry{}, ErrRemovedDevice
+		}
+		return Entry{}, ErrUnknownDevice
+	}
+	if !key.Verify(e, w.Sig) {
+		return Entry{}, ErrBadSignature
+	}
 	f.mu.Lock()
-	out, err := s.accept(f, w, dev, hash)
+	out, err := s.accept(f, w, hash)
 	f.mu.Unlock()
 	if err != nil {
 		return Entry{}, err
@@ -494,7 +511,7 @@ func (s *Store) Accept(w Wire) (Entry, error) {
 	return out, nil
 }
 
-func (s *Store) accept(f *feed, w Wire, dev ed25519.PublicKey, hash string) (Entry, error) {
+func (s *Store) accept(f *feed, w Wire, hash string) (Entry, error) {
 	c := f.chains[w.Device]
 	var last uint64
 	if c != nil {
@@ -515,16 +532,6 @@ func (s *Store) accept(f *feed, w Wire, dev ed25519.PublicKey, hash string) (Ent
 	}
 	if w.Prev != prev {
 		return Entry{}, fmt.Errorf("%w: %s@%s seq %d", ErrBadPrev, w.Feed, w.Device, w.Seq)
-	}
-	if !s.lists(f.owner, dev) {
-		person, _, _, _ := ParseAddress(w.Feed)
-		s.mu.Lock()
-		known := s.devices[person+"|"+w.Device]
-		s.mu.Unlock()
-		if known {
-			return Entry{}, ErrRemovedDevice
-		}
-		return Entry{}, ErrUnknownDevice
 	}
 	return s.store(f, w, hash, false)
 }

@@ -40,8 +40,6 @@ package daemon
 import (
 	"bytes"
 	"context"
-	"crypto"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -340,7 +338,7 @@ type Daemon struct {
 	mu       sync.Mutex
 	online   map[string]int       // person ID -> live sessions
 	since    map[string]time.Time // device ID -> when its live session came up
-	lastSeen map[string]time.Time // device or person ID -> when its last session ended
+	lastSeen map[string]time.Time // device or person ID -> when its last session ended (persisted: lastseen.json)
 	settle   *time.Timer          // the second endpoint check after a network change
 
 	netMu sync.Mutex // serializes refreshEndpoints with itself and Close
@@ -384,6 +382,17 @@ func Start(o Options) (_ *Daemon, err error) {
 		o.Log = slog.Default()
 	}
 	kr, err := identity.Open(keysDir(o.Dir))
+	if errors.Is(err, identity.ErrOldKeyring) {
+		// An Ed25519-era identity: upgrade the directory in place (upgrade.go), but never
+		// under a daemon that is still running on it.
+		if _, rerr := Running(o.Dir); rerr == nil {
+			return nil, ErrRunning
+		}
+		if err = upgradeIdentity(o.Dir, o.Log); err != nil {
+			return nil, err
+		}
+		kr, err = identity.Open(keysDir(o.Dir))
+	}
 	if errors.Is(err, identity.ErrNoKeyring) {
 		return nil, ErrNoInit
 	}
@@ -408,6 +417,11 @@ func Start(o Options) (_ *Daemon, err error) {
 		return nil, err
 	}
 	d.peers.seed(kr, d.Cache)
+	// Best effort: a missing or corrupt lastseen.json only means "unknown" until the next session ends.
+	_ = readJSON(filepath.Join(o.Dir, "lastseen.json"), &d.lastSeen)
+	if d.lastSeen == nil {
+		d.lastSeen = map[string]time.Time{}
+	}
 	if d.agents, err = openAgents(filepath.Join(o.Dir, "agents.json")); err != nil {
 		return nil, err
 	}
@@ -421,6 +435,7 @@ func Start(o Options) (_ *Daemon, err error) {
 		Lists: feeds.IdentityLists(kr, d.Cache), Log: d.log}); err != nil {
 		return nil, err
 	}
+	d.finishUpgradeFeeds() // my old app data, before any app reads its feeds
 	d.Contacts = feeds.NewContacts(d.Store)
 	if d.Shares, err = feeds.NewShares(d.Store, d.Contacts); err != nil {
 		return nil, err
@@ -433,7 +448,7 @@ func Start(o Options) (_ *Daemon, err error) {
 		return nil, err
 	}
 	if d.Rep, err = replicate.New(replicate.Config{Store: d.Store, Shares: d.Shares, Log: d.log,
-		Refresh: func(ctx context.Context, p ed25519.PublicKey) error { return d.Sessions.Refresh(ctx, p) }}); err != nil {
+		Refresh: func(ctx context.Context, p identity.Ref) error { return d.Sessions.Refresh(ctx, p) }}); err != nil {
 		return nil, err
 	}
 	if d.Blobnet, err = blobnet.New(blobnet.Config{Blobs: d.Blobs, Feeds: d.Store, Refs: d.Refs, Pins: d.Pins,
@@ -528,6 +543,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	d.watchContacts()
 	d.watchAccess()
 	d.chans.start()
+	d.finishUpgradeProfile()
 	return d, nil
 }
 
@@ -552,7 +568,7 @@ func (d *Daemon) anchor() bool {
 
 // newTransports constructs transports from tcs, hooked to this daemon (and wrapped, in tests).
 func (d *Daemon) newTransports(tcs []TransportConfig) []transport.Transport {
-	ts := newTransports(d.dir, tcs, d.Keyring.Signer(), d.opt.TorProvider, d.cfg.TorBin, d.log)
+	ts := newTransports(d.dir, tcs, d.opt.TorProvider, d.cfg.TorBin, d.log)
 	for i, t := range ts {
 		d.hookTransport(t)
 		if d.opt.WrapTransport != nil {
@@ -562,10 +578,10 @@ func (d *Daemon) newTransports(tcs []TransportConfig) []transport.Transport {
 	return ts
 }
 
-// newTransports constructs transports from their configuration; signer is the device key the
-// direct transport's TLS certificate is made from, torp runs tor (nil: the platform's, the
-// bundled or the system's, solruntime.TorProviders), torBin is the config's tor_bin.
-func newTransports(dir string, tcs []TransportConfig, signer crypto.Signer, torp solruntime.Provider, torBin string, log *slog.Logger) []transport.Transport {
+// newTransports constructs transports from their configuration (keys of their own under dir:
+// wg.key, direct.key); torp runs tor (nil: the platform's, the bundled or the system's,
+// solruntime.TorProviders), torBin is the config's tor_bin.
+func newTransports(dir string, tcs []TransportConfig, torp solruntime.Provider, torBin string, log *slog.Logger) []transport.Transport {
 	var out []transport.Transport
 	for _, tc := range tcs {
 		adv := ""
@@ -576,7 +592,7 @@ func newTransports(dir string, tcs []TransportConfig, signer crypto.Signer, torp
 		case "clearnet":
 			out = append(out, transport.NewClearnet(tc.Listen, adv))
 		case "direct":
-			out = append(out, transport.NewDirect(tc.Listen, signer, tc.Advertise...))
+			out = append(out, transport.NewDirect(tc.Listen, filepath.Join(dir, "direct.key"), tc.Advertise...))
 		case "wg":
 			out = append(out, transport.NewWG(tc.Listen, filepath.Join(dir, "wg.key"), tc.Advertise, tc.STUN))
 		case "tor":
@@ -754,15 +770,13 @@ func (d *Daemon) onSession(s *session.Session) {
 		// A session replaced by a newer one (a better path, the tie-break) is not the device
 		// going away: the new session's onSession already reported it up.
 		if cur, ok := d.Sessions.Session(p.Device); ok && cur != s {
-			d.mu.Lock()
-			d.lastSeen[did], d.lastSeen[pid] = now, now
-			d.mu.Unlock()
+			d.markSeen(did, pid, now)
 			return
 		}
 		d.mu.Lock()
 		delete(d.since, did)
-		d.lastSeen[did], d.lastSeen[pid] = now, now
 		d.mu.Unlock()
+		d.markSeen(did, pid, now)
 		if d.ctx.Err() != nil {
 			return
 		}
@@ -943,4 +957,16 @@ func (d *Daemon) Close() error {
 		_ = os.RemoveAll(d.runDir)
 	}
 	return err
+}
+
+// markSeen records when a device and its person were last connected and saves it, so "last
+// seen" survives a restart. Only the end of a session writes (rare), never a heartbeat.
+func (d *Daemon) markSeen(did, pid string, at time.Time) {
+	d.mu.Lock()
+	d.lastSeen[did], d.lastSeen[pid] = at, at
+	b, _ := json.Marshal(d.lastSeen)
+	d.mu.Unlock()
+	if err := fsutil.WriteFileAtomic(filepath.Join(d.dir, "lastseen.json"), b, 0o600); err != nil {
+		d.log.Warn("saving last seen", "err", err)
+	}
 }

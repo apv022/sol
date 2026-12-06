@@ -1,7 +1,6 @@
 package feeds
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -163,13 +162,13 @@ func NewContacts(s *Store) *Contacts {
 }
 
 // IsContact reports whether person is a (not removed) contact.
-func (c *Contacts) IsContact(person ed25519.PublicKey) bool {
+func (c *Contacts) IsContact(person identity.Ref) bool {
 	r, ok := c.l.get(identity.ID(person))
 	return ok && !r.Removed
 }
 
 // AddContact adds or renames person, keeping whether they are anonymous.
-func (c *Contacts) AddContact(person ed25519.PublicKey, name string) error {
+func (c *Contacts) AddContact(person identity.Ref, name string) error {
 	r, ok := c.l.get(identity.ID(person))
 	if ok && !r.Removed && r.Name == name {
 		return nil
@@ -178,18 +177,18 @@ func (c *Contacts) AddContact(person ed25519.PublicKey, name string) error {
 }
 
 // AddAnonymousContact adds person as an anonymous contact (an anonymous invite was redeemed).
-func (c *Contacts) AddAnonymousContact(person ed25519.PublicKey, name string) error {
+func (c *Contacts) AddAnonymousContact(person identity.Ref, name string) error {
 	return c.l.put(contactRecord{Person: identity.ID(person), Name: name, Anonymous: true})
 }
 
 // Anonymous reports whether person is a contact reached only over Tor.
-func (c *Contacts) Anonymous(person ed25519.PublicKey) bool {
+func (c *Contacts) Anonymous(person identity.Ref) bool {
 	r, ok := c.l.get(identity.ID(person))
 	return ok && !r.Removed && r.Anonymous
 }
 
 // SetAnonymous makes a contact anonymous (Tor only) or a buddy (every transport).
-func (c *Contacts) SetAnonymous(person ed25519.PublicKey, anonymous bool) error {
+func (c *Contacts) SetAnonymous(person identity.Ref, anonymous bool) error {
 	r, ok := c.l.get(identity.ID(person))
 	if !ok || r.Removed {
 		return errors.New("feeds: not a contact")
@@ -202,12 +201,12 @@ func (c *Contacts) SetAnonymous(person ed25519.PublicKey, anonymous bool) error 
 }
 
 // RemoveContact removes person from the list.
-func (c *Contacts) RemoveContact(person ed25519.PublicKey) error {
+func (c *Contacts) RemoveContact(person identity.Ref) error {
 	return c.l.put(contactRecord{Person: identity.ID(person), Removed: true})
 }
 
 // Name returns the stored name of a contact.
-func (c *Contacts) Name(person ed25519.PublicKey) (string, bool) {
+func (c *Contacts) Name(person identity.Ref) (string, bool) {
 	r, ok := c.l.get(identity.ID(person))
 	return r.Name, ok && !r.Removed
 }

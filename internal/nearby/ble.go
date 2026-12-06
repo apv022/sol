@@ -7,7 +7,6 @@ package nearby
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,6 +15,8 @@ import (
 	mrand "math/rand/v2"
 	"sync"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // The advert format.
@@ -57,7 +58,7 @@ var (
 // deriveBLE computes the tag and mask of sender's entry for its peer in window w:
 // HMAC-SHA256(K, "ble" | D_sender | u64 w). Its own label keeps adverts, beacons and Wi-Fi
 // Direct ads unlinkable.
-func deriveBLE(key [32]byte, sender ed25519.PublicKey, w uint64) (tag [bleTagSize]byte, mask [3]byte) {
+func deriveBLE(key [32]byte, sender identity.Ref, w uint64) (tag [bleTagSize]byte, mask [3]byte) {
 	m := hmac.New(sha256.New, key[:])
 	m.Write([]byte("ble"))
 	m.Write(sender)
@@ -81,7 +82,7 @@ type BLEAdvert struct {
 // the caller orders them, those without a session over an IP path first), padded with random
 // entries to a multiple of 4 and shuffled. It also returns when the window ends. No peers: no
 // entries (an advert nobody can recognise only says Sol is here).
-func EncodeBLE(peers []PeerKey, self ed25519.PublicKey, a BLEAdvert, now time.Time) ([][BLEEntrySize]byte, time.Time) {
+func EncodeBLE(peers []PeerKey, self identity.Ref, a BLEAdvert, now time.Time) ([][BLEEntrySize]byte, time.Time) {
 	w := window(now)
 	expires := time.Unix(int64((w+1)*uint64(WindowLength/time.Second)), 0)
 	if len(peers) == 0 {
@@ -114,12 +115,12 @@ func EncodeBLE(peers []PeerKey, self ed25519.PublicKey, a BLEAdvert, now time.Ti
 
 // BLEFound is a kept device recognised in an entry.
 type BLEFound struct {
-	Device ed25519.PublicKey
+	Device identity.Ref
 	BLEAdvert
 }
 
 type bleExpect struct {
-	device ed25519.PublicKey
+	device identity.Ref
 	mask   [3]byte
 }
 
@@ -171,11 +172,11 @@ type BLESeen struct {
 // Direct advertise and discover now) or "connect" (open an L2CAP channel to PSM and bridge it
 // with Link).
 type BLEAction struct {
-	ID     string            `json:"id"`
-	Do     string            `json:"do"`
-	PSM    int               `json:"psm,omitempty"`
-	Link   string            `json:"link,omitempty"`
-	Device ed25519.PublicKey `json:"-"`
+	ID     string       `json:"id"`
+	Do     string       `json:"do"`
+	PSM    int          `json:"psm,omitempty"`
+	Link   string       `json:"link,omitempty"`
+	Device identity.Ref `json:"-"`
 }
 
 // BLEPlan is the reply to the shell's matches: the actions, the IDs whose entries carried a kept
@@ -188,7 +189,7 @@ type BLEPlan struct {
 
 // BLEPeer is what the decision needs to know of a kept device's sessions.
 type BLEPeer struct {
-	Device ed25519.PublicKey
+	Device identity.Ref
 	// IP: a live session over an IP path. Any: a live session over any path, BLE included.
 	IP, Any bool
 }
@@ -207,7 +208,7 @@ type bleDev struct {
 
 // Decide turns the entries seen into a plan. wd says whether this phone's Wi-Fi Direct is on
 // and working. The device with the lower key connects; the other waits BLEWait for it.
-func (b *BLEDecider) Decide(self ed25519.PublicKey, table *BLETable, peers []BLEPeer, seen []BLESeen, wd bool, now time.Time) BLEPlan {
+func (b *BLEDecider) Decide(self identity.Ref, table *BLETable, peers []BLEPeer, seen []BLESeen, wd bool, now time.Time) BLEPlan {
 	p := BLEPlan{Actions: []BLEAction{}, Matched: []string{}}
 	state := make(map[string]BLEPeer, len(peers))
 	for _, pr := range peers {
@@ -299,7 +300,7 @@ func (s *Service) BLEAdverts(a BLEAdvert, now time.Time) ([]string, time.Time) {
 
 // DecideBLE matches the entries the shell saw against the kept devices and says what to do.
 // sessions reports, per kept device, whether it has a live session over an IP path and over any.
-func (s *Service) DecideBLE(seen []BLESeen, wd bool, sessions func(ed25519.PublicKey) (ip, any bool), now time.Time) BLEPlan {
+func (s *Service) DecideBLE(seen []BLESeen, wd bool, sessions func(identity.Ref) (ip, any bool), now time.Time) BLEPlan {
 	keys, _ := s.peerKeys()
 	peers := make([]BLEPeer, len(keys))
 	for i, k := range keys {

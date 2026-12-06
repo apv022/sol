@@ -486,6 +486,29 @@ func (s *Server) Dismiss(id string) error {
 	return sol.Errorf("not_found", "no inbox item "+id)
 }
 
+// DismissAll removes every notice and every answered approval from the inbox ("clear all"),
+// leaving open approvals, which need an answer. It returns the ids it removed.
+func (s *Server) DismissAll() ([]string, error) {
+	in := s.inbox
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	var gone []string
+	keep := in.items[:0:0]
+	for _, it := range in.items {
+		if it.Kind == "approval" && it.Answer == "" {
+			keep = append(keep, it)
+			continue
+		}
+		in.dropLocked(it.ID)
+		gone = append(gone, it.ID)
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	in.items = keep
+	return gone, in.saveLocked()
+}
+
 // PostApproval files an approval in the person's inbox on behalf of app (the daemon's own
 // built-in "sol", say): approving it runs c as that app, like any approval. It returns the
 // item's ID. Used when Sol itself asks before doing something (an app update under the "ask"

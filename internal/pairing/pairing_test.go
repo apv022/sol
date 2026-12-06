@@ -2,8 +2,10 @@ package pairing
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"github.com/apv022/sol/internal/transport"
 	"slices"
 	"strings"
 	"testing"
@@ -82,7 +84,7 @@ func TestLinkRoundTrip(t *testing.T) {
 	for _, kind := range []Kind{KindPair, KindJoin} {
 		l, _ := testLink(t, kind)
 		s, err := l.Encode()
-		if err != nil || !strings.HasPrefix(s, "sol://"+string(kind)+"?v=3&k=") {
+		if err != nil || !strings.HasPrefix(s, "sol://"+string(kind)+"?v=4&k=") {
 			t.Fatalf("link %s %v", s, err)
 		}
 		got, err := ParseLink(s)
@@ -90,7 +92,7 @@ func TestLinkRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got.Kind != kind || !bytes.Equal(got.Person, l.Person) || !bytes.Equal(got.Device, l.Device) ||
-			!bytes.Equal(got.Secret, l.Secret) || !bytes.Equal(got.Endpoints.Device, l.Device) ||
+			!bytes.Equal(got.Secret, l.Secret) || got.Endpoints.Device != nil ||
 			len(got.Endpoints.Endpoints) != 1 || got.Endpoints.Endpoints[0] != l.Endpoints.Endpoints[0] {
 			t.Fatalf("round trip changed the link: %+v", got)
 		}
@@ -105,7 +107,9 @@ func TestLinkShortAndBest(t *testing.T) {
 		identity.Endpoint{Transport: "wg", Address: "sol-wg:" + strings.Repeat("a", 52) + "@10.0.0.2:7702"},
 		identity.Endpoint{Transport: "direct", Address: "sol-direct:x@[2001:db8::1]:7701,192.168.1.20:7701,10.0.0.2:7701"},
 		identity.Endpoint{Transport: "tor", Address: onion, Access: identity.TorAccessV1})
-	l.Endpoints.Endpoints[1].Address = "sol-direct:" + identity.NodeID(k.DevicePublic()) + "@[2001:db8::1]:7701,192.168.1.20:7701,10.0.0.2:7701"
+	tlsPub, _, _ := ed25519.GenerateKey(nil)
+	_ = k
+	l.Endpoints.Endpoints[1].Address = transport.DirectAddr(tlsPub, []string{"[2001:db8::1]:7701", "192.168.1.20:7701", "10.0.0.2:7701"})
 	s, err := l.Encode()
 	if err != nil || len(s) > MaxLinkLen {
 		t.Fatalf("%d chars: %s %v", len(s), s, err)
@@ -115,7 +119,7 @@ func TestLinkShortAndBest(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []identity.Endpoint{{Transport: "tor", Address: onion},
-		{Transport: "direct", Address: "sol-direct:" + identity.NodeID(k.DevicePublic()) + "@192.168.1.20:7701"}}
+		{Transport: "direct", Address: transport.DirectAddr(tlsPub, []string{"192.168.1.20:7701"})}}
 	if !slices.Equal(got.Endpoints.Endpoints, want) {
 		t.Fatalf("%+v", got.Endpoints.Endpoints)
 	}
@@ -155,17 +159,17 @@ func TestParseLinkRejects(t *testing.T) {
 	cases := map[string]string{
 		"scheme":     strings.Replace(good, "sol://", "http://", 1),
 		"kind":       strings.Replace(good, "sol://pair", "sol://other", 1),
-		"no version": strings.Replace(good, "v=3&", "", 1),
+		"no version": strings.Replace(good, "v=4&", "", 1),
 		"short":      good[:len(good)-12],
 		"bad tag":    good[:len(good)-10] + "AAAAAAAAAA",
-		"no address": "sol://pair?v=3&k=" + b64.EncodeToString(make([]byte, 96)),
+		"no address": "sol://pair?v=4&k=" + b64.EncodeToString(make([]byte, 96)),
 	}
 	for name, s := range cases {
 		if _, err := ParseLink(s); err == nil {
 			t.Errorf("%s: accepted %s", name, s)
 		}
 	}
-	if _, err := ParseLink(strings.Replace(good, "v=3", "v=9", 1)); !errors.Is(err, ErrLinkVersion) {
+	if _, err := ParseLink(strings.Replace(good, "v=4", "v=9", 1)); !errors.Is(err, ErrLinkVersion) {
 		t.Errorf("newer link: %v", err)
 	}
 	if _, err := ParseLink("sol://pair?v=2&person=x&device=y&s=z&e=w"); !errors.Is(err, ErrLinkOld) {
@@ -210,14 +214,14 @@ func TestLinkAnonymous(t *testing.T) {
 		t.Fatal("an anonymous join link was encoded")
 	}
 	raw, _ := b64.DecodeString(strings.SplitN(s, "k=", 2)[1])
-	join := "sol://join?v=3&k=" + b64.EncodeToString(raw)
+	join := "sol://join?v=4&k=" + b64.EncodeToString(raw)
 	if _, err := ParseLink(join); !errors.Is(err, ErrBadLink) {
 		t.Fatalf("anonymous join link: %v", err)
 	}
 	// Unknown flags or fields: made by a newer Sol.
 	for _, extra := range [][]byte{{tagFlags, 0x80}, {9, 1, 2}} {
 		b := slices.Concat(raw[:fixedLen], extra, raw[fixedLen:])
-		if _, err := ParseLink("sol://pair?v=3&k=" + b64.EncodeToString(b)); !errors.Is(err, ErrLinkVersion) {
+		if _, err := ParseLink("sol://pair?v=4&k=" + b64.EncodeToString(b)); !errors.Is(err, ErrLinkVersion) {
 			t.Errorf("% x: %v", extra, err)
 		}
 	}

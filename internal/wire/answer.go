@@ -2,7 +2,6 @@ package wire
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,8 +16,8 @@ import (
 type Request struct {
 	Version uint16
 	Op      string
-	Device  ed25519.PublicKey // D_a, proven by the transcript signature
-	Secret  []byte            // pair and join only
+	Device  identity.Ref // D_a's Ref, proven by the transcript signature
+	Secret  []byte       // pair and join only
 	// Bundle is the caller's identity bundle, checked with
 	// identity.VerifyBundle against Device. Zero for OpJoin.
 	Bundle identity.Bundle
@@ -28,7 +27,14 @@ type Request struct {
 	// Name is the joining device's display name (OpJoin; may be empty).
 	Name string
 	// Person is the person the caller proved with the recovery key (OpRecover).
-	Person ed25519.PublicKey
+	Person identity.Ref
+	// Conn carries the session: the connection passed to Answer with end-to-end encryption
+	// on top. Use it, never the original, from here on.
+	Conn net.Conn
+
+	kx        []byte             // the caller's key-exchange bytes
+	devKey    identity.PublicKey // D_a
+	personKey identity.PublicKey // R_pub (recover)
 }
 
 // Decide is the callee's policy. It returns the wire form of the bundle to
@@ -75,13 +81,18 @@ func answer(conn net.Conn, local Local, decide Decide, v Versions) (*Request, er
 		return nil, &IncompatibleError{Local: v, Remote: callerV}
 	}
 
-	db := local.DevicePublic()
+	db := local.DeviceKey()
 	nb, err := randomNonce()
+	if err != nil {
+		return nil, err
+	}
+	offer, kexB, err := newOffer()
 	if err != nil {
 		return nil, err
 	}
 	hello := append(prefix(v), db...)
 	hello = append(hello, nb...)
+	hello = append(hello, kexB...)
 	if _, err := conn.Write(hello); err != nil {
 		return nil, err
 	}
@@ -98,7 +109,7 @@ func answer(conn net.Conn, local Local, decide Decide, v Versions) (*Request, er
 	if err != nil {
 		return nil, err
 	}
-	if bytes.Equal(req.Device, db) {
+	if bytes.Equal(req.devKey, db) {
 		return nil, fmt.Errorf("%w: a device cannot call itself", ErrMalformed)
 	}
 	nv := negotiated{version, callerV, v}
@@ -107,19 +118,23 @@ func answer(conn net.Conn, local Local, decide Decide, v Versions) (*Request, er
 	case OpJoin:
 		extra = []byte(req.Name)
 	case OpRecover:
-		extra = req.Person
+		extra = req.personKey
 	}
-	t := transcript(nv, req.Device, db, na, nb, req.Op, req.Secret, rawA, extra)
-	if !ed25519.Verify(req.Device, t, sig) {
+	t := transcript(nv, req.devKey, db, na, nb, req.Op, req.Secret, rawA, extra, kexB, req.kx)
+	if !req.devKey.Verify(t, sig) {
 		return nil, ErrBadSignature
 	}
-	if req.Op == OpRecover && !ed25519.Verify(req.Person, t, rsig) {
+	if req.Op == OpRecover && !req.personKey.Verify(t, rsig) {
 		return nil, ErrBadSignature
 	}
-	if req.Bundle, req.Endpoints, err = checkCallerBundle(req.Op, rawA, req.Device); err != nil {
+	if req.Bundle, req.Endpoints, err = checkCallerBundle(req.Op, rawA, req.devKey); err != nil {
 		return nil, fmt.Errorf("caller bundle: %w", err)
 	}
 
+	ssX, ssK, err := offer.finish(req.kx)
+	if err != nil {
+		return nil, err
+	}
 	rawB, err := decide(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrDeclined, err)
@@ -134,6 +149,9 @@ func answer(conn net.Conn, local Local, decide Decide, v Versions) (*Request, er
 	}
 	out = append(out, sigB...)
 	if _, err := conn.Write(out); err != nil {
+		return nil, err
+	}
+	if req.Conn, err = secure(conn, false, ssX, ssK, t); err != nil {
 		return nil, err
 	}
 	return req, nil
@@ -162,8 +180,9 @@ func parseRequest(frame []byte, version uint16) (*Request, []byte, []byte, []byt
 	nonce, err2 := b64.DecodeString(rq.Nonce)
 	sig, err3 := b64.DecodeString(rq.Sig)
 	secret, err4 := b64.DecodeString(rq.Secret)
-	if err := errors.Join(err1, err2, err3, err4); err != nil ||
-		len(device) != keySize || len(nonce) != NonceSize || len(sig) != ed25519.SignatureSize {
+	kx, err7 := b64.DecodeString(rq.KX)
+	if err := errors.Join(err1, err2, err3, err4, err7); err != nil || len(kx) != kexCallerSize ||
+		len(device) != keySize || len(nonce) != NonceSize || len(sig) != identity.SignatureSize {
 		return nil, nil, nil, nil, fmt.Errorf("%w: bad field encoding", ErrMalformed)
 	}
 	if hasSecret(rq.Op) != (len(secret) == SecretSize) || (!hasSecret(rq.Op) && len(secret) != 0) {
@@ -172,19 +191,21 @@ func parseRequest(frame []byte, version uint16) (*Request, []byte, []byte, []byt
 	person, err5 := b64.DecodeString(rq.Person)
 	rsig, err6 := b64.DecodeString(rq.RSig)
 	if err := errors.Join(err5, err6); err != nil ||
-		(rq.Op == OpRecover) != (len(person) == keySize && len(rsig) == ed25519.SignatureSize) ||
+		(rq.Op == OpRecover) != (len(person) == keySize && len(rsig) == identity.SignatureSize) ||
 		(rq.Op != OpRecover && (len(person) != 0 || len(rsig) != 0)) {
 		return nil, nil, nil, nil, fmt.Errorf("%w: recovery fields do not fit op %q", ErrMalformed, rq.Op)
 	}
 	if rq.Name != "" && (rq.Op != OpJoin || len(rq.Name) > identity.MaxNameLen) {
 		return nil, nil, nil, nil, fmt.Errorf("%w: name does not fit op %q", ErrMalformed, rq.Op)
 	}
-	r := &Request{Version: version, Op: rq.Op, Device: ed25519.PublicKey(device), Name: rq.Name}
+	r := &Request{Version: version, Op: rq.Op, Device: identity.PublicKey(device).Ref(), Name: rq.Name, kx: kx,
+		devKey: identity.PublicKey(device)}
 	if len(secret) > 0 {
 		r.Secret = secret
 	}
 	if len(person) > 0 {
-		r.Person = ed25519.PublicKey(person)
+		r.personKey = identity.PublicKey(person)
+		r.Person = r.personKey.Ref()
 	}
 	return r, sig, rsig, nonce, nil
 }

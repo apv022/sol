@@ -3,10 +3,13 @@
 // connection between two devices, before it becomes a mux session.
 //
 //	caller -> callee : ClientHello "SOLH" | u16 min | u16 max
-//	callee -> caller : Hello       "SOLH" | u16 min | u16 max | D_b | nonce_b
-//	caller -> callee : frame(Request JSON) | bframe(bundle_a)
+//	callee -> caller : Hello       "SOLH" | u16 min | u16 max | D_b | nonce_b | X25519_b | ML-KEM-768 ek_b
+//	caller -> callee : frame(Request JSON, with kx = X25519_a | ML-KEM ciphertext) | bframe(bundle_a)
 //	callee -> caller : 0x01 | bframe(bundle_b) | sig_b (64 bytes)
 //	                   or the callee closes without sending anything
+//
+// After the callee's reply every byte is end-to-end encrypted with keys from a hybrid
+// X25519 + ML-KEM-768 exchange that the signatures cover (secure.go), whatever the transport.
 //
 // Invariants:
 //
@@ -36,7 +39,6 @@ package wire
 import (
 	"bytes"
 	"crypto"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -51,11 +53,12 @@ import (
 	"github.com/apv022/sol/internal/identity"
 )
 
-// The protocol versions this build speaks. Version 2 is a clean break from
-// the proof of concept's version 1.
+// The protocol versions this build speaks. Version 3 adds the post-quantum
+// key exchange and, like version 2 before it, is a clean break: there is no downgrade to a
+// version without it.
 const (
-	MinVersion = 2
-	MaxVersion = 2
+	MinVersion = 4
+	MaxVersion = 4
 )
 
 // Operations a caller can request.
@@ -78,18 +81,19 @@ const (
 const (
 	magic      = "SOLH"
 	prefixSize = len(magic) + 4 // magic | min | max, in both hellos
-	keySize    = ed25519.PublicKeySize
+	keySize    = identity.PublicKeySize
 	NonceSize  = 32
-	helloSize  = prefixSize + keySize + NonceSize
-	// MaxFrame is the largest handshake frame payload (the Request JSON).
-	MaxFrame = 16384
+	helloSize  = prefixSize + keySize + NonceSize + kexHelloSize
+	// MaxFrame is the largest handshake frame payload (the Request JSON, which carries ML-DSA-87
+	// keys and signatures in base64): the most a u16 length can say.
+	MaxFrame = 65535
 	// MaxBundleFrame is the largest bundle frame payload. Bundle frames have
 	// a 4-byte length, so a large device list fits.
 	MaxBundleFrame = 1 << 20
 	// SecretSize is the size of a pair or join secret.
 	SecretSize = 32
 	replyOK    = 0x01
-	sigContext = "sol handshake v2"
+	sigContext = "sol handshake v4"
 )
 
 // HandshakeTimeout bounds the whole handshake on either side. Tor round
@@ -165,7 +169,7 @@ func (e *IncompatibleError) Is(target error) bool { return target == ErrIncompat
 
 // Local is this device's side of a handshake. *identity.Keyring implements it.
 type Local interface {
-	DevicePublic() ed25519.PublicKey
+	DeviceKey() identity.PublicKey
 	Signer() crypto.Signer
 }
 
@@ -177,6 +181,7 @@ type request struct {
 	Device string `json:"device"`
 	Nonce  string `json:"nonce"`
 	Secret string `json:"secret,omitempty"`
+	KX     string `json:"kx"`               // X25519 public key | ML-KEM-768 ciphertext (secure.go)
 	Name   string `json:"name,omitempty"`   // join: the joining device's display name
 	Person string `json:"person,omitempty"` // recover: R_pub
 	RSig   string `json:"rsig,omitempty"`   // recover: R's signature of T
@@ -209,7 +214,7 @@ func lp(b, x []byte) []byte {
 
 // transcript builds T (PROTOCOL.md §Signatures). extra is the op's own field, covered only
 // for the ops that have one: the device name for join, R_pub for recover.
-func transcript(nv negotiated, da, db, na, nb []byte, op string, secret, bundleA, extra []byte) []byte {
+func transcript(nv negotiated, da, db, na, nb []byte, op string, secret, bundleA, extra, kexB, kexA []byte) []byte {
 	h := sha256.Sum256(bundleA)
 	t := lp(nil, []byte(sigContext))
 	t = append(t, nv.bytes()...)
@@ -220,6 +225,8 @@ func transcript(nv negotiated, da, db, na, nb []byte, op string, secret, bundleA
 	t = lp(t, []byte(op))
 	t = lp(t, secret)
 	t = lp(t, h[:])
+	t = lp(t, kexB)
+	t = lp(t, kexA)
 	if op == OpJoin || op == OpRecover {
 		t = lp(t, extra)
 	}
@@ -331,7 +338,7 @@ func hasSecret(op string) bool { return op == OpPair || op == OpJoin }
 // checkCallerBundle verifies what the caller presented: a full identity
 // bundle naming its device, or for join (the device has no person yet) only
 // its own signed endpoint record (recover too).
-func checkCallerBundle(op string, raw []byte, device ed25519.PublicKey) (identity.Bundle, identity.EndpointRecord, error) {
+func checkCallerBundle(op string, raw []byte, device identity.PublicKey) (identity.Bundle, identity.EndpointRecord, error) {
 	if bundleless(op) {
 		rec, err := identity.ParseEndpointRecord(raw)
 		if err != nil {
@@ -349,7 +356,7 @@ func checkCallerBundle(op string, raw []byte, device ed25519.PublicKey) (identit
 	if err != nil {
 		return b, identity.EndpointRecord{}, err
 	}
-	if _, err := identity.VerifyBundle(b, device); err != nil {
+	if _, err := identity.VerifyBundle(b, device.Ref()); err != nil {
 		return b, identity.EndpointRecord{}, err
 	}
 	return b, b.Endpoints, nil

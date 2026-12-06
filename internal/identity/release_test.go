@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"strings"
@@ -10,7 +9,7 @@ import (
 	"time"
 )
 
-func testRelease(t *testing.T, c ed25519.PrivateKey, seq uint64, version string) Release {
+func testRelease(t *testing.T, c PrivateKey, seq uint64, version string) Release {
 	t.Helper()
 	sum := sha256.Sum256([]byte("bytes of " + version))
 	r := Release{Seq: seq, App: "raypass", Version: version, Time: 1700000000, Notes: "Faster scans.",
@@ -25,16 +24,16 @@ func testRelease(t *testing.T, c ed25519.PrivateKey, seq uint64, version string)
 }
 
 func TestReleaseSignVerifyParse(t *testing.T) {
-	_, c, _ := ed25519.GenerateKey(nil)
+	c, _ := NewKey()
 	r := testRelease(t, c, 7, "0.2.0")
 	if err := r.Verify(); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.VerifyFrom(c.Public().(ed25519.PublicKey)); err != nil {
+	if err := r.VerifyFrom(c.Ref()); err != nil {
 		t.Fatal(err)
 	}
-	other, _, _ := ed25519.GenerateKey(nil)
-	if err := r.VerifyFrom(other); err == nil {
+	other, _ := NewKey()
+	if err := r.VerifyFrom(other.Ref()); err == nil {
 		t.Fatal("verified as another channel's")
 	}
 	raw := r.Marshal()
@@ -46,7 +45,7 @@ func TestReleaseSignVerifyParse(t *testing.T) {
 		t.Fatalf("artifacts: %+v", got.Artifacts)
 	}
 	// Every byte matters.
-	for i := range raw {
+	for _, i := range tamperPositions(len(raw)) {
 		b := bytes.Clone(raw)
 		b[i] ^= 1
 		if p, err := ParseRelease(b); err == nil && p.Verify() == nil {
@@ -54,7 +53,7 @@ func TestReleaseSignVerifyParse(t *testing.T) {
 		}
 	}
 	// Signed by another key while naming C: refused.
-	_, mallory, _ := ed25519.GenerateKey(nil)
+	mallory, _ := NewKey()
 	forged := testRelease(t, mallory, 8, "0.3.0")
 	forged.Channel = r.Channel
 	if err := forged.Verify(); !errors.Is(err, ErrBadSignature) {
@@ -63,7 +62,7 @@ func TestReleaseSignVerifyParse(t *testing.T) {
 }
 
 func TestReleaseRefusesBadRecords(t *testing.T) {
-	_, c, _ := ed25519.GenerateKey(nil)
+	c, _ := NewKey()
 	sum := sha256.Sum256(nil)
 	good := Artifact{Platform: "linux-amd64", Kind: KindSolApp, SHA256: sum[:], Size: 1}
 	for name, r := range map[string]Release{
@@ -84,7 +83,7 @@ func TestReleaseRefusesBadRecords(t *testing.T) {
 }
 
 func TestReleaseOrdering(t *testing.T) {
-	_, c, _ := ed25519.GenerateKey(nil)
+	c, _ := NewKey()
 	r1, r2 := testRelease(t, c, 1, "0.1.0"), testRelease(t, c, 2, "0.2.0")
 	if n, err := CompareRelease(r1, r2); n != 1 || err != nil {
 		t.Fatalf("newer: %d %v", n, err)

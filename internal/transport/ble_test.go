@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"io"
 	"net"
@@ -10,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // bridge connects to b's bridge port as the Android shell does and writes the first line.
@@ -60,7 +61,7 @@ func TestBLEBridge(t *testing.T) {
 	if st := b.Status(); st.State != StateReady || len(st.Addresses) != 0 {
 		t.Fatalf("status %+v", st)
 	}
-	dev := ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))
+	dev := identity.Ref(make([]byte, identity.RefSize))
 	dev[0] = 7
 	addr := BLEAddr(dev)
 	if !b.Handles(addr) || b.Handles("127.0.0.1:1") || (&Clearnet{}).Handles(addr) {

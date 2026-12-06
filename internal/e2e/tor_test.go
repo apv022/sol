@@ -148,7 +148,7 @@ func TestTorClientAuth(t *testing.T) {
 	// Bob's key, as his device derives it, opens Alice's onion; the stranger's still doesn't.
 	ap, _ := identity.ParseID(alice.DeviceID())
 	bp, _ := identity.ParseID(bob.DeviceID())
-	bobKey, err := bob.Keyring.TorAccess(ap, bp)
+	bobKey, err := bob.Keyring.TorAccess(ap, bp, alice.Keyring.PairKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestTorClientAuth(t *testing.T) {
 
 	// A new session after the pairing secret is gone runs on the derived keys (tor is the
 	// only transport).
-	aliceKey, _ := alice.Keyring.TorAccess(bp, ap)
+	aliceKey, _ := alice.Keyring.TorAccess(bp, ap, bob.Keyring.PairKey())
 	withAlice := torClient(t, p)
 	_ = withAlice.AuthorizeClient(onionOf(t, bob), aliceKey.TorPrivate())
 	eventually(t, "alice's key on bob's onion", func() bool { return reaches(withAlice, onionOf(t, bob)) })
@@ -178,7 +178,7 @@ func TestTorClientAuth(t *testing.T) {
 	// News that changes nobody's access does not touch the onion.
 	settled := addOnions(fake, aOnion)
 	name := "tower"
-	if _, err := bob.UpdateDevice(bob.DeviceID(), sold.DevicePatch{Name: &name}); err != nil {
+	if _, err := bob.UpdateDevice(context.Background(), bob.DeviceID(), sold.DevicePatch{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(500 * time.Millisecond)
@@ -219,7 +219,7 @@ func TestTorClientAuthJoin(t *testing.T) {
 	waitSession(t, laptop, phone)
 	lp, _ := identity.ParseID(laptop.DeviceID())
 	pp, _ := identity.ParseID(phone.DeviceID())
-	pk, _ := phone.Keyring.TorAccess(pp, lp)
+	pk, _ := phone.Keyring.TorAccess(pp, lp, laptop.Keyring.PairKey())
 	c := torClient(t, p)
 	_ = c.AuthorizeClient(onionOf(t, phone), pk.TorPrivate())
 	eventually(t, "the laptop's key on the phone's onion", func() bool { return reaches(c, onionOf(t, phone)) })

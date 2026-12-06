@@ -2,7 +2,6 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -16,7 +15,7 @@ import (
 // never part of the bundle (older devices parse a bundle as exactly three parts), so it travels
 // on its own session endpoints (session/profile.go).
 
-const ctxProfile = "sol profile v1"
+const ctxProfile = "sol profile v2"
 
 // MaxAvatarSize bounds a profile picture: the client re-encodes it to a 256 px square, which is
 // far smaller, and the daemon never decodes it (it only checks the magic bytes and the size).
@@ -26,7 +25,7 @@ const MaxAvatarSize = 64 << 10
 // AvatarHash of the picture, or "" for none. A profile is valid only under the P of the newest
 // person certificate: one signed by an older P stops counting once a newer certificate is seen.
 type Profile struct {
-	Person ed25519.PublicKey // R_pub: whose profile
+	Person Ref // the person ID: whose profile
 	Seq    uint64
 	Name   string // "" means "use the certificate's name"
 	Avatar string // "sha256:<hex>" or ""
@@ -34,7 +33,7 @@ type Profile struct {
 }
 
 // Body returns the signed bytes:
-// lp("sol profile v1") | lp(R_pub) | u64(seq) | lp(name) | lp(avatar).
+// lp("sol profile v2") | lp(person Ref) | u64(seq) | lp(name) | lp(avatar).
 func (p Profile) Body() []byte {
 	var e enc
 	e.str(ctxProfile)
@@ -46,7 +45,7 @@ func (p Profile) Body() []byte {
 }
 
 func (p Profile) check() error {
-	if err := checkKey(p.Person, "person"); err != nil {
+	if err := checkRef(p.Person, "person"); err != nil {
 		return err
 	}
 	if err := checkText(p.Name, "profile name", MaxNameLen); err != nil {
@@ -72,14 +71,18 @@ func validAvatarHash(h string) bool {
 func ValidAvatarHash(h string) bool { return validAvatarHash(h) }
 
 // Sign fills Sig with the person key p.
-func (p *Profile) Sign(key ed25519.PrivateKey) error {
+func (p *Profile) Sign(key PrivateKey) error {
 	if err := p.check(); err != nil {
 		return err
 	}
-	if len(key) != ed25519.PrivateKeySize {
-		return invalid("private key must be %d bytes", ed25519.PrivateKeySize)
+	if key.IsZero() {
+		return invalid("no private key")
 	}
-	p.Sig = ed25519.Sign(key, p.Body())
+	sig, err := key.SignMsg(p.Body())
+	if err != nil {
+		return err
+	}
+	p.Sig = sig
 	return nil
 }
 
@@ -106,7 +109,7 @@ func ParseProfile(b []byte) (Profile, error) {
 	}
 	d := dec{b: body}
 	d.expect(ctxProfile)
-	p := Profile{Person: keyField(&d), Seq: d.u64(), Name: d.str(), Avatar: d.str(), Sig: sig}
+	p := Profile{Person: refField(&d), Seq: d.u64(), Name: d.str(), Avatar: d.str(), Sig: sig}
 	if err := d.done(); err != nil {
 		return Profile{}, err
 	}
@@ -171,7 +174,7 @@ func (k *Keyring) SignProfile(prev uint64, name, avatar string, now time.Time) (
 	if k.st.pc == nil {
 		return Profile{}, Profile{}, ErrNoPerson
 	}
-	if k.st.person == nil {
+	if k.st.person.IsZero() {
 		return Profile{}, Profile{}, ErrNotAdmin
 	}
 	seq := nextSeq(prev, now)

@@ -9,7 +9,6 @@ package daemon
 // not_implemented and the status "unavailable".
 
 import (
-	"crypto/ed25519"
 	"encoding/hex"
 	"net"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/internal/nearby"
 	"github.com/apv022/sol/internal/session"
 	"github.com/apv022/sol/internal/transport"
@@ -69,10 +69,10 @@ func (d *Daemon) serveBLE() {
 // better answers.
 func (d *Daemon) bleLink(addr string) {
 	raw, err := hex.DecodeString(strings.TrimPrefix(addr, "ble:"))
-	if err != nil || len(raw) != ed25519.PublicKeySize {
+	if err != nil || len(raw) != identity.RefSize {
 		return
 	}
-	d.Sessions.NoteBLE(ed25519.PublicKey(raw), addr)
+	d.Sessions.NoteBLE(identity.Ref(raw), addr)
 }
 
 // overBLE reports whether s runs over Bluetooth LE.
@@ -222,7 +222,7 @@ func (d *Daemon) BLEMatch(seen []nearby.BLESeen) (nearby.BLEPlan, error) {
 	for _, p := range d.Sessions.NearbyPeers() {
 		state[string(p.Device)] = p
 	}
-	plan := d.near.DecideBLE(seen, d.wifiDirectWorking(), func(dev ed25519.PublicKey) (bool, bool) {
+	plan := d.near.DecideBLE(seen, d.wifiDirectWorking(), func(dev identity.Ref) (bool, bool) {
 		p := state[string(dev)]
 		return p.Connected && !p.OverBLE, p.Connected
 	}, time.Now())

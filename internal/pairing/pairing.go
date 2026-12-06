@@ -2,8 +2,8 @@
 // and `join` (add a device to my identity), and encodes the links that carry
 // them (design/PROTOCOL.md §Pairing links):
 //
-//	sol://pair?v=3&k=<base64url(person | device | secret | [flags] | addresses)>
-//	sol://join?v=3&k=<…>
+//	sol://pair?v=4&k=<base64url(person | device | secret | [flags] | addresses)>
+//	sol://join?v=4&k=<…>
 //
 // Invariants:
 //
@@ -56,10 +56,10 @@ const SecretSize = 32
 
 // LinkVersion is the link format this build writes and reads. Version 3 is the compact
 // binary form; version 2 links (full endpoint records, ~600 characters) are refused.
-const LinkVersion = 3
+const LinkVersion = 4
 
 // MaxLinkLen bounds the length of a link String writes.
-const MaxLinkLen = 200
+const MaxLinkLen = 256
 
 // Kind is what a token or link is for.
 type Kind string
@@ -234,8 +234,8 @@ func (t *Tokens) purgeLocked() {
 // Link is a pair or join invitation.
 type Link struct {
 	Kind   Kind
-	Person ed25519.PublicKey // the inviter's person ID (R_pub)
-	Device ed25519.PublicKey // the inviter's device: the handshake must reach exactly it
+	Person identity.Ref // the inviter's person ID (R_pub)
+	Device identity.Ref // the inviter's device: the handshake must reach exactly it
 	Secret []byte
 	// Endpoints are where to reach Device. String keeps at most two addresses of them (the
 	// signature is not carried); ParseLink returns an unsigned record of those, for dialing.
@@ -256,10 +256,12 @@ const (
 	tagClear4     = 4 // clearnet IPv4 | port
 	tagClear6     = 5 // clearnet IPv6 | port
 	tagFlags      = 6 // one byte of flags (flagAnonymous); written only when non-zero
+	tagDirectKey  = 7 // the direct transport's 32-byte TLS key; written once, with direct candidates
+	maxTag        = tagDirectKey
 	flagAnonymous = 1 // an anonymous invite: the redeemer treats the inviter as anonymous too
 	maxAddrs      = 2
 	fixedLen      = 3 * 32 // person | device | secret
-	linkPrefix    = len("sol://join?v=3&k=")
+	linkPrefix    = len("sol://join?v=4&k=")
 	maxPayload    = (MaxLinkLen - linkPrefix) * 3 / 4 // raw base64url: 4 characters per 3 bytes
 	onionKeyLen   = 32
 )
@@ -302,7 +304,7 @@ func (l Link) Encode() (string, error) {
 // IP address that still fits, or without an onion the two best IP addresses; IPv4 before
 // IPv6, the direct transport before clearnet, record order otherwise.
 func linkAddrs(rec identity.EndpointRecord, budget int) [][]byte {
-	var onion []byte
+	var onion, directKey []byte
 	var ips [][]byte
 	for _, e := range rec.Endpoints {
 		switch e.Transport {
@@ -311,7 +313,8 @@ func linkAddrs(rec identity.EndpointRecord, budget int) [][]byte {
 				onion = append([]byte{tagTor}, k...)
 			}
 		case "direct":
-			if _, cands, err := transport.ParseDirectAddr(e.Address); err == nil {
+			if pub, cands, err := transport.ParseDirectAddr(e.Address); err == nil {
+				directKey = append([]byte{tagDirectKey}, pub...)
 				for _, c := range cands {
 					if a := ipAddr(c, tagDirect4, tagDirect6); a != nil {
 						ips = append(ips, a)
@@ -331,13 +334,33 @@ func linkAddrs(rec identity.EndpointRecord, budget int) [][]byte {
 		budget -= len(onion)
 		out = append(out, onion)
 	}
+	keyed := false // the direct key goes in once, with the first direct candidate
 	for _, a := range ips {
-		if len(out) < maxAddrs && len(a) <= budget {
-			budget -= len(a)
+		need := len(a)
+		direct := a[0] == tagDirect4 || a[0] == tagDirect6
+		if direct && !keyed {
+			need += len(directKey)
+		}
+		if len(out) < maxAddrs+1 && countAddrs(out) < maxAddrs && need <= budget {
+			budget -= need
+			if direct && !keyed {
+				out, keyed = append(out, directKey), true
+			}
 			out = append(out, a)
 		}
 	}
 	return out
+}
+
+// countAddrs counts the addresses in out (the direct key is not one).
+func countAddrs(out [][]byte) int {
+	n := 0
+	for _, a := range out {
+		if a[0] != tagDirectKey {
+			n++
+		}
+	}
+	return n
 }
 
 // ipAddr packs an "ip:port" address, or returns nil for a host name.
@@ -407,17 +430,19 @@ func ParseLink(s string) (Link, error) {
 		return Link{}, fmt.Errorf("%w: bad payload", ErrBadLink)
 	}
 	l := Link{Kind: Kind(u.Host),
-		Person: ed25519.PublicKey(slices.Clone(b[:32])),
-		Device: ed25519.PublicKey(slices.Clone(b[32:64])),
+		Person: identity.Ref(slices.Clone(b[:32])),
+		Device: identity.Ref(slices.Clone(b[32:64])),
 		Secret: slices.Clone(b[64:96])}
-	l.Endpoints.Device = l.Device
+	// l.Endpoints carries the link's addresses only: the inviter's full device key arrives in
+	// the handshake, checked against l.Device.
 	var direct []string
+	var directKey []byte
 	for rest := b[fixedLen:]; len(rest) > 0; {
 		tag := rest[0]
-		size := map[byte]int{tagTor: onionKeyLen, tagDirect4: 6, tagDirect6: 18, tagClear4: 6, tagClear6: 18, tagFlags: 1}[tag]
-		if size == 0 && tag > tagFlags {
+		size := map[byte]int{tagTor: onionKeyLen, tagDirect4: 6, tagDirect6: 18, tagClear4: 6, tagClear6: 18, tagFlags: 1, tagDirectKey: 32}[tag]
+		if size == 0 && tag > maxTag {
 			// A field this build does not know: a newer Sol made the link (new fields get new
-			// tags; v stays 3 while older readers can refuse them like this).
+			// tags; v stays 4 while older readers can refuse them like this).
 			return Link{}, fmt.Errorf("%w (unknown link field %d)", ErrLinkVersion, tag)
 		}
 		if size == 0 || len(rest) < 1+size {
@@ -435,13 +460,15 @@ func ParseLink(s string) (Link, error) {
 			l.Endpoints.Endpoints = append(l.Endpoints.Endpoints, identity.Endpoint{Transport: "tor", Address: onionAddress(body)})
 		case tagDirect4, tagDirect6:
 			direct = append(direct, unpackIP(body))
+		case tagDirectKey:
+			directKey = body
 		default:
 			l.Endpoints.Endpoints = append(l.Endpoints.Endpoints, identity.Endpoint{Transport: "clearnet", Address: unpackIP(body)})
 		}
 	}
-	if len(direct) > 0 {
+	if len(direct) > 0 && directKey != nil {
 		l.Endpoints.Endpoints = append(l.Endpoints.Endpoints, identity.Endpoint{Transport: "direct",
-			Address: "sol-direct:" + identity.NodeID(l.Device) + "@" + strings.Join(direct, ",")})
+			Address: transport.DirectAddr(ed25519.PublicKey(directKey), direct)})
 	}
 	if l.Anonymous {
 		if l.Kind != KindPair {

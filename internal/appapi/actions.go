@@ -321,20 +321,20 @@ func (s *Server) sessionTo(person, device string) (*session.Session, error) {
 	if person != me && !s.n.Contacts.IsContact(pub) {
 		return nil, sol.Errorf("not_found", "unknown person")
 	}
-	var devs [][]byte
+	var devs []identity.Ref
 	if person == me {
 		if b, err := s.n.Keyring.Bundle(); err == nil {
 			for _, d := range b.Devices.Devices {
-				devs = append(devs, d.Key)
+				devs = append(devs, d.Ref())
 			}
 		}
 	} else if _, dl, ok := s.n.Cache.Latest(pub); ok {
 		for _, d := range dl.Devices {
-			devs = append(devs, d.Key)
+			devs = append(devs, d.Ref())
 		}
 	}
 	if device != "" {
-		if !slices.ContainsFunc(devs, func(d []byte) bool { return identity.ID(d) == device }) {
+		if !slices.ContainsFunc(devs, func(d identity.Ref) bool { return identity.ID(d) == device }) {
 			return nil, sol.Errorf("not_found", "unknown device")
 		}
 		devs = devs[:0]

@@ -28,7 +28,6 @@ package session
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -151,7 +150,7 @@ func jitter(d time.Duration) time.Duration {
 }
 
 // linkLocked returns (creating) device's link. Called with m.mu held.
-func (m *Manager) linkLocked(device ed25519.PublicKey) *link {
+func (m *Manager) linkLocked(device identity.Ref) *link {
 	l := m.links[string(device)]
 	if l == nil {
 		l = &link{fails: map[string]*pathFail{}}
@@ -186,7 +185,7 @@ func (m *Manager) rank(rec identity.EndpointRecord) []identity.Endpoint {
 		}
 	}
 	m.mu.Lock()
-	if l := m.links[string(rec.Device)]; l != nil {
+	if l := m.links[string(rec.Device.Ref())]; l != nil {
 		for i := range cs {
 			cs[i].last = l.lastGood == pathKey(cs[i].ep)
 			cs[i].bad = l.fails[pathKey(cs[i].ep)] != nil
@@ -220,7 +219,7 @@ func (m *Manager) rank(rec identity.EndpointRecord) []identity.Endpoint {
 
 // pathFailed starts or doubles the backoff of a path to device and restarts its stability
 // count.
-func (m *Manager) pathFailed(device ed25519.PublicKey, ep identity.Endpoint, why string) {
+func (m *Manager) pathFailed(device identity.Ref, ep identity.Endpoint, why string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l := m.linkLocked(device)
@@ -240,7 +239,7 @@ func (m *Manager) pathFailed(device ed25519.PublicKey, ep identity.Endpoint, why
 // pathWorked records that ep reached device in a dial (not a probe): it becomes the last
 // good path. A failed path that reaches the peer in a dial counts one success towards its
 // stability, like a probe; it is not preferred again at once.
-func (m *Manager) pathWorked(device ed25519.PublicKey, ep identity.Endpoint) {
+func (m *Manager) pathWorked(device identity.Ref, ep identity.Endpoint) {
 	m.mu.Lock()
 	m.linkLocked(device).lastGood = pathKey(ep)
 	m.mu.Unlock()
@@ -249,7 +248,7 @@ func (m *Manager) pathWorked(device ed25519.PublicKey, ep identity.Endpoint) {
 
 // pathOK counts a success of a failed path towards its hysteresis and reports whether that
 // made it preferred again (true also for a path that was never in trouble).
-func (m *Manager) pathOK(device ed25519.PublicKey, ep identity.Endpoint) bool {
+func (m *Manager) pathOK(device identity.Ref, ep identity.Endpoint) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l := m.linkLocked(device)
@@ -271,7 +270,7 @@ func (m *Manager) pathOK(device ed25519.PublicKey, ep identity.Endpoint) bool {
 }
 
 // failState returns the trouble a path is in (nil: healthy).
-func (m *Manager) failState(device ed25519.PublicKey, ep identity.Endpoint) *pathFail {
+func (m *Manager) failState(device identity.Ref, ep identity.Endpoint) *pathFail {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if l := m.links[string(device)]; l != nil {
@@ -284,7 +283,7 @@ func (m *Manager) failState(device ed25519.PublicKey, ep identity.Endpoint) *pat
 }
 
 // Paths reports the paths to device that have had trouble, for the Sol app's Advanced view.
-func (m *Manager) Paths(device ed25519.PublicKey) []PathState {
+func (m *Manager) Paths(device identity.Ref) []PathState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l := m.links[string(device)]
@@ -342,7 +341,7 @@ func blamable(ctx context.Context, err error) bool {
 
 // dialHedged dials device over paths (ranked) with call, as described in the file comment,
 // and returns the winning connection, its handshake result and why that path.
-func (m *Manager) dialHedged(ctx context.Context, device, wantPerson ed25519.PublicKey, paths []identity.Endpoint, call wire.Call) (net.Conn, *wire.Result, PathInfo, identity.Endpoint, error) {
+func (m *Manager) dialHedged(ctx context.Context, device, wantPerson identity.Ref, paths []identity.Endpoint, call wire.Call) (net.Conn, *wire.Result, PathInfo, identity.Endpoint, error) {
 	var none identity.Endpoint
 	if len(paths) == 0 {
 		return nil, nil, PathInfo{}, none, ErrNoRoute
@@ -412,7 +411,7 @@ func (m *Manager) dialHedged(ctx context.Context, device, wantPerson ed25519.Pub
 			a.err = ErrWrongPeer
 			return
 		}
-		a.conn, a.res = conn, res
+		a.conn, a.res = res.Conn, res // the encrypted connection; closing it closes conn
 	}
 
 	started := map[string]time.Time{}
@@ -494,7 +493,7 @@ func (m *Manager) dialHedged(ctx context.Context, device, wantPerson ed25519.Pub
 }
 
 // why explains the choice of ep among ranked paths.
-func (m *Manager) why(device ed25519.PublicKey, ep identity.Endpoint, ranked []identity.Endpoint, failed []string) string {
+func (m *Manager) why(device identity.Ref, ep identity.Endpoint, ranked []identity.Endpoint, failed []string) string {
 	if len(failed) > 0 {
 		return strings.Join(failed, "; ") + "; " + ep.Transport + " answered"
 	}
@@ -565,7 +564,7 @@ func (m *Manager) upgradeDue(s *Session) (ep identity.Endpoint, when time.Time, 
 }
 
 // probePath runs one probe handshake (wire.OpProbe) over ep and closes it.
-func (m *Manager) probePath(ctx context.Context, person, device ed25519.PublicKey, ep identity.Endpoint) error {
+func (m *Manager) probePath(ctx context.Context, person, device identity.Ref, ep identity.Endpoint) error {
 	t := m.usableTransport(ep)
 	if t == nil {
 		return ErrNoRoute

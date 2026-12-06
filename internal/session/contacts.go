@@ -2,8 +2,9 @@ package session
 
 import (
 	"context"
-	"crypto/ed25519"
 	"sync"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // Relation is how a verified peer relates to this device's person.
@@ -18,8 +19,8 @@ const (
 // Peer is the verified other side of a session. Every handler serving a
 // peer request can read it with PeerFrom.
 type Peer struct {
-	Person   ed25519.PublicKey // R_pub
-	Device   ed25519.PublicKey // D_pub, proven in the handshake
+	Person   identity.Ref // R_pub
+	Device   identity.Ref // D_pub, proven in the handshake
 	Relation Relation
 }
 
@@ -39,10 +40,10 @@ func PeerFrom(ctx context.Context) (Peer, bool) {
 // The full store (names, sharing, replication to my other devices) is a
 // later ticket; the session layer only needs to ask and to add.
 type Contacts interface {
-	IsContact(person ed25519.PublicKey) bool
+	IsContact(person identity.Ref) bool
 	// AddContact records a person after a successful pair handshake. name is
 	// the name in their (verified) person certificate.
-	AddContact(person ed25519.PublicKey, name string) error
+	AddContact(person identity.Ref, name string) error
 }
 
 // MemContacts is an in-memory Contacts, for tests and until the real store
@@ -56,7 +57,7 @@ type MemContacts struct {
 func NewMemContacts() *MemContacts { return &MemContacts{m: map[string]string{}} }
 
 // IsContact reports whether person was added.
-func (c *MemContacts) IsContact(person ed25519.PublicKey) bool {
+func (c *MemContacts) IsContact(person identity.Ref) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, ok := c.m[string(person)]
@@ -64,7 +65,7 @@ func (c *MemContacts) IsContact(person ed25519.PublicKey) bool {
 }
 
 // AddContact adds or renames person.
-func (c *MemContacts) AddContact(person ed25519.PublicKey, name string) error {
+func (c *MemContacts) AddContact(person identity.Ref, name string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.m[string(person)] = name
@@ -72,7 +73,7 @@ func (c *MemContacts) AddContact(person ed25519.PublicKey, name string) error {
 }
 
 // Name returns the stored name of person.
-func (c *MemContacts) Name(person ed25519.PublicKey) (string, bool) {
+func (c *MemContacts) Name(person identity.Ref) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n, ok := c.m[string(person)]

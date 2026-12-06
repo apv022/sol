@@ -245,7 +245,7 @@ func TestBlobRangeReadBeforeComplete(t *testing.T) {
 func TestPinCopiesToAnchor(t *testing.T) {
 	a1, a2, _ := aliceAndBob(t)
 	// The phone becomes an anchor.
-	dl, err := a1.kr.AddDevice(a2.dev(), "anchor", identity.FlagAnchor, time.Now())
+	dl, err := a1.kr.AddDevice(a2.kr.DeviceKey(), a2.kr.PairKey(), "anchor", identity.FlagAnchor, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

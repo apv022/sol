@@ -2,7 +2,6 @@ package wire
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -76,22 +75,24 @@ func run(caller Local, c Call, callee Local, decide Decide, wrapA, wrapB func(ne
 
 func TestGoldenTranscript(t *testing.T) {
 	rep := func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
-	nv := negotiated{2, Versions{2, 2}, Versions{2, 2}}
-	got := transcript(nv, rep(1), rep(2), rep(3), rep(4), "pair", rep(5), []byte("bundle"), []byte("ignored for pair"))
-	want := "00000010" + "736f6c2068616e647368616b65207632" + // lp("sol handshake v2")
-		"00020002000200020002" + // versions
+	nv := negotiated{4, Versions{4, 4}, Versions{4, 4}}
+	got := transcript(nv, rep(1), rep(2), rep(3), rep(4), "pair", rep(5), []byte("bundle"), []byte("ignored for pair"), []byte("kb"), []byte("ka"))
+	want := "00000010" + "736f6c2068616e647368616b65207634" + // lp("sol handshake v4")
+		"00040004000400040004" + // versions
 		"00000020" + strings.Repeat("01", 32) + // lp(D_a)
 		"00000020" + strings.Repeat("02", 32) + // lp(D_b)
 		"00000020" + strings.Repeat("03", 32) + // lp(nonce_a)
 		"00000020" + strings.Repeat("04", 32) + // lp(nonce_b)
 		"00000004" + "70616972" + // lp("pair")
 		"00000020" + strings.Repeat("05", 32) + // lp(secret)
-		"00000020" + "1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc" // lp(sha256("bundle"))
+		"00000020" + "1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc" + // lp(sha256("bundle"))
+		"00000002" + "6b62" + // lp(callee's key-exchange offer)
+		"00000002" + "6b61" // lp(caller's key-exchange answer)
 	if hex.EncodeToString(got) != want {
 		t.Fatalf("transcript\n got %x\nwant %s", got, want)
 	}
 	// A session has an empty secret: lp of nothing is four zero bytes.
-	s := transcript(nv, rep(1), rep(2), rep(3), rep(4), "session", nil, []byte("bundle"), nil)
+	s := transcript(nv, rep(1), rep(2), rep(3), rep(4), "session", nil, []byte("bundle"), nil, nil, nil)
 	if !bytes.Contains(s, append([]byte("\x00\x00\x00\x07session"), 0, 0, 0, 0)) {
 		t.Fatalf("session transcript lacks an empty secret field: %x", s)
 	}
@@ -114,8 +115,8 @@ func TestSessionHandshake(t *testing.T) {
 	if !bytes.Equal(o.req.Device, alice.DevicePublic()) || !bytes.Equal(o.req.Bundle.Person.Person, alice.Person()) || o.req.Op != OpSession {
 		t.Fatal("callee got the wrong caller identity")
 	}
-	if o.res.Version != 2 || o.req.Version != 2 {
-		t.Fatal("version is not 2")
+	if o.res.Version != 4 || o.req.Version != 4 {
+		t.Fatal("version is not 4")
 	}
 }
 
@@ -139,10 +140,10 @@ func TestPairAndJoinHandshake(t *testing.T) {
 	}
 	o = run(joiner, Call{Op: OpJoin, Want: alice.DevicePublic(), Bundle: joiner.Endpoints().Marshal(), Secret: secret},
 		alice, func(r *Request) ([]byte, error) {
-			if r.Op != OpJoin || !bytes.Equal(r.Endpoints.Device, joiner.DevicePublic()) {
+			if r.Op != OpJoin || !bytes.Equal(r.Endpoints.Device, joiner.DeviceKey()) {
 				return nil, errors.New("bad")
 			}
-			if _, err := alice.AddDevice(r.Device, "phone", 0, time.Now()); err != nil {
+			if _, err := alice.AddDevice(r.Endpoints.Device, r.Endpoints.Pair, "phone", 0, time.Now()); err != nil {
 				return nil, err
 			}
 			return bundleOf(t, alice), nil
@@ -179,7 +180,7 @@ func TestWrongDevice(t *testing.T) {
 	// A device not in its own person's list (removed) is refused before
 	// Decide runs.
 	phone, _ := identity.NewDevice(t.TempDir(), time.Now())
-	if _, err := alice.AddDevice(phone.DevicePublic(), "phone", 0, time.Now()); err != nil {
+	if _, err := alice.AddDevice(phone.DeviceKey(), phone.PairKey(), "phone", 0, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	pb, _ := alice.Bundle()
@@ -284,12 +285,12 @@ func TestTamperEveryByte(t *testing.T) {
 			t.Errorf("flip at %d of caller bytes: caller saw %v, want a silent rejection", pos, o.callErr)
 		}
 	}
-	for pos := range callerBytes {
+	for _, pos := range samplePositions(callerBytes) {
 		wg.Add(1)
 		sem <- struct{}{}
 		go check(pos, true)
 	}
-	for pos := range calleeBytes {
+	for _, pos := range samplePositions(calleeBytes) {
 		wg.Add(1)
 		sem <- struct{}{}
 		go check(pos, false)
@@ -304,7 +305,11 @@ func TestTamperFields(t *testing.T) {
 	secret := bytes.Repeat([]byte{9}, SecretSize)
 	other := bytes.Repeat([]byte{8}, 32)
 	cases := map[string]func(r *request, b *[]byte){
-		"v":      func(r *request, _ *[]byte) { r.V = 3 },
+		"v": func(r *request, _ *[]byte) { r.V = 5 },
+		"kx": func(r *request, _ *[]byte) {
+			kx, _, _, _ := respond(append(make([]byte, 0, kexHelloSize), validOffer(t)...))
+			r.KX = b64.EncodeToString(kx)
+		},
 		"op":     func(r *request, _ *[]byte) { r.Op = OpJoin },
 		"device": func(r *request, _ *[]byte) { r.Device = b64.EncodeToString(carol.DevicePublic()) },
 		"nonce":  func(r *request, _ *[]byte) { r.Nonce = b64.EncodeToString(other) },
@@ -367,7 +372,7 @@ func TestIncompatibleGetsOnlyPrefix(t *testing.T) {
 	go func() { _, err := Answer(b, bob, acceptAll(bob)); errc <- err }()
 	go a.Write([]byte("SOLH\x00\x01\x00\x01"))
 	got, _ := io.ReadAll(a)
-	if !bytes.Equal(got, []byte("SOLH\x00\x02\x00\x02")) {
+	if !bytes.Equal(got, []byte("SOLH\x00\x04\x00\x04")) {
 		t.Fatalf("incompatible caller got %q", got)
 	}
 	var ie *IncompatibleError
@@ -379,7 +384,7 @@ func TestIncompatibleGetsOnlyPrefix(t *testing.T) {
 	alice := newKeyring(t, "alice")
 	a, b = net.Pipe()
 	go Answer(b, bob, acceptAll(bob))
-	_, err := dial(a, alice, Call{Op: OpSession, Want: bob.DevicePublic(), Bundle: bundleOf(t, alice)}, Versions{3, 4})
+	_, err := dial(a, alice, Call{Op: OpSession, Want: bob.DevicePublic(), Bundle: bundleOf(t, alice)}, Versions{5, 6})
 	if !errors.As(err, &ie) || !ie.PeerOlder() || !errors.Is(err, ErrIncompatible) {
 		t.Fatalf("dial: %v", err)
 	}
@@ -434,7 +439,21 @@ func TestDialArguments(t *testing.T) {
 	}
 	a, b = net.Pipe()
 	defer b.Close()
-	if _, err := Dial(a, alice, Call{Op: OpPair, Want: ed25519.PublicKey(make([]byte, 32))}); err == nil {
+	if _, err := Dial(a, alice, Call{Op: OpPair, Want: identity.Ref(make([]byte, 32))}); err == nil {
 		t.Fatal("pair without a secret succeeded")
 	}
+}
+
+// samplePositions lists the byte positions a flip test tries: every one of the first and last
+// 512 (prefixes, lengths, the JSON's structure), and every 41st between (ML-DSA keys and
+// signatures make the handshake kilobytes long, and a flipped byte anywhere in them fails the
+// same way).
+func samplePositions(n int) []int {
+	var out []int
+	for i := 0; i < n; i++ {
+		if n <= 2048 || i < 512 || i >= n-512 || i%41 == 0 {
+			out = append(out, i)
+		}
+	}
+	return out
 }

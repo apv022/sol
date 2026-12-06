@@ -31,7 +31,6 @@ package session
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -101,7 +100,7 @@ type Config struct {
 	Profiles *Profiles
 	// OnProfile, if set, is called when the profile (or the picture) of a person, me included,
 	// changed here. It must not block.
-	OnProfile func(person ed25519.PublicKey)
+	OnProfile func(person identity.Ref)
 	// OnSession, if set, is called (in its own goroutine) for every session
 	// that comes up and wins the tie-break, e.g. to start feed replication
 	// over it. It should return once the session is Retired: long-lived
@@ -203,8 +202,8 @@ func (m *Manager) goBG(f func()) bool {
 	return true
 }
 
-func short(k ed25519.PublicKey) string {
-	if len(k) != ed25519.PublicKeySize {
+func short(k identity.Ref) string {
+	if len(k) != identity.RefSize {
 		return "?"
 	}
 	return identity.ID(k)[:8]
@@ -215,7 +214,7 @@ type Session struct {
 	m      *Manager
 	mux    *mux.Session
 	peer   Peer
-	caller ed25519.PublicKey // the device that dialed
+	caller identity.Ref // the device that dialed
 	client *http.Client
 	srv    *http.Server
 
@@ -235,7 +234,7 @@ func (s *Session) Path() PathInfo { return s.path }
 func (s *Session) Peer() Peer { return s.peer }
 
 // Caller returns the device key of the side that dialed this session.
-func (s *Session) Caller() ed25519.PublicKey { return s.caller }
+func (s *Session) Caller() identity.Ref { return s.caller }
 
 // Done is closed when the session dies (its connection is gone, and every stream on it).
 func (s *Session) Done() <-chan struct{} { return s.mux.Done() }
@@ -273,7 +272,7 @@ func (s *Session) Close() error {
 }
 
 // drainingLocked returns the draining sessions to device. Called with m.mu held.
-func (m *Manager) drainingLocked(device ed25519.PublicKey) []*Session {
+func (m *Manager) drainingLocked(device identity.Ref) []*Session {
 	var out []*Session
 	for d := range m.draining {
 		if bytes.Equal(d.peer.Device, device) {
@@ -376,7 +375,7 @@ func (m *Manager) Close() error {
 }
 
 // Session returns the live session with a device.
-func (m *Manager) Session(device ed25519.PublicKey) (*Session, bool) {
+func (m *Manager) Session(device identity.Ref) (*Session, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s, ok := m.sessions[string(device)]
@@ -407,16 +406,17 @@ func (m *Manager) NoteEndpoints(rec identity.EndpointRecord) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if old, ok := m.endpoints[string(rec.Device)]; ok && old.Seq >= rec.Seq {
+	dev := rec.Device.Ref()
+	if old, ok := m.endpoints[string(dev)]; ok && old.Seq >= rec.Seq {
 		return
 	}
-	m.endpoints[string(rec.Device)] = rec
-	var person ed25519.PublicKey
-	if k := m.keepers[string(rec.Device)]; k != nil {
+	m.endpoints[string(dev)] = rec
+	var person identity.Ref
+	if k := m.keepers[string(dev)]; k != nil {
 		person = k.person
 	}
 	if person != nil {
-		m.goBGLocked(func() { m.syncPeer(person, rec.Device) })
+		m.goBGLocked(func() { m.syncPeer(person, dev) })
 	}
 }
 
@@ -434,7 +434,7 @@ func (m *Manager) goBGLocked(f func()) {
 
 // endpointsFor returns where device of person may be dialed: its newest endpoint record,
 // reduced to the anonymous transports for an anonymous contact.
-func (m *Manager) endpointsFor(person, device ed25519.PublicKey) (identity.EndpointRecord, bool) {
+func (m *Manager) endpointsFor(person, device identity.Ref) (identity.EndpointRecord, bool) {
 	m.mu.Lock()
 	rec, ok := m.endpoints[string(device)]
 	m.mu.Unlock()
@@ -462,7 +462,7 @@ func (m *Manager) myBundle() ([]byte, error) {
 // admit decides whether a verified device may hold a session with us (in
 // either direction) and folds its bundle into what we know. anon says the connection runs
 // over an anonymous transport; an anonymous contact is refused on any other.
-func (m *Manager) admit(b identity.Bundle, dev ed25519.PublicKey, anon bool) (Peer, error) {
+func (m *Manager) admit(b identity.Bundle, dev identity.Ref, anon bool) (Peer, error) {
 	person := b.Person.Person
 	me := m.kr.Person()
 	if me == nil {
@@ -510,7 +510,7 @@ func (m *Manager) admit(b identity.Bundle, dev ed25519.PublicKey, anon bool) (Pe
 // presents an older (but valid) list is still admitted while the newest
 // list we know contains it: it just hasn't caught up.
 // changed reports news (to relay to my other devices).
-func (m *Manager) foldContact(b identity.Bundle, dev ed25519.PublicKey) (changed bool, err error) {
+func (m *Manager) foldContact(b identity.Bundle, dev identity.Ref) (changed bool, err error) {
 	_, changed, err = m.cache.Fold(b, dev)
 	if err == nil {
 		m.prune(b.Person.Person)
@@ -530,7 +530,7 @@ func (m *Manager) foldContact(b identity.Bundle, dev ed25519.PublicKey) (changed
 }
 
 // listed reports whether device is in the newest list known for person.
-func (m *Manager) listed(person, device ed25519.PublicKey) bool {
+func (m *Manager) listed(person, device identity.Ref) bool {
 	if me := m.kr.Person(); me != nil && bytes.Equal(person, me) {
 		b, err := m.kr.Bundle()
 		if err != nil {
@@ -549,7 +549,7 @@ func (m *Manager) listed(person, device ed25519.PublicKey) bool {
 
 // prune closes sessions and stops keepers for devices of person that the
 // newest known list no longer contains.
-func (m *Manager) prune(person ed25519.PublicKey) {
+func (m *Manager) prune(person identity.Ref) {
 	m.mu.Lock()
 	var drop []*Session
 	var stop []*keeper
@@ -583,7 +583,7 @@ func (m *Manager) prune(person ed25519.PublicKey) {
 
 // RemoveDevice removes one of my devices (admin only), closes its sessions
 // and stops redialing it. It returns the new device list.
-func (m *Manager) RemoveDevice(device ed25519.PublicKey) (identity.DeviceList, error) {
+func (m *Manager) RemoveDevice(device identity.Ref) (identity.DeviceList, error) {
 	dl, err := m.kr.RemoveDevice(device, time.Now())
 	if err != nil {
 		return dl, err
@@ -624,6 +624,7 @@ func (m *Manager) answer(conn net.Conn, anon bool, via string) {
 		}
 		return
 	}
+	conn = req.Conn // end-to-end encrypted from here on
 	if req.Op == wire.OpRecover {
 		conn.SetWriteDeadline(time.Now().Add(wire.HandshakeTimeout))
 		_, _ = conn.Write(recovered)
@@ -699,7 +700,7 @@ func (m *Manager) decide(r *wire.Request, anon bool) (Peer, error) {
 		if name == "" {
 			name = "device " + short(r.Device)
 		}
-		if _, err := m.kr.AddDevice(r.Device, name, 0, time.Now()); err != nil {
+		if _, err := m.kr.AddDevice(r.Endpoints.Device, r.Endpoints.Pair, name, 0, time.Now()); err != nil {
 			return Peer{}, err
 		}
 		m.NoteEndpoints(r.Endpoints)
@@ -711,7 +712,7 @@ func (m *Manager) decide(r *wire.Request, anon bool) (Peer, error) {
 
 // start turns a handshaken connection into a registered session. It returns
 // the session that won the tie-break (nil if the manager is closed).
-func (m *Manager) start(conn net.Conn, weCalled bool, peer Peer, caller ed25519.PublicKey, path PathInfo, pk string, anon bool) *Session {
+func (m *Manager) start(conn net.Conn, weCalled bool, peer Peer, caller identity.Ref, path PathInfo, pk string, anon bool) *Session {
 	var ms *mux.Session
 	if weCalled {
 		ms = mux.Client(conn)
@@ -889,6 +890,7 @@ func (m *Manager) handler() http.Handler {
 	mx.HandleFunc("GET "+ProfilePath, m.serveProfile)
 	mx.HandleFunc("POST "+ProfilePath, m.servePushProfile)
 	mx.HandleFunc("POST "+ProfileEditPath, m.serveEdit)
+	mx.HandleFunc("POST "+PersonKeyPath, m.servePersonKey)
 	mx.HandleFunc("GET "+AvatarPath+"{hash}", m.serveAvatar)
 	mx.HandleFunc("GET "+BundlePath, func(w http.ResponseWriter, r *http.Request) {
 		p, _ := PeerFrom(r.Context())
@@ -943,7 +945,7 @@ func FetchBundle(ctx context.Context, s *Session) (identity.Bundle, error) {
 // up serves an older one): a newer device list closes the sessions of the
 // devices it dropped. This is how a removal reaches contacts until rotations
 // are pushed.
-func (m *Manager) Refresh(ctx context.Context, person ed25519.PublicKey) error {
+func (m *Manager) Refresh(ctx context.Context, person identity.Ref) error {
 	var errs []error
 	ok := false
 	for _, s := range m.Sessions() {
@@ -971,7 +973,7 @@ func (m *Manager) Refresh(ctx context.Context, person ed25519.PublicKey) error {
 }
 
 // fold takes in a newer bundle fetched from device, for me or a contact.
-func (m *Manager) fold(b identity.Bundle, device ed25519.PublicKey) error {
+func (m *Manager) fold(b identity.Bundle, device identity.Ref) error {
 	m.NoteEndpoints(b.Endpoints)
 	if me := m.kr.Person(); me != nil && bytes.Equal(b.Person.Person, me) {
 		if err := m.kr.Adopt(b.Person, b.Devices); err != nil && !errors.Is(err, identity.ErrStale) {
@@ -990,7 +992,7 @@ func (m *Manager) fold(b identity.Bundle, device ed25519.PublicKey) error {
 // before issuing a new person key or restoring from the words, so the new
 // sequence numbers start above everything the world has seen
 // (IDENTITY.md, Implementation notes).
-func (m *Manager) NewestBundle(ctx context.Context, person ed25519.PublicKey) (identity.Bundle, error) {
+func (m *Manager) NewestBundle(ctx context.Context, person identity.Ref) (identity.Bundle, error) {
 	var devices []identity.Device
 	if me := m.kr.Person(); me != nil && bytes.Equal(person, me) {
 		b, err := m.kr.Bundle()
@@ -1005,10 +1007,10 @@ func (m *Manager) NewestBundle(ctx context.Context, person ed25519.PublicKey) (i
 	found := false
 	var errs []error
 	for _, d := range devices {
-		if bytes.Equal(d.Key, m.kr.DevicePublic()) {
+		if d.Ref().Equal(m.kr.DevicePublic()) {
 			continue
 		}
-		s, err := m.Connect(ctx, person, d.Key)
+		s, err := m.Connect(ctx, person, d.Ref())
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1032,7 +1034,7 @@ func (m *Manager) NewestBundle(ctx context.Context, person ed25519.PublicKey) (i
 // Connect returns the live session with device, dialing it if there is
 // none. Dials to one device are serialized, so the same side never races
 // itself into two sessions.
-func (m *Manager) Connect(ctx context.Context, person, device ed25519.PublicKey) (*Session, error) {
+func (m *Manager) Connect(ctx context.Context, person, device identity.Ref) (*Session, error) {
 	if s, ok := m.Session(device); ok {
 		return s, nil
 	}
@@ -1046,7 +1048,7 @@ func (m *Manager) Connect(ctx context.Context, person, device ed25519.PublicKey)
 		return s, nil
 	}
 	rec, ok := m.endpointsFor(person, device)
-	if !ok || !bytes.Equal(rec.Device, device) {
+	if !ok || !rec.Device.Ref().Equal(device) {
 		return nil, ErrNoRoute
 	}
 	conn, res, path, pk, err := m.dial(ctx, rec, wire.Call{Op: wire.OpSession}, person)
@@ -1067,7 +1069,7 @@ func (m *Manager) Connect(ctx context.Context, person, device ed25519.PublicKey)
 }
 
 // dialMutex returns the lock that serializes dials to device (nil once closed).
-func (m *Manager) dialMutex(device ed25519.PublicKey) *sync.Mutex {
+func (m *Manager) dialMutex(device identity.Ref) *sync.Mutex {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -1095,7 +1097,7 @@ func (m *Manager) transportFor(ep identity.Endpoint) transport.Transport {
 // the handshake for c (Want and Bundle are filled in here). The callee must
 // speak for wantPerson. It returns the connection, the handshake result, why
 // that path, and the path's key.
-func (m *Manager) dial(ctx context.Context, rec identity.EndpointRecord, c wire.Call, wantPerson ed25519.PublicKey) (net.Conn, *wire.Result, PathInfo, string, error) {
+func (m *Manager) dial(ctx context.Context, rec identity.EndpointRecord, c wire.Call, wantPerson identity.Ref) (net.Conn, *wire.Result, PathInfo, string, error) {
 	if c.Op == wire.OpJoin {
 		c.Bundle = m.kr.Endpoints().Marshal()
 	} else if c.Bundle == nil {
@@ -1105,12 +1107,14 @@ func (m *Manager) dial(ctx context.Context, rec identity.EndpointRecord, c wire.
 		}
 		c.Bundle = b
 	}
-	c.Want = rec.Device
+	if c.Want == nil { // a pairing link names the device by Ref only
+		c.Want = rec.Device.Ref()
+	}
 	paths := m.rank(rec)
 	if c.Op == wire.OpPair || c.Op == wire.OpJoin {
 		paths = noWG(paths)
 	}
-	conn, res, path, ep, err := m.dialHedged(ctx, rec.Device, wantPerson, paths, c)
+	conn, res, path, ep, err := m.dialHedged(ctx, c.Want, wantPerson, paths, c)
 	if err != nil {
 		return nil, nil, path, "", err
 	}
@@ -1134,7 +1138,7 @@ func (m *Manager) Pair(ctx context.Context, l pairing.Link) (*Session, error) {
 	case l.Anonymous && !canAnon:
 		return nil, errors.New("session: this contacts store cannot keep anonymous contacts")
 	}
-	c := wire.Call{Op: wire.OpPair, Secret: l.Secret}
+	c := wire.Call{Op: wire.OpPair, Secret: l.Secret, Want: l.Device}
 	rec := l.Endpoints
 	if l.Anonymous {
 		rec = onlyAnonymous(rec)
@@ -1187,7 +1191,7 @@ func (m *Manager) Join(ctx context.Context, l pairing.Link, name string) (*Sessi
 	if m.kr.Person() != nil {
 		return nil, errors.New("session: this device already belongs to a person")
 	}
-	conn, res, path, pk, err := m.dial(ctx, l.Endpoints, wire.Call{Op: wire.OpJoin, Secret: l.Secret, Name: name}, l.Person)
+	conn, res, path, pk, err := m.dial(ctx, l.Endpoints, wire.Call{Op: wire.OpJoin, Secret: l.Secret, Name: name, Want: l.Device}, l.Person)
 	if err != nil {
 		return nil, err
 	}
@@ -1249,7 +1253,7 @@ func (m *Manager) InviteToken(tok pairing.Token) (pairing.Link, error) {
 
 // keeper keeps a session with one device up.
 type keeper struct {
-	person, device ed25519.PublicKey
+	person, device identity.Ref
 	ctx            context.Context
 	cancel         context.CancelFunc
 	wake           chan struct{}
@@ -1264,7 +1268,7 @@ func (k *keeper) poke() {
 
 // Keep keeps a session with device up from now on: whenever it dies, it is
 // redialed with backoff. Inbound sessions count.
-func (m *Manager) Keep(person, device ed25519.PublicKey) {
+func (m *Manager) Keep(person, device identity.Ref) {
 	key := string(device)
 	m.mu.Lock()
 	if m.closed || m.keepers[key] != nil || bytes.Equal(device, m.kr.DevicePublic()) {
@@ -1282,7 +1286,7 @@ func (m *Manager) Keep(person, device ed25519.PublicKey) {
 }
 
 // Forget stops keeping device and closes its session.
-func (m *Manager) Forget(device ed25519.PublicKey) {
+func (m *Manager) Forget(device identity.Ref) {
 	m.mu.Lock()
 	k := m.keepers[string(device)]
 	delete(m.keepers, string(device))

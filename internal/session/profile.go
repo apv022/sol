@@ -28,7 +28,6 @@ package session
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -54,7 +53,7 @@ const (
 
 // maxProfileBody bounds a POST /p/profile body (many contacts relayed at once).
 const (
-	maxProfileRecord = 4 << 10
+	maxProfileRecord = 16 << 10 // an ML-DSA-87 signature alone is 4.6 KB
 	maxProfileBody   = 4 << 20
 )
 
@@ -109,7 +108,7 @@ func NewProfiles(dir string) (*Profiles, error) {
 }
 
 // entry returns a copy of what is stored for person.
-func (p *Profiles) entry(person ed25519.PublicKey) (profileEntry, bool) {
+func (p *Profiles) entry(person identity.Ref) (profileEntry, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e, ok := p.people[identity.ID(person)]
@@ -121,7 +120,7 @@ func (p *Profiles) entry(person ed25519.PublicKey) (profileEntry, bool) {
 
 // put stores person's profile (and, for me, the anonymous form and previous picture), and drops
 // the picture it replaced unless something still names it.
-func (p *Profiles) put(person ed25519.PublicKey, e profileEntry) error {
+func (p *Profiles) put(person identity.Ref, e profileEntry) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	id := identity.ID(person)
@@ -145,7 +144,7 @@ func (p *Profiles) put(person ed25519.PublicKey, e profileEntry) error {
 }
 
 // forget drops what is stored for person (an unpaired contact).
-func (p *Profiles) forget(person ed25519.PublicKey) {
+func (p *Profiles) forget(person identity.Ref) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	id := identity.ID(person)
@@ -258,7 +257,7 @@ func (p *Profiles) dropAvatarLocked(h string) {
 // ---------- the Manager's side ----------
 
 // certFor returns the newest verified person certificate known for person.
-func (m *Manager) certFor(person ed25519.PublicKey) (identity.PersonCert, bool) {
+func (m *Manager) certFor(person identity.Ref) (identity.PersonCert, bool) {
 	if me := m.kr.Person(); me != nil && bytes.Equal(person, me) {
 		b, err := m.kr.Bundle()
 		return b.Person, err == nil
@@ -269,7 +268,7 @@ func (m *Manager) certFor(person ed25519.PublicKey) (identity.PersonCert, bool) 
 
 // stored returns person's stored profiles, valid under their newest certificate. anon is the
 // form for anonymous contacts (zero when this device holds none, e.g. a contact's profile).
-func (m *Manager) stored(person ed25519.PublicKey) (full, anon identity.Profile, prev string, ok bool) {
+func (m *Manager) stored(person identity.Ref) (full, anon identity.Profile, prev string, ok bool) {
 	e, found := m.profiles.entry(person)
 	if !found {
 		return
@@ -293,7 +292,7 @@ func (m *Manager) stored(person ed25519.PublicKey) (full, anon identity.Profile,
 }
 
 // Profile returns the newest valid profile of person (me or a contact).
-func (m *Manager) Profile(person ed25519.PublicKey) (identity.Profile, bool) {
+func (m *Manager) Profile(person identity.Ref) (identity.Profile, bool) {
 	full, _, _, ok := m.stored(person)
 	return full, ok
 }
@@ -328,7 +327,7 @@ func (m *Manager) HasAvatar(hash string) bool { return m.profiles.has(hash) }
 func (m *Manager) Avatar(hash string) ([]byte, string, bool) { return m.profiles.Avatar(hash) }
 
 // ForgetProfile drops what is stored about person (call it after unpairing).
-func (m *Manager) ForgetProfile(person ed25519.PublicKey) { m.profiles.forget(person) }
+func (m *Manager) ForgetProfile(person identity.Ref) { m.profiles.forget(person) }
 
 // ProfileChange is a change to my profile; nil or false fields stay as they are.
 type ProfileChange struct {
@@ -440,12 +439,12 @@ func (m *Manager) forwardChange(ctx context.Context, c ProfileChange) (identity.
 	var names []string
 	var errs []error
 	for _, d := range b.Devices.Devices {
-		if !d.Admin() || bytes.Equal(d.Key, m.kr.DevicePublic()) {
+		if !d.Admin() || d.Ref().Equal(m.kr.DevicePublic()) {
 			continue
 		}
 		names = append(names, d.Name)
 		cctx, cancel := context.WithTimeout(ctx, ProfileTimeout)
-		p, err := m.forwardTo(cctx, b.Person.Person, d.Key, body)
+		p, err := m.forwardTo(cctx, b.Person.Person, d.Ref(), body)
 		cancel()
 		if err == nil {
 			return p, nil
@@ -459,7 +458,7 @@ func (m *Manager) forwardChange(ctx context.Context, c ProfileChange) (identity.
 	return identity.Profile{}, fmt.Errorf("%w (%s), and none is reachable now: try again when it is on", ErrNoAdmin, strings.Join(names, ", "))
 }
 
-func (m *Manager) forwardTo(ctx context.Context, me, dev ed25519.PublicKey, body []byte) (identity.Profile, error) {
+func (m *Manager) forwardTo(ctx context.Context, me, dev identity.Ref, body []byte) (identity.Profile, error) {
 	s, err := m.Connect(ctx, me, dev)
 	if err != nil {
 		return identity.Profile{}, err
@@ -737,7 +736,7 @@ func (m *Manager) foldProfile(p identity.Profile, mine bool) (bool, error) {
 // profileNews passes on a profile that was news here (from is where it came from; nil when it
 // was made on this device): mine goes to every open session in the form each may see, a
 // contact's learned from them goes to my other devices. Then Config.OnProfile is told.
-func (m *Manager) profileNews(person ed25519.PublicKey, from *Session) {
+func (m *Manager) profileNews(person identity.Ref, from *Session) {
 	if m.cfg.OnProfile != nil {
 		m.cfg.OnProfile(person)
 	}
@@ -845,7 +844,7 @@ func (m *Manager) syncProfiles(s *Session) {
 
 // fetchAvatar gets a picture named by person's profile from the peer of s and keeps it if it
 // matches its hash and is an allowed image.
-func (m *Manager) fetchAvatar(s *Session, person ed25519.PublicKey, h string) {
+func (m *Manager) fetchAvatar(s *Session, person identity.Ref, h string) {
 	if !identity.ValidAvatarHash(h) {
 		return
 	}

@@ -1,7 +1,10 @@
 # Identity
 
-Status: spec for ticket C2. All keys are ed25519. All IDs are the lowercase, unpadded base32 of a
-public key (52 characters).
+Status: spec for ticket C2; keys changed to ML-DSA-87 in December 2026 ([PQ_IDENTITY.md](PQ_IDENTITY.md)).
+Every key that signs is ML-DSA-87 (FIPS 204), signing deterministically. A key is named by its
+Ref, SHA-256("sol key v2" | public key); all IDs are the lowercase, unpadded base32 of a Ref (52
+characters). Device lists carry each device's full public key and its X25519 pair key; context
+strings of signed objects are v2.
 
 ## Why layers
 
@@ -9,7 +12,7 @@ One key that does everything is one leak away from losing everything. Sol splits
 each key does as little as possible and each leak has a smaller, recoverable blast radius.
 
 ```
-Recovery key  R   paper only (24 words). Its public key IS your person ID. Signs rarely.
+Recovery key  R   paper only (24 words). Its public key's Ref IS your person ID. Signs rarely.
    └─ signs ─▶ Person key  P   on your admin devices. Signs your device list.
                   └─ signs ─▶ Device keys  D   one per device. Signs sessions and feed entries.
                                  └─ signs ─▶ Agent keys  G   scoped, expiring. Acts for you.
@@ -30,8 +33,8 @@ the same certificate format.
 
 `R` comes from 256 bits of entropy encoded as 24 words with the BIP-39 English word list and
 checksum (the list is vendored as a data file, `internal/identity/words.txt`, with its SHA-256
-in a comment; no code dependency). The seed for `R` is `SHA-256("sol recovery v1" | entropy)`,
-used as the ed25519 seed. No passphrase in v1.
+in a comment; no code dependency). The seed for `R` is `SHA-256("sol recovery v2" | entropy)`,
+used as the ML-DSA-87 seed. No passphrase in v1.
 
 On first run the daemon generates the entropy, derives `R`, and issues the first person
 certificate and device list. The entropy stays on that admin device (`0600`, same protection as

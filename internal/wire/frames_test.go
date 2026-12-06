@@ -2,11 +2,12 @@ package wire
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // TestLargeBundle: a device list far over the 16 KiB frame limit still fits a bundle frame,
@@ -14,8 +15,8 @@ import (
 func TestLargeBundle(t *testing.T) {
 	alice, bob := newKeyring(t, "alice"), newKeyring(t, "bob")
 	for i := range 120 {
-		pub, _, _ := ed25519.GenerateKey(nil)
-		if _, err := alice.AddDevice(pub, strings.Repeat("d", 200)+string(rune('a'+i%26)), 0, time.Now()); err != nil {
+		k, _ := identity.NewKey()
+		if _, err := alice.AddDevice(k.PublicKey(), bytes.Repeat([]byte{9}, 32), strings.Repeat("d", 200)+string(rune('a'+i%26)), 0, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

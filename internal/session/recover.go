@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto"
-	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -24,7 +23,7 @@ var ErrNothingKnown = errors.New("session: that device knows nothing of this per
 // recoverable is the callee's answer to a recover request for person (PROTOCOL.md "Recover"):
 // the newest person certificate and device list I hold of it, as two u32-framed wire forms.
 // Only my own person and my contacts are answered; anyone else is refused silently.
-func (m *Manager) recoverable(person ed25519.PublicKey) ([]byte, error) {
+func (m *Manager) recoverable(person identity.Ref) ([]byte, error) {
 	var pc identity.PersonCert
 	var dl identity.DeviceList
 	if me := m.kr.Person(); me != nil && bytes.Equal(me, person) {
@@ -54,15 +53,15 @@ func (m *Manager) recoverable(person ed25519.PublicKey) ([]byte, error) {
 // (R signed the certificate, its P signed the list), so a restore can start its sequence
 // numbers above it. secret is the link's pairing secret: it opens the target's onion while
 // it is pending (pairing.AccessKey).
-func Recover(ctx context.Context, transports []transport.Transport, target identity.EndpointRecord, secret []byte, r ed25519.PrivateKey) (identity.PersonCert, identity.DeviceList, error) {
+func Recover(ctx context.Context, transports []transport.Transport, device identity.Ref, target identity.EndpointRecord, secret []byte, r identity.PrivateKey) (identity.PersonCert, identity.DeviceList, error) {
 	var pc identity.PersonCert
 	var dl identity.DeviceList
-	_, dk, err := ed25519.GenerateKey(nil)
+	dk, err := identity.NewKey()
 	if err != nil {
 		return pc, dl, err
 	}
 	local := throwaway{dk}
-	ep := identity.EndpointRecord{Device: dk.Public().(ed25519.PublicKey), Seq: uint64(time.Now().Unix())}
+	ep := identity.EndpointRecord{Device: dk.PublicKey(), Seq: uint64(time.Now().Unix())}
 	if err := ep.Sign(dk); err != nil {
 		return pc, dl, err
 	}
@@ -90,7 +89,7 @@ func Recover(ctx context.Context, transports []transport.Transport, target ident
 			errs = append(errs, err)
 			continue
 		}
-		pc, dl, err = recoverOver(ctx, conn, local, target.Device, ep.Marshal(), r)
+		pc, dl, err = recoverOver(ctx, conn, local, device, ep.Marshal(), r)
 		if err == nil {
 			return pc, dl, nil
 		}
@@ -106,18 +105,20 @@ func Recover(ctx context.Context, transports []transport.Transport, target ident
 }
 
 // recoverOver runs one recover handshake on conn and reads the answer.
-func recoverOver(ctx context.Context, conn net.Conn, local wire.Local, want ed25519.PublicKey, ep []byte, r ed25519.PrivateKey) (identity.PersonCert, identity.DeviceList, error) {
+func recoverOver(ctx context.Context, conn net.Conn, local wire.Local, want identity.Ref, ep []byte, r identity.PrivateKey) (identity.PersonCert, identity.DeviceList, error) {
 	var pc identity.PersonCert
 	var dl identity.DeviceList
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	if _, err := wire.Dial(conn, local, wire.Call{Op: wire.OpRecover, Want: want, Bundle: ep, Recovery: r}); err != nil {
+	res, err := wire.Dial(conn, local, wire.Call{Op: wire.OpRecover, Want: want, Bundle: ep, Recovery: r})
+	if err != nil {
 		if errors.Is(err, wire.ErrRejected) {
 			return pc, dl, ErrNothingKnown
 		}
 		return pc, dl, err
 	}
+	conn = res.Conn // the answer is end-to-end encrypted
 	conn.SetReadDeadline(time.Now().Add(wire.HandshakeTimeout))
 	read := func() ([]byte, error) {
 		var n [4]byte
@@ -146,8 +147,8 @@ func recoverOver(ctx context.Context, conn net.Conn, local wire.Local, want ed25
 	if dl, err = identity.ParseDeviceList(rawDL); err != nil {
 		return pc, dl, err
 	}
-	rpub := r.Public().(ed25519.PublicKey)
-	if !bytes.Equal(pc.Person, rpub) || !bytes.Equal(dl.Person, rpub) {
+	rpub := r.Ref()
+	if !pc.Person.Equal(rpub) || !dl.Person.Equal(rpub) {
 		return pc, dl, ErrWrongPeer
 	}
 	if err := pc.Verify(); err != nil {
@@ -160,10 +161,10 @@ func recoverOver(ctx context.Context, conn net.Conn, local wire.Local, want ed25
 }
 
 // throwaway is a wire.Local for a key that exists only for one recover handshake.
-type throwaway struct{ k ed25519.PrivateKey }
+type throwaway struct{ k identity.PrivateKey }
 
-// DevicePublic implements wire.Local.
-func (t throwaway) DevicePublic() ed25519.PublicKey { return t.k.Public().(ed25519.PublicKey) }
+// DeviceKey implements wire.Local.
+func (t throwaway) DeviceKey() identity.PublicKey { return t.k.PublicKey() }
 
 // Signer implements wire.Local.
 func (t throwaway) Signer() crypto.Signer { return t.k }

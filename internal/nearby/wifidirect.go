@@ -7,7 +7,6 @@ package nearby
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -19,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/apv022/sol/internal/identity"
 )
 
 // The ad format.
@@ -78,7 +79,7 @@ func (g P2PGroup) payload() ([adEntrySize - tagSize]byte, error) {
 // deriveAd computes the tag and payload mask of sender's ad entry for its peer in window w:
 // HMAC-SHA256(K, "wifi-direct" | D_sender | u64 w). Another label than beacons' keeps a phone's
 // ads and its beacons unlinkable.
-func deriveAd(key [32]byte, sender ed25519.PublicKey, w uint64) (tag [tagSize]byte, mask [adEntrySize - tagSize]byte) {
+func deriveAd(key [32]byte, sender identity.Ref, w uint64) (tag [tagSize]byte, mask [adEntrySize - tagSize]byte) {
 	m := hmac.New(sha256.New, key[:])
 	m.Write([]byte("wifi-direct"))
 	m.Write(sender)
@@ -95,7 +96,7 @@ func deriveAd(key [32]byte, sender ed25519.PublicKey, w uint64) (tag [tagSize]by
 // AdMaxEntries: the caller orders them, those without a session first), carrying g's
 // credentials when g is not nil, padded with random entries to a multiple of 4 and shuffled.
 // It also returns when the window ends, so the shell re-registers the ad then.
-func EncodeAd(peers []PeerKey, self ed25519.PublicKey, g *P2PGroup, now time.Time) (map[string]string, time.Time, error) {
+func EncodeAd(peers []PeerKey, self identity.Ref, g *P2PGroup, now time.Time) (map[string]string, time.Time, error) {
 	var pl [adEntrySize - tagSize]byte
 	if g != nil {
 		var err error
@@ -164,12 +165,12 @@ func decodeAd(txt map[string]string) [][adEntrySize]byte {
 
 // AdFound is a kept device recognised in an ad, with the group it offers (nil: none).
 type AdFound struct {
-	Device ed25519.PublicKey
+	Device identity.Ref
 	Group  *P2PGroup
 }
 
 type adExpect struct {
-	device ed25519.PublicKey
+	device identity.Ref
 	mask   [adEntrySize - tagSize]byte
 }
 
@@ -243,15 +244,15 @@ type Plan struct {
 // Decide turns the ads seen into a Plan. state is the shell's: "none", "owner" or "client".
 // connected reports whether a live session to a device exists: only devices without one are
 // worth a group. The lowest device key leads, so two phones never both create a group.
-func Decide(self ed25519.PublicKey, state string, table *AdTable, seen []AdSeen, connected func(ed25519.PublicKey) bool) Plan {
+func Decide(self identity.Ref, state string, table *AdTable, seen []AdSeen, connected func(identity.Ref) bool) Plan {
 	p := Plan{Role: "none", Matched: []string{}}
 	type offer struct {
 		id  string
-		dev ed25519.PublicKey
+		dev identity.Ref
 		g   *P2PGroup
 	}
 	var offers []offer
-	var wanted []ed25519.PublicKey
+	var wanted []identity.Ref
 	for _, s := range seen {
 		fs := table.Match(s.TXT)
 		if len(fs) == 0 {
@@ -275,7 +276,7 @@ func Decide(self ed25519.PublicKey, state string, table *AdTable, seen []AdSeen,
 		best := slices.MinFunc(offers, func(a, b offer) int { return bytes.Compare(a.dev, b.dev) })
 		p.Role, p.ID, p.Group = "join", best.id, best.g
 	case len(wanted) == 0:
-	case slices.IndexFunc(wanted, func(d ed25519.PublicKey) bool { return bytes.Compare(d, self) < 0 }) < 0:
+	case slices.IndexFunc(wanted, func(d identity.Ref) bool { return bytes.Compare(d, self) < 0 }) < 0:
 		g := NewGroup()
 		p.Role, p.Group = "lead", &g
 	default:
@@ -320,5 +321,5 @@ func (s *Service) Ad(g *P2PGroup, now time.Time) (map[string]string, time.Time, 
 func (s *Service) Decide(state string, seen []AdSeen, now time.Time) Plan {
 	peers, connected := s.adPeers()
 	return Decide(s.cfg.Self, state, NewAdTable(peers, now), seen,
-		func(d ed25519.PublicKey) bool { return connected[string(d)] })
+		func(d identity.Ref) bool { return connected[string(d)] })
 }

@@ -66,16 +66,16 @@ func TestRecoveryKeyDerivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	r2, _ := RecoveryKey(ent)
-	if !bytes.Equal(r1, r2) {
+	if !bytes.Equal(r1.PublicKey(), r2.PublicKey()) {
 		t.Fatal("derivation not deterministic")
 	}
-	// Seed is SHA-256("sol recovery v1" || entropy), computed independently.
-	const wantSeed = "95c5530d8d9487ead0db2ef6a164c54702a6a562b06e75c6b12909fbb33b3f6d"
+	// Seed is SHA-256("sol recovery v2" || entropy), computed independently.
+	const wantSeed = "578af321059a217b8b7b2a849ca02257f3c17640a7d9c2b16abbc1b169d9469a"
 	if got := hex.EncodeToString(r1.Seed()); got != wantSeed {
 		t.Fatalf("seed %s, want %s", got, wantSeed)
 	}
 	other, _ := RecoveryKey(bytes.Repeat([]byte{0x43}, 32))
-	if bytes.Equal(r1, other) {
+	if bytes.Equal(r1.PublicKey(), other.PublicKey()) {
 		t.Fatal("different entropy, same key")
 	}
 }

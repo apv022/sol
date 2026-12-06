@@ -2,7 +2,6 @@ package feeds
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -25,7 +24,7 @@ const MaxBodySize = 64 << 10
 const InternalApp = "sol"
 
 // entryContext starts every signed entry (PROTOCOL.md §Feeds on the wire).
-const entryContext = "sol entry v1"
+const entryContext = "sol entry v2"
 
 var (
 	appIDRe    = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
@@ -134,23 +133,23 @@ func (w Wire) signed() ([]byte, error) {
 	return b, nil
 }
 
-// verify checks the shape and signature of w and returns its hash.
-func (w Wire) verify() (string, error) {
+// check checks the shape of w and returns its signed bytes and its hash. The signature is
+// checked by the store, with the device's key from the owner's device list (Store.Accept).
+func (w Wire) check() ([]byte, string, error) {
 	if len(w.Body) > MaxBodySize {
-		return "", fmt.Errorf("%w: body over 64 KiB", ErrInvalid)
+		return nil, "", fmt.Errorf("%w: body over 64 KiB", ErrInvalid)
 	}
 	if c, err := Canonical(w.Body); err != nil || !bytes.Equal(c, w.Body) {
-		return "", fmt.Errorf("%w: body is not canonical JSON", ErrInvalid)
+		return nil, "", fmt.Errorf("%w: body is not canonical JSON", ErrInvalid)
 	}
 	e, err := w.signed()
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	dev, _ := identity.ParseID(w.Device)
-	if len(w.Sig) != ed25519.SignatureSize || !ed25519.Verify(dev, e, w.Sig) {
-		return "", ErrBadSignature
+	if len(w.Sig) != identity.SignatureSize {
+		return nil, "", ErrBadSignature
 	}
-	return hashOf(e, w.Sig), nil
+	return e, hashOf(e, w.Sig), nil
 }
 
 // hashOf is sha256(E | sig) in the API's "sha256:<hex>" form.

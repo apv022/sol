@@ -62,6 +62,16 @@ func solActions() ActionApp {
 			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"person", "privacy"}, Properties: map[string]*sol.Schema{
 				"person":  {Type: "string"},
 				"privacy": {Type: "string", Enum: enumOf([]string{"anonymous", "buddy"})}}}},
+		{Name: "sol.devices.list", Description: "List my devices: name, id, online, admin (holds the person key, can manage Sol), anchor, last seen",
+			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "id", "online", "admin", "anchor", "last_seen"}},
+		// Destructive: an admin device can add and remove devices and sign for me, so an agent
+		// needs the person's approval to make one.
+		{Name: "sol.devices.set", Description: "Change one of my devices (by name or id): rename it, make it an anchor (on|off), or make it an admin that can manage Sol (on|off; it gets the person key over an end-to-end encrypted session, so it must be online). Run on an admin device",
+			Effect: sol.EffectDestructive, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{
+				"device": {Type: "string"},
+				"name":   {Type: "string"},
+				"anchor": {Type: "string", Enum: enumOf([]string{"on", "off"})},
+				"admin":  {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
 		{Name: "sol.theme.list", Description: "List the themes, the active one and the appearance settings", Effect: sol.EffectRead,
 			Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "title", "author", "builtin"}},
 		{Name: "sol.theme.set", Description: "Make a theme the active one on every app and device", Effect: sol.EffectWrite,
@@ -221,6 +231,32 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 				return nil, true, err
 			}
 			res = p
+		}
+	case "sol.devices.list":
+		res = d.Devices()
+	case "sol.devices.set":
+		id := args["device"]
+		for _, dv := range d.Devices() {
+			if strings.EqualFold(dv.Name, id) {
+				id = dv.ID
+			}
+		}
+		var p DevicePatch
+		if v, ok := args["name"]; ok {
+			p.Name = &v
+		}
+		onOff := func(k string) *bool {
+			if v, ok := args[k]; ok {
+				b := v == "on"
+				return &b
+			}
+			return nil
+		}
+		p.Anchor, p.Admin = onOff("anchor"), onOff("admin")
+		if c.DryRun {
+			res = map[string]any{"dry_run": true, "device": id, "would_set": p}
+		} else if res, err = d.UpdateDevice(ctx, id, p); err != nil {
+			return nil, true, err
 		}
 	case "sol.apps.open":
 		if res, err = d.openAppAction(args["id"], c.DryRun); err != nil {

@@ -13,7 +13,6 @@ package daemon
 // not_implemented. Bluetooth LE (step 3) works the same way: nearby_ble.go.
 
 import (
-	"crypto/ed25519"
 	"net/netip"
 	"os"
 	"slices"
@@ -21,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/internal/nearby"
 	"github.com/apv022/sol/internal/netutil"
 	"github.com/apv022/sol/internal/transport"
@@ -53,7 +53,7 @@ func (d *Daemon) startNearby() {
 	}
 	d.near = nearby.New(nearby.Config{
 		Self:          d.Keyring.DevicePublic(),
-		Key:           d.Keyring.NearbyKey,
+		Key:           func(peer identity.Ref) ([32]byte, error) { return d.Keyring.NearbyKey(peer, d.pairOf(peer)) },
 		Peers:         d.nearbyPeers,
 		Ports:         d.nearbyPorts,
 		Found:         d.nearbyFound,
@@ -116,7 +116,7 @@ func (d *Daemon) nearbyPorts() nearby.Ports {
 }
 
 // nearbyFound hands a recognised device's LAN address to the session layer.
-func (d *Daemon) nearbyFound(dev ed25519.PublicKey, src netip.Addr, p nearby.Ports) {
+func (d *Daemon) nearbyFound(dev identity.Ref, src netip.Addr, p nearby.Ports) {
 	addrs := map[string]string{}
 	for name, port := range map[string]uint16{"wg": p.WG, "direct": p.Direct, "clearnet": p.Clearnet} {
 		if port != 0 {

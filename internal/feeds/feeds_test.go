@@ -34,7 +34,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dl, err := l.AddDevice(p.DevicePublic(), "phone", 0, now)
+	dl, err := l.AddDevice(p.DeviceKey(), p.PairKey(), "phone", 0, now)
 	if err != nil {
 		t.Fatal(err)
 	}

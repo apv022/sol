@@ -2,7 +2,6 @@ package wire
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"errors"
 	"net"
 	"testing"
@@ -44,16 +43,16 @@ func TestRecover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, r, _ := ed25519.GenerateKey(nil)
-	var person ed25519.PublicKey
+	r, _ := identity.NewKey()
+	var person identity.Ref
 	o := run(dev, Call{Op: OpRecover, Want: alice.DevicePublic(), Bundle: dev.Endpoints().Marshal(), Recovery: r},
 		alice, func(q *Request) ([]byte, error) { person = q.Person; return bundleOf(t, alice), nil }, nil, nil)
-	if o.callErr != nil || o.ansErr != nil || !bytes.Equal(person, r.Public().(ed25519.PublicKey)) {
+	if o.callErr != nil || o.ansErr != nil || !person.Equal(r.Ref()) {
 		t.Fatalf("call %v, answer %v", o.callErr, o.ansErr)
 	}
-	_, other, _ := ed25519.GenerateKey(nil)
+	other, _ := identity.NewKey()
 	c := Call{Op: OpRecover, Want: alice.DevicePublic(), Bundle: dev.Endpoints().Marshal(), Recovery: r,
-		tamper: func(q *request, _ *[]byte) { q.Person = b64.EncodeToString(other.Public().(ed25519.PublicKey)) }}
+		tamper: func(q *request, _ *[]byte) { q.Person = b64.EncodeToString(other.PublicKey()) }}
 	if o := run(dev, c, alice, acceptAll(alice), nil, nil); !errors.Is(o.callErr, ErrRejected) || !errors.Is(o.ansErr, ErrBadSignature) {
 		t.Fatalf("wrong person: call %v, answer %v", o.callErr, o.ansErr)
 	}

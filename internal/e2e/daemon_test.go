@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	sold "github.com/apv022/sol/internal/daemon"
 	"github.com/apv022/sol/sdk/go/sol"
@@ -179,5 +180,46 @@ func TestPairPersistsPeers(t *testing.T) {
 		if err != nil || !strings.Contains(string(b), c.peer.DeviceID()) {
 			t.Fatalf("%s peers.json lacks %s: %v", c.d.Dir(), c.peer.DeviceID(), err)
 		}
+	}
+}
+
+// TestLastSeen: when a contact goes offline its person shows when it was last connected, and
+// that survives a restart of the device watching (it once was never set for people, and lived
+// only in memory).
+func TestLastSeen(t *testing.T) {
+	alice := startNode(t, sold.InitOptions{Name: "Alice", Device: "laptop"}, nil)
+	bob := startNode(t, sold.InitOptions{Name: "Bob", Device: "desktop"}, nil)
+	pairNodes(t, alice, bob)
+	waitSession(t, alice, bob)
+	person := func(d *sold.Daemon) sold.PersonInfo {
+		for _, p := range d.People() {
+			if p.ID == bob.PersonID() {
+				return p
+			}
+		}
+		t.Fatal("bob is not a contact")
+		return sold.PersonInfo{}
+	}
+	if p := person(alice); !p.Online || p.LastSeen.IsZero() {
+		t.Fatalf("online contact: %+v", p)
+	}
+	before := time.Now()
+	bob.Close()
+	eventually(t, "bob offline with a last seen", func() bool {
+		p := person(alice)
+		return !p.Online && !p.LastSeen.Before(before.Add(-time.Second))
+	})
+	seen := person(alice).LastSeen
+
+	dir := alice.Dir()
+	alice.Close()
+	alice2, err := sold.Start(sold.Options{Dir: dir, InProcessApps: true, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer alice2.Close()
+	// A second session (a redial racing the close) may end a moment later and move it on.
+	if p := person(alice2); p.Online || p.LastSeen.Before(seen) || time.Since(p.LastSeen) > time.Minute {
+		t.Fatalf("after restart: %+v, want last seen %v", p, seen)
 	}
 }
