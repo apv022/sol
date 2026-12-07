@@ -56,6 +56,7 @@ var (
 	procAssignProcessToJobObject = kernel32.NewProc("AssignProcessToJobObject")
 	procMessageBoxW              = user32.NewProc("MessageBoxW")
 	procRegSetValueExW           = advapi32.NewProc("RegSetValueExW")
+	procRegCreateKeyExW          = advapi32.NewProc("RegCreateKeyExW")
 	procRegDeleteValueW          = advapi32.NewProc("RegDeleteValueW")
 )
 
@@ -268,13 +269,15 @@ func (s *winSys) Shortcut(lnk, target string) error {
 	return c.Run()
 }
 
-// Autostart is the HKCU Run value "Sol".
+// Autostart is the HKCU Run value "Sol". The Run key is created when missing (a fresh profile
+// may not have it yet).
 func (*winSys) Autostart(on *bool, command string) (bool, error) {
 	kp, _ := syscall.UTF16PtrFromString(runKey)
 	vp, _ := syscall.UTF16PtrFromString(runValue)
 	var k syscall.Handle
-	if err := syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, kp, 0, syscall.KEY_QUERY_VALUE|syscall.KEY_SET_VALUE, &k); err != nil {
-		return false, fmt.Errorf("opening the Run key: %w", err)
+	if r, _, _ := procRegCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(kp)), 0, 0, 0,
+		uintptr(syscall.KEY_QUERY_VALUE|syscall.KEY_SET_VALUE), 0, uintptr(unsafe.Pointer(&k)), 0); r != 0 {
+		return false, fmt.Errorf("opening the Run key: %w", syscall.Errno(r))
 	}
 	defer syscall.RegCloseKey(k)
 	if on != nil {

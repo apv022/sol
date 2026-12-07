@@ -470,6 +470,7 @@ func (l *launcher) serve(open bool) error {
 			}
 		case p, ok := <-drive:
 			if !ok {
+				l.log.Warn("SolDrive watcher stopped; Windows changes reach Sol at its next sync")
 				drive = nil
 				continue
 			}
@@ -583,6 +584,8 @@ func (l *launcher) touch(batch map[string]bool) {
 	c.Stdin = strings.NewReader(strings.Join(lines, "\n") + "\n")
 	if out, err := c.CombinedOutput(); err != nil {
 		l.log.Warn("host-touch failed", "err", err, "out", string(bytes.TrimSpace(out)), "paths", len(lines))
+	} else {
+		l.log.Info("told Sol about Windows changes", "paths", len(lines))
 	}
 }
 

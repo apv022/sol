@@ -77,6 +77,16 @@ try {
     if ([int]$left -ne 0) { throw "a daemon is still running in WSL ($left)" }
     "PASS"
 }
+catch {
+    "FAILED: $_"
+    "--- SolDrive as Linux sees it"
+    wsl.exe -d Sol --exec /bin/sh -c ('ls -laR ' + $want)
+    "--- files.status"; (Invoke-Sol @('do', 'files.status', '--json') -AllowFail).Out
+    "--- files.list"; (Invoke-Sol @('do', 'files.list', '--json') -AllowFail).Out
+    "--- after a manual files.sync"; Invoke-Sol @('do', 'files.sync', '--json') -AllowFail | Out-Null
+    (Invoke-Sol @('do', 'files.list', '--json') -AllowFail).Out
+    throw
+}
 finally {
     New-Item -ItemType Directory -Force $logs | Out-Null
     Copy-Item -ErrorAction SilentlyContinue (Join-Path $env:LOCALAPPDATA 'Sol\*.log') $logs
