@@ -1,8 +1,7 @@
 // Command solwin is Sol.exe, Sol's Windows launcher. Sol does not run natively on Windows:
 // this program runs the Linux build of sol inside its own WSL2 distro ("Sol", Alpine
-// minirootfs), keeps it running, opens it in the browser, shows its notifications, tells it
-// about changes Windows programs make in the synced folder, and installs, updates, starts at
-// login and uninstalls it. design/WINDOWS.md is the spec.
+// minirootfs), keeps it running, opens it in the browser, shows its notifications, and
+// installs, updates, starts at login and uninstalls it. design/WINDOWS.md is the spec.
 //
 // Invariants:
 //   - Never a console window: the program is built for the GUI subsystem, and every process

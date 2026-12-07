@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -25,7 +24,6 @@ const (
 	reqOpen = "open"
 	reqQuit = "quit"
 
-	settle     = time.Second      // quiet time after the last change in SolDrive before telling Sol
 	restartMin = time.Second      // the daemon's restart backoff starts here...
 	restartMax = time.Minute      // ...doubles up to here...
 	healthyRun = 2 * time.Minute  // ...and resets after a run this long
@@ -366,7 +364,8 @@ func (l *launcher) setMirrored() error {
 }
 
 // serve runs the daemon until it is stopped: restarts it when it fails, answers requests,
-// relays host messages and SolDrive changes.
+// relays host messages. SolDrive needs nothing from here: Files and Notes scan a folder on a
+// Windows drive, since Windows programs' writes raise no inotify event inside WSL.
 func (l *launcher) serve(open bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -381,10 +380,6 @@ func (l *launcher) serve(open bool) error {
 	reqs, err := l.sys.Watch(ctx, l.requestDir())
 	if err != nil {
 		return fmt.Errorf("watching for requests: %w", err)
-	}
-	drive, err := l.sys.Watch(ctx, l.drive)
-	if err != nil {
-		l.log.Warn("SolDrive is not watched; Windows changes reach Sol at its next sync", "err", err)
 	}
 	// A daemon left by a launcher that was killed would make ours exit at once.
 	if c, err := l.solCmd(true, "stop"); err == nil {
@@ -406,9 +401,7 @@ func (l *launcher) serve(open bool) error {
 
 	wantOpen := open
 	setupURL, ready, quitting := "", false, false
-	pending := map[string]bool{}
-	var settleC, restartC <-chan time.Time
-	var settleT *time.Timer
+	var restartC <-chan time.Time
 	for {
 		select {
 		case m := <-msgs:
@@ -424,9 +417,6 @@ func (l *launcher) serve(open bool) error {
 				if wantOpen {
 					go l.openLogin()
 					wantOpen = false
-				}
-				if len(pending) > 0 {
-					settleC = time.After(0)
 				}
 			case hostlink.Notify:
 				go func() {
@@ -468,27 +458,6 @@ func (l *launcher) serve(open bool) error {
 					}
 				}()
 			}
-		case p, ok := <-drive:
-			if !ok {
-				l.log.Warn("SolDrive watcher stopped; Windows changes reach Sol at its next sync")
-				drive = nil
-				continue
-			}
-			pending[p] = true
-			if settleT == nil {
-				settleT = time.NewTimer(settle)
-			} else {
-				settleT.Reset(settle)
-			}
-			settleC = settleT.C
-		case <-settleC:
-			settleC = nil
-			if !ready || len(pending) == 0 {
-				continue
-			}
-			batch := pending
-			pending = map[string]bool{}
-			go l.touch(batch)
 		case err := <-done:
 			done, ready, setupURL = nil, false, ""
 			if quitting || err == nil {
@@ -561,32 +530,6 @@ func takeRequest(dir, p string) (string, bool) {
 	}
 	kind, _, _ := strings.Cut(filepath.Base(p), "-")
 	return kind, kind == reqOpen || kind == reqQuit
-}
-
-// touch tells the apps inside about paths Windows programs changed (`sol host-touch`).
-func (l *launcher) touch(batch map[string]bool) {
-	var lines []string
-	for p := range batch {
-		if p == "" {
-			p = l.drive // the watcher lost track: everything
-		}
-		lp, err := l.sys.LinuxPath(p)
-		if err != nil {
-			continue
-		}
-		lines = append(lines, lp)
-	}
-	sort.Strings(lines)
-	c, err := l.solCmd(true, "host-touch")
-	if err != nil {
-		return
-	}
-	c.Stdin = strings.NewReader(strings.Join(lines, "\n") + "\n")
-	if out, err := c.CombinedOutput(); err != nil {
-		l.log.Warn("host-touch failed", "err", err, "out", string(bytes.TrimSpace(out)), "paths", len(lines))
-	} else {
-		l.log.Info("told Sol about Windows changes", "paths", len(lines))
-	}
 }
 
 // openURL opens a loopback URL of the Sol UI; anything else is refused. The URL is not logged:

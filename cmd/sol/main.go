@@ -162,8 +162,6 @@ const usage = `usage: sol <command> [flags]
   nearby ad [-] | nearby match - | nearby interfaces [IPv4...] | nearby report <state> [detail]
   nearby ble-ad - | nearby ble-match - | nearby ble-report <state> [detail]
                                     the Android app's Wi-Fi Direct and Bluetooth LE plumbing (JSON; requests on stdin)
-  host-touch                        the Windows launcher's plumbing: re-touch the paths on stdin so
-                                    folder watchers see changes Windows programs made (design/WINDOWS.md)
   open [--print] [app]              open the Sol app, or one app (sol open files), in the browser; --print only prints the URL
   service add <name> <port> [--http] [--with PERSON]... | service list | service remove <name>
   tunnel open <person> <service> [--port N] | tunnel list | tunnel close <id>
@@ -185,10 +183,6 @@ func run(args []string) error {
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Println(usage)
 		return nil
-	}
-	if args[0] == "host-touch" {
-		_, err := hostTouch(os.Stdin)
-		return err
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {

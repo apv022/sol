@@ -93,10 +93,6 @@ func fakeWSL(d string, args []string) int {
 	case "open":
 		os.Stdout.WriteString("Opening Sol...\nhttp://localhost:7777/login?code=abc\n")
 		return 0
-	case "host-touch":
-		b, _ := io.ReadAll(os.Stdin)
-		appendFile(filepath.Join(d, "touched"), string(b))
-		return 0
 	}
 	os.Stdout.WriteString("ran: " + strings.Join(rest[1:], " ") + "\n")
 	if rest[1] == "fail" {
@@ -106,13 +102,12 @@ func fakeWSL(d string, args []string) int {
 }
 
 // fakeSys records what the launcher asks of Windows. The requests folder is watched by
-// polling (test only); SolDrive changes are sent by the test.
+// polling (test only).
 type fakeSys struct {
 	env map[string]string
 
 	mu        sync.Mutex
 	locks     map[string]bool
-	drive     chan string
 	messages  []string
 	autostart string
 	shortcuts []string
@@ -122,7 +117,7 @@ type fakeSys struct {
 }
 
 func newFakeSys(env map[string]string) *fakeSys {
-	return &fakeSys{env: env, locks: map[string]bool{}, drive: make(chan string, 16),
+	return &fakeSys{env: env, locks: map[string]bool{},
 		opened: make(chan string, 16), toasts: make(chan string, 16)}
 }
 
@@ -139,9 +134,6 @@ func (f *fakeSys) Lock(p string) (func(), error) {
 }
 
 func (f *fakeSys) Watch(ctx context.Context, dir string) (<-chan string, error) {
-	if filepath.Base(dir) != "requests" {
-		return f.drive, nil
-	}
 	out := make(chan string)
 	go func() {
 		seen := map[string]bool{}
@@ -255,8 +247,8 @@ func recv(t *testing.T, c chan string, what string) string {
 	}
 }
 
-// The whole life of Sol.exe: install, start, open signed in, relay host messages and SolDrive
-// changes, restart a crashed daemon, stop on request.
+// The whole life of Sol.exe: install, start, open signed in, relay host messages, restart a
+// crashed daemon, stop on request.
 func TestStartServesAndStops(t *testing.T) {
 	r := newRig(t)
 	l := r.launcher("v1")
@@ -297,16 +289,6 @@ func TestStartServesAndStops(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(r.local, "Sol", "sol.log")); !strings.Contains(string(b), "a log line") ||
 		strings.Contains(string(b), "sol-host") || !strings.Contains(string(b), "Sol is running") {
 		t.Fatalf("sol.log %q", b)
-	}
-
-	// SolDrive changes, settled and deduplicated, reach `sol host-touch` as Linux paths.
-	a, b := filepath.Join(r.home, "SolDrive", "a.txt"), filepath.Join(r.home, "SolDrive", "dir", "b.md")
-	r.sys.drive <- b
-	r.sys.drive <- a
-	r.sys.drive <- b
-	r.waitFor("host-touch", func() bool { return r.read("touched") != "" })
-	if want := "/lx" + filepath.ToSlash(a) + "\n/lx" + filepath.ToSlash(b) + "\n"; r.read("touched") != want {
-		t.Fatalf("touched %q, want %q", r.read("touched"), want)
 	}
 
 	// A crash is restarted.

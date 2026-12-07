@@ -6,8 +6,8 @@
   it installs WSL if needed, sets up a private Alpine Linux for Sol, runs the same Linux build
   every other desktop runs, starts it at sign-in, opens it in the browser and shows its
   notifications. No more console windows (beta.6 opened one per app, and they came back when
-  closed). Your synced folder is `%USERPROFILE%\SolDrive`, and edits made by Windows programs
-  reach every app. `Sol.exe stop`, `Sol.exe uninstall`, and `Sol.exe <command>` for any `sol`
+  closed). Your synced folder is `%USERPROFILE%\SolDrive`; edits made by Windows programs reach
+  Sol within about 10 s. `Sol.exe stop`, `Sol.exe uninstall`, and `Sol.exe <command>` for any `sol`
   command. Not on Windows: Bluetooth nearby (WSL has none). The native Windows port is removed;
   apps on Windows run their Linux build. A native beta.6 Windows install is not carried over:
   set Sol up again (restore from your backup words). design/WINDOWS.md.

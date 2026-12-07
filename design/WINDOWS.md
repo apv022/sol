@@ -16,7 +16,6 @@ Windows gets exactly the tested Linux build.
 Sol.exe (Windows, GUI subsystem: never a console window)
   ├─ wsl.exe -d Sol -u sol --exec /mnt/c/…/Programs/Sol/sol-linux run      (hidden; the daemon)
   │     stdout: "sol-host: {json}" lines (internal/hostlink); stderr: the daemon log
-  ├─ watches %USERPROFILE%\SolDrive (ReadDirectoryChangesW) → `sol host-touch` (paths on stdin)
   ├─ shows toasts and opens the browser when the daemon asks
   └─ autostart (HKCU Run key), Start menu entry, install, update, uninstall
 ```
@@ -41,15 +40,14 @@ Sol.exe (Windows, GUI subsystem: never a console window)
   user's own folders, not `\\wsl$`. Not Documents: on Windows 11 that is often redirected into
   OneDrive, and two sync engines on one folder fight. `Sol.exe` passes it as
   `SOL_DEFAULT_FILES` (WSLENV `/p` translates the path); it is only the default of a new setup.
-- **Live changes.** inotify inside WSL2 does not see writes made by Windows programs on `/mnt/c`
-  (checked on the probe), so neither Files nor Notes (nor any app declaring `folders`) would
-  notice a Word save. `Sol.exe` watches the folder with `ReadDirectoryChangesW` and, 1 s after the
-  last change, sends the changed paths to `sol host-touch`, which sets each one's mtime to its own
-  value inside Linux. Nothing changes on disk, but inotify raises `IN_MODIFY`, so every app's own
-  watcher sees it: no app-specific call, no API change. A deleted path is reported through its
-  nearest existing folder (apps rescan a folder they get an event for); a watcher overflow
-  touches the whole folder. Changes made inside Linux reach the apps' watchers directly. Sol's
-  own writes come back as Windows events and cost one touch that changes nothing, never a loop.
+- **Live changes.** inotify inside WSL2 sees only writes made inside Linux: a write by a Windows
+  program on `/mnt/c` raises no event (checked on the CI runner with busybox `inotifyd`). So
+  Files and Notes do not use inotify on a 9p mount (`statfs` type `0x01021997`, which is how WSL
+  mounts Windows drives) and use their existing scan instead: every 10 s, comparing sizes and
+  mtimes and hashing only what changed (FILES.md). A Word save reaches Sol within about 10 s.
+  Tried first and dropped: `Sol.exe` watching the folder and re-touching changed paths inside
+  Linux so inotify would fire. Touching from Linux is itself a write Windows reports, so it looped,
+  and Files still missed the events.
 - **Lifetime.** `Sol.exe` holds the `wsl.exe` that runs the daemon. Ending that `wsl.exe` ends the
   daemon (checked), so there are no stray daemons. The daemon exiting 0 (`sol stop`) ends
   `Sol.exe`; any other exit restarts it with backoff (1 s doubling to 1 min).
@@ -107,7 +105,8 @@ opens the browser (or quits, for `stop`). The single-instance lock is
 
 Nothing changes in the app API. On Windows every app runs as a Linux process inside the distro,
 so a third-party app ships its `linux-amd64` build for Windows users (a channel release's
-`windows-amd64` artifact is never used). Apps see `SOL_FILES` as `/mnt/c/Users/<u>/SolDrive`.
+`windows-amd64` artifact is never used). Apps see `SOL_FILES` as `/mnt/c/Users/<u>/SolDrive`;
+an app that watches the folder must scan it when it is on a 9p mount, as Files and Notes do.
 
 ## What Windows does not have
 

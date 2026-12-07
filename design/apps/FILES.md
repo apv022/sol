@@ -34,8 +34,9 @@ uploads, downloads, shares subfolders with people, and shows folders people shar
 
 ## Disk ↔ feed
 
-- **Watching.** On Linux and Android use inotify through `syscall` (stdlib); elsewhere a full scan
-  every 10 s plus on demand. A scan compares size and mtime, hashes only changed files.
+- **Watching.** On Linux and Android use inotify through `syscall` (stdlib); elsewhere, and on a
+  9p mount (a Windows drive under WSL, where Windows programs' writes raise no inotify event;
+  design/WINDOWS.md), a full scan every 10 s plus on demand. A scan compares size and mtime, hashes only changed files.
 - **Local change** → hash → put blob → append entry. Batch bursts (editor saves) with a 300 ms
   debounce per path.
 - **Remote change** → fetch blob (if the folder is kept on this device) → write to a temp file in
