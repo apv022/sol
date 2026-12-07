@@ -33,7 +33,7 @@ has a regression test that fails without the fix. Checks run: `make check`, `mak
 | F3 | Medium | e | No CSRF check on app and peer origins outside the bridge | fixed | `TestAppOriginCSRF` |
 | F4 | Medium | c | Any app could run any other app's write and destructive actions as me | fixed | `TestCrossAppActionNeedsApproval` |
 | F5 | Low | d | Same-user lookup matched non-established socket rows; IPv6 parse assumed little-endian | fixed | `TestParseProcNetUID` |
-| F6 | Medium | d | Windows: app sockets are loopback TCP, so other users can send forged `Sol-Self` | open | |
+| F6 | Medium | d | Windows: app sockets are loopback TCP, so other users can send forged `Sol-Self` | fixed | Windows runs the Linux build in WSL2 (unix sockets); the TCP path is gone |
 | F7 | Medium | b | Sharing Sol's own UI port as a service would sign the contact in as me | fixed | `TestCannotShareOwnPort` |
 | F8 | Info | b | `/p/dial` has no sharing check, unlike what PROTOCOL.md said | accepted, doc fixed | |
 | F9 | Low | b, c | Dial path not validated: `/_sol/` reachable, a bad path panicked the handler | fixed | `TestPeerDialPath` |
@@ -103,7 +103,11 @@ rows count (Linux `st` 01, Windows `MIB_TCP_STATE_ESTAB`), and address words are
 on little-endian hosts. Port reuse is otherwise safe: the lookup runs per request against the live
 table and a live 4-tuple is unique.
 
-### F6. Windows app sockets (open)
+### F6. Windows app sockets (fixed)
+
+Fixed 2026-12-06 by removing the native Windows port: on Windows the Linux build runs in WSL2
+(design/WINDOWS.md), where apps serve on unix sockets in a `0700` directory like everywhere else,
+and `apphost.listenAddr` no longer has a TCP branch. The original finding:
 
 On Windows an app serves on `127.0.0.1:<port>` (`apphost.listenAddr`), and apps trust the
 `Sol-*` headers on whatever reaches them. Another OS user can connect to that port directly and
@@ -196,7 +200,7 @@ risks.
   on another localhost port (F10) and replayed by another user. Mitigation would be binding them
   to something the attacker's server can't see; none exists on plain http. They expire after 30
   days unused and are revocable in Settings.
-- **Windows app sockets** (F6), open.
+- **Windows app sockets** (F6), fixed: no native Windows port any more.
 - **Disk and CPU from contacts.** A contact can fill my disk with entries in its own feeds, or with
   a blob claimed larger than it is (verified only when complete); can open many mux streams (the
   accept backlog is bounded, total streams are not). Quotas per contact are not built.

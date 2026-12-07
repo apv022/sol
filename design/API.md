@@ -11,7 +11,7 @@ environment variables:
 
 | Variable | Meaning |
 |---|---|
-| `SOL_API` | where the daemon listens: `unix:///path/to/api.sock` (Linux, macOS, Android) or `http://127.0.0.1:PORT` (Windows, tests) |
+| `SOL_API` | where the daemon listens: `unix:///path/to/api.sock` (Linux, macOS, Android) or `http://127.0.0.1:PORT` (tests) |
 | `SOL_APP_TOKEN` | this app's secret. Sent as `Authorization: Bearer <token>` on every call. Identifies the app and its scopes |
 
 The daemon also gives the app its own socket to serve on:

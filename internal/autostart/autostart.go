@@ -13,7 +13,8 @@
 //     neither systemd (Restart=on-failure) nor launchd (KeepAlive on failure) restarts, so
 //     a node that can never start is not restarted forever.
 //   - Linux means a systemd user manager; other init systems report ErrNotImplemented.
-//   - Windows is not implemented and says so (ErrNotImplemented).
+//   - Under the Windows launcher (WSL, design/WINDOWS.md) Sol.exe owns the login entry;
+//     Enable and Disable say so (ErrHosted).
 package autostart
 
 import (
@@ -27,10 +28,14 @@ import (
 	"strings"
 
 	"github.com/apv022/sol/internal/fsutil"
+	"github.com/apv022/sol/internal/hostlink"
 )
 
 // ErrNotImplemented means this system has no autostart support yet.
 var ErrNotImplemented = errors.New("not_implemented: starting Sol at login is not supported on this system yet; use the system's own startup settings to run `sol run`")
+
+// ErrHosted means Sol runs inside WSL, where Sol.exe manages starting at login.
+var ErrHosted = errors.New("not_implemented: on Windows, Sol.exe starts Sol at login: run `Sol.exe autostart on` or `Sol.exe autostart off`")
 
 // ErrOther means the entry runs a different data directory.
 var ErrOther = errors.New("start at login is set up for another data directory; turn it off there first")
@@ -57,6 +62,7 @@ type Manager struct {
 	Path           string // PATH to record in the entry
 	ConfigHome     string // $XDG_CONFIG_HOME ("" means ~/.config)
 	SystemdRunning bool   // systemd is the init system
+	Hosted         bool   // runs under the Windows launcher, which owns the entry (ErrHosted)
 
 	// Run executes a command; tests replace it.
 	Run func(name string, args ...string) ([]byte, error)
@@ -136,6 +142,9 @@ func (m Manager) state(path, mine string) State {
 // Enable writes the entry and registers it; with startNow the daemon also starts at once
 // (pass false when one already runs on the directory).
 func (m Manager) Enable(startNow bool) error {
+	if m.Hosted {
+		return ErrHosted
+	}
 	st := m.Status()
 	if st.Other {
 		return ErrOther
@@ -178,6 +187,9 @@ func (m Manager) Enable(startNow bool) error {
 
 // Disable stops the managed daemon (if it runs) and removes the entry.
 func (m Manager) Disable() error {
+	if m.Hosted {
+		return ErrHosted
+	}
 	if m.Status().Other {
 		return ErrOther
 	}
@@ -296,7 +308,7 @@ func ForThisProcess(goos, dir string) (Manager, error) {
 		return Manager{}, err
 	}
 	m := Manager{GOOS: goos, Home: home, Exe: exe, Dir: abs, UID: os.Getuid(),
-		Path: os.Getenv("PATH"), ConfigHome: os.Getenv("XDG_CONFIG_HOME")}
+		Path: os.Getenv("PATH"), ConfigHome: os.Getenv("XDG_CONFIG_HOME"), Hosted: hostlink.Active()}
 	if fi, err := os.Stat("/run/systemd/system"); err == nil && fi.IsDir() { // sd_booted(3)
 		m.SystemdRunning = true
 	}

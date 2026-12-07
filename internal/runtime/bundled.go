@@ -48,15 +48,7 @@ func (b *Bundled) Name() string { return "bundled" }
 // platform is this build's folder in bin/.
 func platform() string { return goruntime.GOOS + "-" + goruntime.GOARCH }
 
-// exeName is program's file name on this OS.
-func exeName(program string) string {
-	if goruntime.GOOS == "windows" {
-		return program + ".exe"
-	}
-	return program
-}
-
-func platformPath(program string) string { return platform() + "/" + exeName(program) }
+func platformPath(program string) string { return platform() + "/" + program }
 
 // Available reports whether this build embeds program for this OS/arch.
 func (b *Bundled) Available(program string) bool {
@@ -94,12 +86,10 @@ func (b *Bundled) start(ctx context.Context, p Program) (*Proc, error) {
 
 // LibraryEnv is the environment that makes a program load its shared libraries from dir:
 // LD_LIBRARY_PATH on Linux and other Unix systems, DYLD_LIBRARY_PATH on macOS (dir first,
-// then what was already set), nothing on Windows (it searches the program's own folder).
+// then what was already set).
 func LibraryEnv(dir string) []string {
 	key := "LD_LIBRARY_PATH"
 	switch goruntime.GOOS {
-	case "windows":
-		return nil
 	case "darwin", "ios":
 		key = "DYLD_LIBRARY_PATH"
 	}
@@ -170,7 +160,7 @@ func ExtractBundled(program, destDir string) (string, error) {
 			return "", err
 		}
 	}
-	return filepath.Join(out, exeName(program)), nil
+	return filepath.Join(out, program), nil
 }
 
 // VerifyChecksum checks the file at path against the pinned checksum for key

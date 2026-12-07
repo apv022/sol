@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false # one OS failing must not hide the others' results
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest] # Windows runs the Linux build in WSL2: the windows job
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +49,35 @@ jobs:
           path: test.log
       - name: build
         run: go build ./cmd/sol
+
+  windows:
+    # Sol runs on Windows inside WSL2 through Sol.exe (design/WINDOWS.md). The hosted runner has
+    # real WSL2: the launcher's tests run natively, then Sol.exe end to end.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: vet and test the launcher
+        run: |
+          go vet ./cmd/solwin ./internal/hostlink
+          go test -race ./cmd/solwin/... ./internal/hostlink/...
+      - name: build Sol.exe
+        shell: bash
+        env:
+          SOL_NO_TOR: "1" # tor is not needed to test the launcher; releases embed it
+        run: sh scripts/build-windows.sh bin/Sol.exe
+      - name: end to end in WSL2
+        shell: pwsh
+        run: ./test/windows/e2e.ps1
+      - name: logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sol-windows-logs
+          path: sol-logs
 
   vuln:
     # Known vulnerabilities in the stdlib and modules this code actually calls.

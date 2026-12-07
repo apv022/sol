@@ -27,7 +27,7 @@ need curl; need uname
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  *) die "no installer for $(uname -s). On Windows, download sol-windows-amd64.exe from https://github.com/$repo/releases" ;;
+  *) die "no installer for $(uname -s). On Windows, download and run sol-windows-amd64.exe from https://github.com/$repo/releases" ;;
 esac
 case "$(uname -m)" in
   x86_64|amd64) arch=amd64 ;;

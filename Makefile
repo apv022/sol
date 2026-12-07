@@ -1,4 +1,4 @@
-.PHONY: icons build build-bundled fetch-tor check test fmt browser-test ui-e2e
+.PHONY: icons build build-bundled fetch-tor windows check test fmt browser-test ui-e2e
 
 build:                ## bin/sol
 	go build -trimpath -ldflags "-X github.com/apv022/sol/internal/daemon.Version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev)" -o bin/sol ./cmd/sol
@@ -13,9 +13,14 @@ build-bundled:        ## bin/sol with tor embedded (fetches it first when this p
 test:
 	go test -race ./...
 
+windows:              ## bin/Sol.exe: the Windows launcher with the Linux sol and Alpine inside (design/WINDOWS.md)
+	sh scripts/build-windows.sh
+
 check:                ## must pass before a ticket is done
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "$$out"; echo "gofmt needed"; exit 1; fi
 	go vet ./...
+	GOOS=darwin go vet ./...
+	GOOS=windows go vet ./cmd/solwin ./internal/hostlink
 	go test -race ./...
 
 fmt:

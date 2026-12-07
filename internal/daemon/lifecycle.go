@@ -33,11 +33,6 @@ func dirFor(goos string, env func(string) string, home string) string {
 	switch goos {
 	case "darwin":
 		return filepath.Join(home, "Library", "Application Support", "Sol")
-	case "windows":
-		if d := env("LOCALAPPDATA"); d != "" {
-			return filepath.Join(d, "Sol")
-		}
-		return filepath.Join(home, "AppData", "Local", "Sol")
 	}
 	if d := env("XDG_DATA_HOME"); d != "" && filepath.IsAbs(d) {
 		return filepath.Join(d, "sol")

@@ -23,9 +23,9 @@ other users on the same computer can reach loopback. So the browser needs a sess
   user. The daemon maps the client end of the loopback connection to its owner: Linux and
   Android read `/proc/net/tcp` and `/proc/net/tcp6` (the row whose local address is the
   request's remote address:port, whose remote is the daemon's listener, and take its uid);
-  Windows uses `GetExtendedTcpTable` (`TCP_TABLE_OWNER_PID_ALL`) and compares the owning
-  process token's user SID with the daemon's; macOS is not supported yet and uses the login
-  screen. Why this is safe: the kernel, not the peer, says who owns a socket; both ends must be
+  macOS is not supported yet and uses the login screen. On Windows the daemon runs in WSL2 and
+  a Windows browser's connection arrives through WSL's relay, never as the daemon's uid, so it
+  gets the login screen and `Sol.exe` signs it in with a login code (design/WINDOWS.md). Why this is safe: the kernel, not the peer, says who owns a socket; both ends must be
   loopback; the lookup runs on every request and nothing is cached, so a recycled port or a
   different user never inherits an earlier answer; any error or missing row means "not the same
   user". The Host/Origin rules above apply first (a cross-site navigation or an app origin never

@@ -111,11 +111,12 @@ condition over raising timeouts.
 
 ## How a release is made (as done for beta.6)
 
-1. `main` green on CI (all three OSes). Add a `## v0.2.0-beta.N (beta)` section to CHANGELOG.md.
-2. Desktop binaries, tor embedded, for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64,
-   windows/amd64:
-   `GOOS=.. GOARCH=.. CGO_ENABLED=0 go build -trimpath -tags bundled -ldflags "-X github.com/apv022/sol/internal/daemon.Version=v0.2.0-beta.N" -o sol-<os>-<arch>[.exe] ./cmd/sol`
+1. `main` green on CI (Linux, macOS, and the Windows WSL2 job). Add a `## v0.2.0-beta.N (beta)` section to CHANGELOG.md.
+2. Desktop binaries, tor embedded, for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64:
+   `GOOS=.. GOARCH=.. CGO_ENABLED=0 go build -trimpath -tags bundled -ldflags "-X github.com/apv022/sol/internal/daemon.Version=v0.2.0-beta.N" -o sol-<os>-<arch> ./cmd/sol`
    (the tor folders are in internal/runtime/bin; `scripts/fetch-tor.sh` refetches them).
+   Windows: `SOL_VERSION=v0.2.0-beta.N sh scripts/build-windows.sh sol-windows-amd64.exe` (the
+   launcher with the linux/amd64 sol and the pinned Alpine inside; design/WINDOWS.md).
 3. Android: `SOL_KEYSTORE=~/.config/sol-release/sol-release.p12 SOL_KEY_ALIAS=sol-release
    SOL_KEYSTORE_PASS="$(cat ~/.config/sol-release/keystore.pass)" SOL_VERSION=0.2.0-beta.N
    RELEASE=1 android/build.sh` gives `android/build/sol-release.apk`, published as

@@ -18,7 +18,7 @@
 #   scripts/fetch-tor.sh --pin    the same, then (re)write checksums.json and VERSIONS.txt
 #                                 (only when moving to a new tor; review the diff)
 #
-# Windows on arm64 has no expert bundle: Sol there uses a tor on PATH (native provider).
+# Windows runs the linux-amd64 build inside WSL (design/WINDOWS.md).
 # Android builds its own tor (android/).
 #
 # Needs: sh, curl, gpg, tar, sha256sum (or shasum).
@@ -29,7 +29,7 @@ TOR_VERSION=0.4.9.16
 FPR=EF6E286DDA85EA2A4BA7DE684E2C6E8793298290
 BASE=https://dist.torproject.org/torbrowser/$TB_VERSION
 # expert bundle platform -> Go platform
-PLATFORMS="linux-x86_64:linux-amd64 linux-aarch64:linux-arm64 macos-x86_64:darwin-amd64 macos-aarch64:darwin-arm64 windows-x86_64:windows-amd64"
+PLATFORMS="linux-x86_64:linux-amd64 linux-aarch64:linux-arm64 macos-x86_64:darwin-amd64 macos-aarch64:darwin-arm64"
 
 pin=0
 [ "${1:-}" = "--pin" ] && pin=1
