@@ -1,8 +1,8 @@
 package daemon
 
 // Desktop notifications for Inbox items. The daemon posts them itself through the operating
-// system's own local notifier (notify-send, osascript, a PowerShell toast): never a push
-// service, nothing leaves the device. Invariants: one notification per item per device (a
+// system's own local notifier (notify-send, osascript; under the Windows launcher a toast that
+// Sol.exe shows, see internal/hostlink): never a push service, nothing leaves the device. Invariants: one notification per item per device (a
 // bounded set of notified ids), never for an item that is already answered or old, never on
 // Android (its shell posts its own) and never when switched off. A notification carries only
 // the item's title and body (capped), never its action arguments or results.
@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/apv022/sol/internal/fsutil"
+	"github.com/apv022/sol/internal/hostlink"
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
@@ -201,12 +202,14 @@ var openURL = func(u string) bool {
 	if os.Getenv("SOL_NO_BROWSER") == "1" {
 		return false
 	}
+	if hostlink.Active() {
+		hostlink.Send(hostlink.Msg{T: hostlink.Open, URL: u})
+		return true
+	}
 	var cmd *exec.Cmd
 	switch notifyGOOS {
 	case "darwin":
 		cmd = exec.Command("open", u)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
 	default:
 		cmd = exec.Command("xdg-open", u)
 	}
@@ -231,7 +234,10 @@ func osNotifierAvailable() bool {
 	if os.Getenv("SOL_NOTIFY") == "off" {
 		return false
 	}
-	tool := map[string]string{"linux": "notify-send", "darwin": "osascript", "windows": "powershell"}[notifyGOOS]
+	if hostlink.Active() {
+		return true
+	}
+	tool := map[string]string{"linux": "notify-send", "darwin": "osascript"}[notifyGOOS]
 	if tool == "" {
 		return false
 	}
@@ -245,6 +251,10 @@ func osNotify(log *slog.Logger) Notifier {
 	return func(n Notification) {
 		if !osNotifierAvailable() {
 			log.Debug("notifications: no notifier here; skipped", "os", notifyGOOS)
+			return
+		}
+		if hostlink.Active() {
+			hostlink.Send(hostlink.Msg{T: hostlink.Notify, Title: n.Title, Body: n.Body})
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -282,20 +292,9 @@ func osNotify(log *slog.Logger) Notifier {
 		case "darwin":
 			cmd = exec.CommandContext(ctx, "osascript", "-e", "on run argv", "-e",
 				"display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", n.Title, n.Body)
-		case "windows":
-			// The text goes in through the environment, never into the script.
-			cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", toastScript)
-			cmd.Env = append(os.Environ(), "SOL_N_TITLE="+n.Title, "SOL_N_BODY="+n.Body)
 		}
 		if err := cmd.Run(); err != nil {
 			log.Debug("notifications: failed", "err", err)
 		}
 	}
 }
-
-const toastScript = `[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-$n = $t.GetElementsByTagName('text')
-$n.Item(0).AppendChild($t.CreateTextNode($env:SOL_N_TITLE)) | Out-Null
-$n.Item(1).AppendChild($t.CreateTextNode($env:SOL_N_BODY)) | Out-Null
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Sol').Show([Windows.UI.Notifications.ToastNotification]::new($t))`

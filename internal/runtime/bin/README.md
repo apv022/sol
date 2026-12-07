@@ -13,7 +13,6 @@ linux-amd64/   tor libcrypto.so.3 libssl.so.3 libevent-2.1.so.7
 linux-arm64/   tor libcrypto.so.3 libssl.so.3 libevent-2.1.so.7
 darwin-amd64/  tor libevent-2.1.7.dylib          (tor loads it via @executable_path)
 darwin-arm64/  tor libevent-2.1.7.dylib
-windows-amd64/ tor.exe                           (statically linked)
 checksums.json  {"linux-amd64/tor": "<sha256 hex>", ...} every file, pinned
 VERSIONS.txt
 ```

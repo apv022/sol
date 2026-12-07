@@ -63,6 +63,7 @@ import (
 	"github.com/apv022/sol/internal/builtins"
 	"github.com/apv022/sol/internal/cli"
 	"github.com/apv022/sol/internal/daemon"
+	"github.com/apv022/sol/internal/hostlink"
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
@@ -169,7 +170,8 @@ const usage = `usage: sol <command> [flags]
                                     publish app releases on this node's public onion (sol channel for more)
 
 Every command takes --dir DIR (default $SOL_DIR, else ~/.local/share/sol on Linux,
-~/Library/Application Support/Sol on macOS, %LOCALAPPDATA%\Sol on Windows).`
+~/Library/Application Support/Sol on macOS). On Windows, Sol runs inside WSL through Sol.exe,
+which passes any command it does not handle itself to this one (Sol.exe do files.list --json).`
 
 func run(args []string) error {
 	if len(args) == 0 {
@@ -706,6 +708,7 @@ func runDaemon(dir string) error {
 			}()
 		}
 		st := d.Status()
+		hostlink.Send(hostlink.Msg{T: hostlink.Ready, UI: st.UI})
 		var eps []string
 		for _, e := range st.Endpoints {
 			eps = append(eps, e.Kind+" "+e.Addr)
@@ -875,8 +878,6 @@ func openBrowser(url string) bool {
 	switch runtime.GOOS {
 	case "darwin":
 		cmd = exec.Command("open", url)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	default:
 		cmd = exec.Command("xdg-open", url)
 	}

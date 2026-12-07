@@ -22,6 +22,7 @@ import (
 	"github.com/apv022/sol/internal/autostart"
 	"github.com/apv022/sol/internal/builtins"
 	"github.com/apv022/sol/internal/daemon"
+	"github.com/apv022/sol/internal/hostlink"
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
@@ -313,6 +314,11 @@ func autostartCmd(dir string, args []string, asJSON bool) error {
 }
 
 func launcherOn(dir string) error {
+	if hostlink.Active() {
+		// WSLg would copy the entries into the Windows Start menu, where they cannot work;
+		// Sol.exe makes its own (design/WINDOWS.md).
+		return autostart.ErrLauncherNotImplemented
+	}
 	l, err := autostart.LauncherForThisProcess(runtime.GOOS, dir)
 	if err != nil {
 		return err
@@ -350,7 +356,7 @@ func launcherApps(in []apphost.MenuApp) []autostart.App {
 // entries match the installed apps. Quiet on failure: the menu is a convenience.
 func syncLauncher(dir string, apps []apphost.MenuApp) {
 	l, err := autostart.LauncherForThisProcess(runtime.GOOS, dir)
-	if err != nil || runtime.GOOS != "linux" || !l.Enabled() {
+	if err != nil || runtime.GOOS != "linux" || hostlink.Active() || !l.Enabled() {
 		return
 	}
 	_ = l.SyncApps(launcherApps(apps))

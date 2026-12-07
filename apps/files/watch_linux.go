@@ -29,7 +29,21 @@ type inotifyWatcher struct {
 const watchMask = syscall.IN_CREATE | syscall.IN_DELETE | syscall.IN_MODIFY | syscall.IN_CLOSE_WRITE |
 	syscall.IN_MOVED_FROM | syscall.IN_MOVED_TO | syscall.IN_DELETE_SELF | syscall.IN_ATTRIB
 
+// v9fsMagic is the statfs type of a 9p mount, which is how WSL2 mounts Windows drives (/mnt/c).
+// Writes that Windows programs make there raise no inotify event inside Linux (only Linux-side
+// writes do), so a folder there is scanned instead (design/WINDOWS.md).
+const v9fsMagic = 0x01021997
+
+// onWindowsDrive reports whether root is on such a mount.
+func onWindowsDrive(root string) bool {
+	var st syscall.Statfs_t
+	return syscall.Statfs(root, &st) == nil && st.Type == v9fsMagic
+}
+
 func newWatcher(root string, ignore func(string) bool) (watcher, error) {
+	if onWindowsDrive(root) {
+		return nil, errors.New("the folder is on a Windows drive (WSL), where Windows programs' changes raise no inotify event")
+	}
 	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
 	if err != nil {
 		return nil, err

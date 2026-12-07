@@ -10,6 +10,5 @@
   "linux-arm64/libcrypto.so.3": "f50977cdfd82a28ab7ac327daa11841486193888365a149f1409ce5a3b1e61b3",
   "linux-arm64/libevent-2.1.so.7": "097958f586ffce01273a57557e17062357d92343724e1f112ea61ad8261ce577",
   "linux-arm64/libssl.so.3": "080e70629ffe87e3c5bbbb59bc231da4c5d68100dd6b43b522bcaf8447d85eaf",
-  "linux-arm64/tor": "689da686cdc64d2238430a5100460dd45fc045dabed88989dfcf553e06b48609",
-  "windows-amd64/tor.exe": "da22856f95ee24f8ace4ad1ab04acbd818fd6c3042bc3cf8f1d7cc3fa3edcb2b"
+  "linux-arm64/tor": "689da686cdc64d2238430a5100460dd45fc045dabed88989dfcf553e06b48609"
 }

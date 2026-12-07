@@ -101,13 +101,28 @@ func TestEnableMac(t *testing.T) {
 	}
 }
 
-func TestWindowsNotImplemented(t *testing.T) {
-	m := Manager{GOOS: "windows"}
+func TestOtherOSNotImplemented(t *testing.T) {
+	m := Manager{GOOS: "plan9"}
 	if err := m.Enable(true); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("got %v", err)
 	}
 	if m.Status().Supported {
 		t.Fatal("supported")
+	}
+}
+
+// Under the Windows launcher, Sol.exe owns the login entry; the daemon must not write a unit.
+func TestHostedRefuses(t *testing.T) {
+	home := t.TempDir()
+	m := Manager{GOOS: "linux", Home: home, Exe: "/usr/bin/sol", Dir: "/d", SystemdRunning: true, Hosted: true}
+	if err := m.Enable(true); !errors.Is(err, ErrHosted) {
+		t.Fatalf("Enable: %v", err)
+	}
+	if err := m.Disable(); !errors.Is(err, ErrHosted) {
+		t.Fatalf("Disable: %v", err)
+	}
+	if _, err := os.Stat(m.unitPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unit written: %v", err)
 	}
 }
 

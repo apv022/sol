@@ -47,7 +47,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -302,18 +301,9 @@ func (h *Host) add(m *sol.Manifest, dir string) *app {
 	return a
 }
 
-// listenAddr picks where an app serves: a unix socket in the run directory, or a free
-// loopback port on Windows.
+// listenAddr picks where an app serves: a unix socket in the run directory.
 func (h *Host) listenAddr(id string) string {
-	if runtime.GOOS != "windows" {
-		return "unix://" + filepath.Join(h.cfg.RunDir, id+".sock")
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "127.0.0.1:0"
-	}
-	defer ln.Close()
-	return ln.Addr().String()
+	return "unix://" + filepath.Join(h.cfg.RunDir, id+".sock")
 }
 
 // App implements appapi.Apps.
@@ -541,12 +531,7 @@ func (h *Host) runOnce(ctx context.Context, a *app) error {
 	cmd.Env = append(cleanEnv(os.Environ()), env.Environ()...)
 	cmd.Stdout = &logWriter{log: h.log, app: a.m.ID}
 	cmd.Stderr = cmd.Stdout
-	cmd.Cancel = func() error {
-		if runtime.GOOS == "windows" {
-			return cmd.Process.Kill()
-		}
-		return cmd.Process.Signal(os.Interrupt)
-	}
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = StopGrace
 	return cmd.Run()
 }

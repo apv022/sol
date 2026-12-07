@@ -39,7 +39,8 @@ can also be run from a script or an AI agent, with scoped keys and your approval
 | <img src="docs/media/notes.png" alt="Notes" width="420"> | <img src="docs/media/calendar-week.png" alt="Calendar, week view" width="420"> |
 
 > **This is a beta.** It is tested by its author on Linux, an Android emulator and
-> an Android phone. There is no iOS app. macOS and Windows builds exist but are lightly tested.
+> an Android phone. There is no iOS app. macOS builds exist but are lightly tested; Windows runs
+> the Linux build inside WSL2 and is tested in CI.
 > See [Status](#status-and-limitations).
 
 ## Install
@@ -65,8 +66,13 @@ Options: `SOL_VERSION=<tag>`, `SOL_BIN_DIR=<dir>`, `SOL_NO_PATH=1`, `SOL_NO_STAR
 
 ### Windows
 
-Download `sol-windows-amd64.exe` from the [releases page](https://github.com/apv022/sol/releases),
-rename it `sol.exe`, put it in a folder on your `PATH`, and run `sol`.
+Sol runs on Windows 11 (and Windows 10 2004 or later) inside WSL2, Windows' built-in Linux.
+Download `sol-windows-amd64.exe` from the [releases page](https://github.com/apv022/sol/releases)
+and run it. It installs WSL if needed (Windows asks for permission, then a restart), sets up a
+small private Linux for Sol, starts Sol at sign-in and opens it in your browser. Your synced
+folder is `%USERPROFILE%\SolDrive`. `Sol.exe stop` stops it, `Sol.exe uninstall` removes it, and
+`Sol.exe <command>` runs any `sol` command (`Sol.exe do files.list --json`). No Bluetooth nearby
+on Windows (WSL has no Bluetooth). Details: [design/WINDOWS.md](design/WINDOWS.md).
 
 ### Android
 
@@ -197,8 +203,9 @@ sol --help          # everything else
 The v0.2.0 betas are a rebuild of Sol: the earlier alpha (a Tor-only proof of concept) is replaced
 and is not compatible. Known limits:
 
-- Tested by the author on Linux and on an Android emulator and phone. No iOS. macOS and Windows
-  builds exist and pass the test suite but are lightly used.
+- Tested by the author on Linux and on an Android emulator and phone. No iOS. macOS builds exist
+  and pass the test suite but are lightly used. Windows runs the Linux build in WSL2 through
+  `Sol.exe`, tested end to end in CI on real WSL2 but lightly used.
 - No independent security review yet.
 - Android: arm64 APK from GitHub only, not on Google Play or F-Droid; notifications are local, so
   they arrive while the Sol node is running.

@@ -49,7 +49,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -165,9 +164,7 @@ func prepareDir(dir string, cfg *Config, builtins map[string]apphost.Builtin) er
 		cfg.UI = "127.0.0.1:7777"
 	}
 	if cfg.Files == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			cfg.Files = filepath.Join(h, "SolDrive")
-		}
+		cfg.Files = defaultFiles(os.Getenv)
 	}
 	if len(cfg.Transports) == 0 {
 		cfg.Transports = DefaultTransports()
@@ -679,7 +676,7 @@ func (d *Daemon) startAPI() error {
 		return err
 	}
 	var ln net.Listener
-	if d.opt.APIOverTCP || runtime.GOOS == "windows" {
+	if d.opt.APIOverTCP {
 		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
 			return err
 		}
@@ -996,4 +993,21 @@ func (d *Daemon) forgetSeen(ids ...string) {
 	}
 	d.mu.Unlock()
 	d.saveLastSeen()
+}
+
+// DefaultFilesEnv names the synced folder of a new setup, before ~/SolDrive. The Windows
+// launcher sets it to %USERPROFILE%\SolDrive (as /mnt/c/...), so the folder is where Windows
+// programs see it rather than inside the WSL disk (design/WINDOWS.md).
+const DefaultFilesEnv = "SOL_DEFAULT_FILES"
+
+// defaultFiles is the synced folder of a new setup: an absolute $SOL_DEFAULT_FILES, else
+// ~/SolDrive.
+func defaultFiles(env func(string) string) string {
+	if p := env(DefaultFilesEnv); p != "" && filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(h, "SolDrive")
+	}
+	return ""
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/apv022/sol/internal/apphost"
 	"github.com/apv022/sol/internal/fsutil"
+	"github.com/apv022/sol/internal/hostlink"
 	"github.com/apv022/sol/sdk/go/sol"
 	soljs "github.com/apv022/sol/sdk/js"
 	home "github.com/apv022/sol/ui/home"
@@ -119,6 +120,7 @@ func RunSetup(ctx context.Context, o SetupOptions) (SetupResult, error) {
 		return SetupResult{}, err
 	}
 	o.Log.Info("waiting for setup in the browser", "ui", fmt.Sprintf("http://localhost:%d/", port))
+	hostlink.Send(hostlink.Msg{T: hostlink.Setup, URL: url})
 	defer os.Remove(SetupURLFile(o.Dir))
 	select {
 	case <-ctx.Done():

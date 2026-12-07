@@ -40,8 +40,9 @@ make browser-test  # every */test/index.html in headless Firefox (~/.local/opt/f
 11. **Snappy and light UIs.** Read from local state, render immediately, no spinners for local
     data. Use the `ui/kit` tokens; escape every value that came from data before it reaches
     the DOM.
-12. **Linux and Android first,** but nothing Linux-only without a fallback: macOS and Windows
-    must build and pass tests.
+12. **Linux and Android first,** but nothing Linux-only without a fallback: macOS must build and
+    pass tests. Windows is not a native port: `Sol.exe` (`cmd/solwin`) runs the Linux build in
+    WSL2 ([design/WINDOWS.md](design/WINDOWS.md)); Windows-specific code lives only there.
 13. **One job, done well.** Each app does one thing and stands alone: installable, removable and
     replaceable without touching other apps. It keeps its data in the model that fits it
     (synced feeds with CRDTs for notes, tasks and calendars; the synced folder for files and
