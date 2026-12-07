@@ -81,7 +81,13 @@ catch {
     "FAILED: $_"
     "--- SolDrive as Linux sees it"
     wsl.exe -d Sol --exec /bin/sh -c ('ls -laR ' + $want)
-    "--- files.status"; (Invoke-Sol @('do', 'files.status', '--json') -AllowFail).Out
+    "--- files.status"; (Invoke-Sol @('do', 'files.status', '--json') -AllowFail).Out -split ',' | Select-String 'watch|scan|error|err'
+    "--- inotify on /mnt/c: what busybox inotifyd sees"
+    wsl.exe -d Sol --exec /bin/sh -c ('cd ' + $want + ' && (timeout 6 inotifyd - .:wcMymnd > /tmp/ino.txt 2>&1 &) ; sleep 1; echo linux > linux.txt; touch hello.txt; touch -c -m -r hello.txt hello.txt; sleep 2; echo === events; cat /tmp/ino.txt')
+    "(Windows write while watching:)"
+    $job = Start-Job { wsl.exe -d Sol --exec /bin/sh -c ('timeout 5 inotifyd - ' + $using:want + ':wcMymnd') }
+    Start-Sleep 2; Set-Content -Path (Join-Path $drive 'win2.txt') -Value 'w'; Start-Sleep 4
+    Receive-Job -Wait $job
     "--- files.list"; (Invoke-Sol @('do', 'files.list', '--json') -AllowFail).Out
     "--- after a manual files.sync"; Invoke-Sol @('do', 'files.sync', '--json') -AllowFail | Out-Null
     (Invoke-Sol @('do', 'files.list', '--json') -AllowFail).Out
