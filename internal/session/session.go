@@ -122,7 +122,8 @@ type Manager struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-	slots  chan struct{} // inbound handshakes in progress
+	notes  sync.WaitGroup // Config.OnBundle calls in progress (noteBundle)
+	slots  chan struct{}  // inbound handshakes in progress
 	// announce wakes the announcer (BundleChanged); probes caps concurrent
 	// path probes.
 	announce chan struct{}
@@ -371,6 +372,7 @@ func (m *Manager) Close() error {
 		s.Close()
 	}
 	m.wg.Wait()
+	m.notes.Wait()
 	return nil
 }
 

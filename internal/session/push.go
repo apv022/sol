@@ -336,9 +336,21 @@ func (m *Manager) KeepContacts() {
 	}
 }
 
-// noteBundle hands a verified bundle that was news to Config.OnBundle (persistence).
+// noteBundle hands a verified bundle that was news to Config.OnBundle (persistence). It is
+// called from request handlers and dials that can still be finishing while the manager closes
+// (http.Server.Close does not wait for handlers), so calls are counted under m.mu and refused
+// once closed, and Close waits for those in progress: nothing is persisted after Close returns.
 func (m *Manager) noteBundle(b identity.Bundle) {
-	if m.cfg.OnBundle != nil {
-		m.cfg.OnBundle(b)
+	if m.cfg.OnBundle == nil {
+		return
 	}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.notes.Add(1)
+	m.mu.Unlock()
+	defer m.notes.Done()
+	m.cfg.OnBundle(b)
 }
