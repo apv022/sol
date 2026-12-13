@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	sold "github.com/apv022/sol/internal/daemon"
 	"github.com/apv022/sol/internal/nearby"
+	"github.com/apv022/sol/internal/transport"
 )
 
 // TestBLELink: two paired phones that lost each other (restarted on new addresses, no LAN in
@@ -31,8 +33,18 @@ func TestBLELink(t *testing.T) {
 	dirA, dirB := a.Dir(), b.Dir()
 	a.Close()
 	b.Close()
-	a, _ = nearbyStart(t, dirA, sold.InitOptions{}, busA)
-	b, _ = nearbyStart(t, dirB, sold.InitOptions{}, busB)
+	// Loopback can reuse a previous port on restart. Remove clearnet so the
+	// test reliably models two devices with no working IP path.
+	noClearnet := func(options *sold.Options) {
+		options.WrapTransport = func(tr transport.Transport) transport.Transport {
+			if tr.Name() == "clearnet" {
+				return transport.NewUnavailable(tr.Name(), errors.New("no clearnet path in BLE test"))
+			}
+			return tr
+		}
+	}
+	a, _ = nearbyStart(t, dirA, sold.InitOptions{}, busA, noClearnet)
+	b, _ = nearbyStart(t, dirB, sold.InitOptions{}, busB, noClearnet)
 
 	// Off by default: nothing advertised, nothing decided.
 	if ad, err := a.BLEAdFor(0x80); err != nil || len(ad.Adverts) != 0 || ad.Bridge == 0 {

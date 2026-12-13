@@ -17,7 +17,7 @@ import (
 // nearbyStart starts (or, with a non-empty dir, restarts) a daemon whose nearby beacons travel
 // on bus. Clearnet listens on a fresh loopback port each time, so a restarted device's address
 // is new and every peer's record of it is stale.
-func nearbyStart(t *testing.T, dir string, o sold.InitOptions, bus *nearby.Bus) (*sold.Daemon, *nearby.BusNetwork) {
+func nearbyStart(t *testing.T, dir string, o sold.InitOptions, bus *nearby.Bus, configure ...func(*sold.Options)) (*sold.Daemon, *nearby.BusNetwork) {
 	t.Helper()
 	if dir == "" {
 		dir = t.TempDir()
@@ -28,8 +28,12 @@ func nearbyStart(t *testing.T, dir string, o sold.InitOptions, bus *nearby.Bus) 
 		}
 	}
 	bn := bus.Network(netip.MustParseAddr("127.0.0.1"))
-	d, err := sold.Start(sold.Options{Dir: dir, Builtins: map[string]apphost.Builtin{}, InProcessApps: true,
-		Log: slog.New(slog.DiscardHandler), NearbyNet: bn})
+	options := sold.Options{Dir: dir, Builtins: map[string]apphost.Builtin{}, InProcessApps: true,
+		Log: slog.New(slog.DiscardHandler), NearbyNet: bn}
+	for _, apply := range configure {
+		apply(&options)
+	}
+	d, err := sold.Start(options)
 	if err != nil {
 		t.Fatal(err)
 	}
