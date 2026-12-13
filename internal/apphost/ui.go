@@ -217,11 +217,12 @@ type navApp struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Icon    string `json:"icon,omitempty"`
-	URL     string `json:"url"`
+	URL     string `json:"url,omitempty"`
+	Android bool   `json:"android,omitempty"`
 	Current bool   `json:"current"`
 }
 
-// nav serves GET /_sol/nav on an app origin: where Home is and which apps have a UI, so the
+// nav serves GET /_sol/nav on an app origin: where Home is and which apps can be opened, so the
 // kit's app shell can offer a way back without any work in the app. It reveals nothing the
 // caller (already past the origin checks and the sign-in gate) could not get from the Sol app,
 // and it is read-only, so it never reaches the API bridge.
@@ -233,16 +234,24 @@ func (h *Host) nav(w http.ResponseWriter, r *http.Request, a *app) {
 	_, port, _ := net.SplitHostPort(r.Host)
 	p, _ := strconv.Atoi(port)
 	apps := []navApp{}
+	androidPackages := map[string]bool{}
 	h.mu.Lock()
 	for _, s := range h.statusLocked() {
-		if !s.UI {
+		entry := navApp{ID: s.ID, Name: s.Name, Icon: h.apps[s.ID].m.Icon, Current: s.ID == a.m.ID}
+		switch {
+		case s.UI:
+			entry.URL = AppURL(s.ID, p)
+		case strings.HasPrefix(s.Exec, "external:android:"):
+			pkg := strings.TrimPrefix(s.Exec, "external:android:")
+			if androidPackages[pkg] {
+				continue
+			}
+			androidPackages[pkg] = true
+			entry.Android = true
+		default:
 			continue
 		}
-		icon := ""
-		if m := h.apps[s.ID]; m != nil {
-			icon = m.m.Icon
-		}
-		apps = append(apps, navApp{ID: s.ID, Name: s.Name, Icon: icon, URL: AppURL(s.ID, p), Current: s.ID == a.m.ID})
+		apps = append(apps, entry)
 	}
 	h.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

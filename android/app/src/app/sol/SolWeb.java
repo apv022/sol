@@ -406,10 +406,21 @@ final class SolWeb {
         }
     }
 
-    /** Back inside the page's history; false when the page is at its start. */
-    boolean back() {
-        if (web != null && web.canGoBack()) { web.goBack(); return true; }
-        return false;
+    /** Back closes the app switcher first, then traverses history or leaves the activity. */
+    void back(Runnable atStart) {
+        if (web == null || pageUrl == null || !isLocal(Uri.parse(pageUrl))) {
+            backInHistory(atStart);
+            return;
+        }
+        web.evaluateJavascript("(() => { const sheet = document.querySelector('sol-sheet[data-sol-switcher] dialog[open]'); "
+                + "if (!sheet) return false; sheet.close(); return true; })()", handled -> {
+            if (!act.isFinishing() && !act.isDestroyed() && !"true".equals(handled)) backInHistory(atStart);
+        });
+    }
+
+    private void backInHistory(Runnable atStart) {
+        if (web != null && web.canGoBack()) web.goBack();
+        else atStart.run();
     }
 
     private boolean canRecord(PermissionRequest request) {

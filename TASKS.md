@@ -13,6 +13,19 @@ tests run with a temporary HOME.
 
 - [ ] Make the Sol app switcher reachable from every bundled app. Use the existing launcher in the sidebar where it fits and a visible header entry on small screens or in apps without a sidebar. Do not duplicate each app’s own navigation. Verify switching from Files, Notes, Tasks, and Calendar on desktop and Android, including Back and discovery of separately installed apps.
 
+  **Sol switcher, 2026-12-13.** Bundle pin commit `bdaa833`. The kit uses the existing
+  switcher controls and launches connected Android apps by app ID through the native bridge.
+  The daemon advertises each Android package once. Android Back closes the switcher sheet
+  before navigating WebView history.
+  Desktop and 500 px Chromium switched through Files, Notes, Tasks and Calendar. All 209
+  Chromium browser cases and five Android Java suites passed. Android Files closed the sheet
+  with Back and listed and launched the synthetic external APK once. Native Back beyond Files
+  remains open after a Notes emulator timeout.
+  **Handoff to sol-notes and sol-tasks.** Their phone editor and open-list views hide the sidebar
+  containing their only `<sol-nav>`. Add the same kit control to those views' active header at
+  phone width, preserve their own Back controls, and check one visible Sol entry at 320/360 px.
+  Files uses the shared kit header on phone. Calendar already mounts the control in its own header.
+
 - [ ] Ship as many ready features as practical in a signed beta. Before publishing, smoke-test install/upgrade from beta 7, startup, pairing/data retention, and basic sync. Do not ship known data-loss or access-control regressions. Keep unfinished or unsafe paths off, and list untested platforms and experimental features in the release notes.
 - [ ] After beta 8, use two or three more beta rounds for daily use on APV's devices, cross-network Solnet tests, and fixes before calling the release 1.0. Keep existing services available until their replacements pass.
 
@@ -116,7 +129,10 @@ Calendar `635c4a2`. All are the checked upstream heads. Calendar was already pin
 voice memos and the quieter UI. Tasks includes range selection and the quieter UI. `make check`
 passed. Chromium passed all 208 browser cases at 1200×900. Firefox reported focus restoration in
 Notes' hidden iframe and a Files marquee-scroll assertion. The Android 14 x86_64 debug APK used
-the committed module pins and guest loopback port 18764. Go and browser checks verified the pin update and Android-only menu gating. The on-device DocumentsUI focused-file and receiver checks are tracked below.
+the committed module pins and guest loopback port 18764.
+The Files menu opened the native chooser, and a separate fixture app received the exact CSV
+bytes as `text/csv`. The current DocumentsUI rerun stalled before opening the selected file.
+Repeat the focused-file and untouched-sibling check on a stable guest or a phone.
 
 Bridge: `SolAndroid.shareFile`, `SharePolicy` and `ShareProvider` (android/). The Go half is
 Files' `files.share_app`. The original bridge smoke ran on an x86_64 Android 14 emulator (debug APK = this commit's android/ plus a local go.work to sol-files 0f73c1a, never

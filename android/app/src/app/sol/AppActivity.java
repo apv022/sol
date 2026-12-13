@@ -98,7 +98,7 @@ public class AppActivity extends Activity {
     @Override
     public void onBackPressed() {
         // At the app's start Back leaves to the home screen; the task stays in recents.
-        if (!sw.back()) moveTaskToBack(true);
+        sw.back(() -> moveTaskToBack(true));
     }
 
     @Override

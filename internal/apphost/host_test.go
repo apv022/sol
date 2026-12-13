@@ -163,10 +163,22 @@ func TestInstallRunAndUI(t *testing.T) {
 	if w := get("echo.localhost:7777", "/_sol/theme.css", nil); w.Body.String() != ":root{--tint:red}" {
 		t.Fatal(w.Body.String())
 	}
-	// /_sol/nav names Home and the apps that have a UI, marking the one asked.
+	// A reconnected Android app stays a single switcher entry. A CLI-only app has no destination.
+	for _, id := range []string{"reader", "reader", "reader-again", "worker"} {
+		pkg, cert := "org.example.reader", strings.Repeat("fb", 32)
+		if id == "worker" {
+			pkg, cert = "", ""
+		}
+		if _, _, err := h.RegisterExternal(&sol.Manifest{ID: id, Name: id}, pkg, cert, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if w := get("echo.localhost:7777", "/_sol/nav", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"home":"http://localhost:7777/"`) ||
 		!strings.Contains(w.Body.String(), `"id":"echo"`) || !strings.Contains(w.Body.String(), `"current":true`) ||
-		!strings.Contains(w.Body.String(), `"url":"http://echo.localhost:7777/"`) {
+		!strings.Contains(w.Body.String(), `"url":"http://echo.localhost:7777/"`) ||
+		strings.Count(w.Body.String(), `"id":"reader"`) != 1 ||
+		!strings.Contains(w.Body.String(), `"id":"reader","name":"reader","android":true`) ||
+		strings.Contains(w.Body.String(), `"id":"reader-again"`) || strings.Contains(w.Body.String(), `"id":"worker"`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	// The bridge adds the app's bridge token.

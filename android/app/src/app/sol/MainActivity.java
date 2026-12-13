@@ -637,7 +637,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (!sw.back()) super.onBackPressed();
+        sw.back(super::onBackPressed);
     }
 
     @Override

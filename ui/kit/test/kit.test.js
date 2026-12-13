@@ -45,6 +45,28 @@ test('the app shell shows Home and the apps from /_sol/nav, and drops unsafe URL
   shell.remove();
 });
 
+test('connected apps appear once and launch by ID through the Android shell', () => {
+  const shell = document.createElement('sol-app-shell');
+  shell.innerHTML = '<nav slot="nav"></nav><main></main>';
+  document.body.append(shell);
+  const reader = { id: 'reader', name: 'Reader', android: true };
+  const nav = { home: 'http://localhost:8765/', apps: [reader, reader] };
+  const opened = [];
+  try {
+    setNav(nav);
+    assert.equal(shell.querySelectorAll('.sol-group button').length, 0, 'browser cannot open Android apps');
+    window.SolAndroid = { openApp: (id) => opened.push(id) };
+    setNav(nav);
+    const buttons = shell.querySelectorAll('.sol-group button');
+    assert.equal(buttons.length, 1);
+    buttons[0].click();
+    assert.deepEqual(opened, ['reader']);
+  } finally {
+    delete window.SolAndroid;
+    shell.remove();
+  }
+});
+
 // sRGB hex -> contrast of white on it (WCAG).
 const whiteOn = (hex) => {
   const lin = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });

@@ -230,6 +230,7 @@ sol-app-shell[data-nonav] .shell-bar sol-nav, sol-app-shell[data-sidebar="hidden
 sol-app-shell[data-nonav] .shell-bar sol-nav[hidden], sol-app-shell[data-sidebar="hidden"] .shell-bar sol-nav[hidden] { display: none; }
 .nav-sheet { display: grid; gap: 2px; }
 .nav-sheet-item { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-2); border-radius: var(--radius-control); color: var(--label); text-decoration: none; font-weight: 500; }
+button.nav-sheet-item, button.nav-sol { width: 100%; background: none; justify-content: flex-start; }
 .nav-sheet-item[aria-current="true"] { background: var(--tint-subtle); }
 @media (hover: hover) { .nav-sheet-item:hover { background: var(--surface-2); } }
 

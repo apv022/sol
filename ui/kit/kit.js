@@ -121,7 +121,17 @@ const isHttp = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 /** Keeps only well-formed entries: URLs are http(s) and names are strings, whatever the cache or server held. */
 function cleanNav(d) {
   if (!d || !isHttp(d.home) || !Array.isArray(d.apps)) return null;
-  return { home: d.home, apps: d.apps.filter((a) => a && typeof a.id === 'string' && typeof a.name === 'string' && isHttp(a.url)).map((a) => ({ id: a.id, name: a.name, icon: typeof a.icon === 'string' ? a.icon : '', url: a.url, current: a.current === true })) };
+  const apps = new Map();
+  for (const a of d.apps) {
+    if (!a || typeof a.id !== 'string' || typeof a.name !== 'string' || apps.has(a.id)) continue;
+    const url = isHttp(a.url) ? a.url : '';
+    if (!url && a.android !== true) continue;
+    apps.set(a.id, {
+      id: a.id, name: a.name, icon: typeof a.icon === 'string' ? a.icon : '',
+      url, android: !url && a.android === true, current: a.current === true,
+    });
+  }
+  return { home: d.home, apps: [...apps.values()] };
 }
 let navState = null;
 try { navState = cleanNav(JSON.parse(store.get(NAV_KEY) || 'null')); } catch { /* the cache is optional */ }
@@ -144,27 +154,52 @@ export function setNav(d) {
   return true;
 }
 const navGlyph = (a) => (a.icon && a.icon in icons ? a.icon : NAV_GLYPHS[a.id] || 'grid');
+const visibleNavApps = () => navState.apps.filter((a) => !a.android || typeof window.SolAndroid?.openApp === 'function');
+
+function goNav(app) {
+  if (app.android) window.SolAndroid.openApp(app.id);
+  else location.assign(app.url);
+}
+
+function navControl(app, cls) {
+  const item = el(app.android ? 'button' : 'a', cls);
+  if (app.android) {
+    item.type = 'button';
+    item.addEventListener('click', () => goNav(app));
+  } else {
+    item.href = app.url;
+  }
+  if (app.current) item.setAttribute('aria-current', 'true');
+  return item;
+}
+
 const navHue = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
 
 /** Opens the "Sol" sheet (phone) or menu (desktop): Home and the apps, the current one marked. */
 function openNav(anchor) {
   if (!navState) return;
-  const { home, apps } = navState;
+  const { home } = navState;
+  const apps = visibleNavApps();
   if (!phone()) {
     showMenu([{ label: 'Home', icon: 'home', onSelect: () => location.assign(home) }, { separator: true },
-      ...apps.map((a) => ({ label: a.name, icon: navGlyph(a), disabled: a.current, onSelect: () => location.assign(a.url) }))], { anchor });
+      ...apps.map((a) => ({ label: a.name, icon: navGlyph(a), disabled: a.current, onSelect: () => goNav(a) }))], { anchor });
     return;
   }
-  const d = el('sol-sheet'); d.setAttribute('heading', 'Sol');
+  const d = el('sol-sheet');
+  d.setAttribute('heading', 'Sol');
+  d.setAttribute('data-sol-switcher', '');
   const list = el('nav', 'nav-sheet'); list.setAttribute('aria-label', 'Sol');
-  const row = (href, glyph, hue, label, cur) => {
-    const a = el('a', 'nav-sheet-item'); a.href = href;
+  const row = (app, glyph, hue) => {
+    const a = navControl(app, 'nav-sheet-item');
     const ic = el('sol-app-icon'); ic.setAttribute('glyph', glyph); if (hue !== null) ic.setAttribute('hue', String(hue)); ic.setAttribute('size', '36px');
-    a.append(ic, el('span', '', label));
-    if (cur) a.setAttribute('aria-current', 'true');
+    a.append(ic, el('span', '', app.name));
+    a.addEventListener('click', (event) => {
+      if (app.current) event.preventDefault();
+      d.close();
+    });
     return a;
   };
-  list.append(row(home, 'home', null, 'Home', false), ...apps.map((a) => row(a.url, navGlyph(a), navHue(a.id), a.name, a.current)));
+  list.append(row({ url: home, name: 'Home' }, 'home', null), ...apps.map((a) => row(a, navGlyph(a), navHue(a.id))));
   d.append(list);
   d.addEventListener('close', () => d.remove());
   document.body.append(d);
@@ -197,13 +232,12 @@ function renderNavGroup(group) {
   group.hidden = !navState;
   if (!navState) return;
   group.append(el('div', 'nav-label', 'Sol'));
-  const item = (href, glyph, label, cur) => {
-    const a = el('a', 'nav-item nav-sol'); a.href = href;
-    const ic = el('sol-icon'); ic.setAttribute('name', glyph); a.append(ic, el('span', '', label));
-    if (cur) a.setAttribute('aria-current', 'true');
+  const item = (app, glyph) => {
+    const a = navControl(app, 'nav-item nav-sol');
+    const ic = el('sol-icon'); ic.setAttribute('name', glyph); a.append(ic, el('span', '', app.name));
     return a;
   };
-  group.append(item(navState.home, 'home', 'Home', false), ...navState.apps.map((a) => item(a.url, navGlyph(a), a.name, a.current)));
+  group.append(item({ url: navState.home, name: 'Home' }, 'home'), ...visibleNavApps().map((a) => item(a, navGlyph(a))));
 }
 
 /**
