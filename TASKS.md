@@ -17,6 +17,26 @@ tests run with a temporary HOME.
 - **Channels UI:** Get apps and Updates on the Apps page; Settings > Apps shows each app's
   channel, version, policy and Rollback (the actions and admin endpoints exist).
 
+## APV's bug list (bugs.md, sent 2026-12-12)
+
+- **Notifications: "Can only see two notis", "clearing dismissing etc".** Send five distinct
+  notices plus a pending approval; compare the raw inbox, the home preview, See all, the Android
+  notification tray and Raychat. Home currently slices to three: find where two become visible.
+  Test single dismiss, clear read, reopen and restart. Clear never answers a pending approval.
+  Dismissing a banner is not deleting history or marking a chat read.
+- **"LAST SEEN DONT WORK".** The shutdown write is fixed (beta.7); still compare
+  sol.devices.list, contact status and the UI across disconnect, reconnect, overlapping paths,
+  background shutdown and reboot. A last-seen time never moves backward or becomes "now" just
+  because Sol launched. Verify on real devices.
+- **"Did not test public tor service".** Exercise a public onion service end to end in an
+  isolated environment (SOL_TEST_TOR=1).
+- **Identity handoff ("id transfers, allow manage").** `sol.devices.set --admin on` exists.
+  Clarify with APV whether "transfer" means promoting another device, migrating the identity,
+  or giving ownership to another person; test loss and recovery on throwaway identities.
+- **"Two non-managing nodes cannot see each other"**: fixed in beta.7, needs a real-device check.
+- Android folders (FOLDERS ON MOBILE) and Files and Calendar polish: in progress
+  (sol-files/TASKS.md, sol-calendar/TASKS.md). Voice recorder in Notes: sol-notes/TASKS.md.
+
 ## Pinned: update channels per app (APV, 2026-12-12)
 
 Each app decides its own update channel: Raychat publishes its own, Raypass its own, and so on;
@@ -33,7 +53,8 @@ stable ULA addresses and `.sol` names for every listed device; routing reports
 `not_implemented`. Next, in order: (1) Linux TUN with only the personal route, gated on opt-in
 at both ends and current membership, every frame checked against its authenticated peer,
 tested in network namespaces; (2) traffic over existing Sol sessions plus an opt-in resolver,
-ssh/scp first; (3) hotspot NAT, sleep, relay and Tor fallback, Android VPN consent. Release gate
+ssh/scp first; (3) hotspot NAT, sleep, relay and Tor fallback, Android VPN consent. Proposed design for parity with Tailscale (system mode with an interface, user mode without):
+design/SOLNET.md "How traffic flows", waiting on APV's go-ahead. Release gate
 for replacing Tailscale: real devices on separate networks with the manager off (issue 7).
 Context: APV has no anchor yet; `solarae` is a second laptop.
 
