@@ -109,12 +109,17 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
   anywhere yet: Android onRevoke (another VPN taking over), arm64 phone, macOS (not built).
 - [ ] **During the beta (APV):** On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
-## Android: Share to another app (bridge done 2026-12-13, pin not bumped)
+## Android: Share to another app
 
-Bridge: `SolAndroid.shareFile` + `SharePolicy` + `ShareProvider` (android/). Go half is Files'
-`files.share_app` (sol-files 0f73c1a); Sol's go.mod still pins sol-files cfe6146, so the menu entry
-does not appear in a normal Sol build until APV bumps the pin (needs APV). Tested on one x86_64
-Android 14 emulator (debug APK = this commit's android/ plus a local go.work to sol-files 0f73c1a, never
+Beta 8 bundle pins (2026-12-13): Files `0f73c1a`, Notes `dc5005b`, Tasks `a623f75`,
+Calendar `635c4a2`. All are the checked upstream heads. Calendar was already pinned. Notes includes
+voice memos and the quieter UI. Tasks includes range selection and the quieter UI. `make check`
+passed. Chromium passed all 208 browser cases at 1200×900. Firefox reported focus restoration in
+Notes' hidden iframe and a Files marquee-scroll assertion. The Android 14 x86_64 debug APK used
+the committed module pins and guest loopback port 18764. Go and browser checks verified the pin update and Android-only menu gating. The on-device DocumentsUI focused-file and receiver checks are tracked below.
+
+Bridge: `SolAndroid.shareFile`, `SharePolicy` and `ShareProvider` (android/). The Go half is
+Files' `files.share_app`. The original bridge smoke ran on an x86_64 Android 14 emulator (debug APK = this commit's android/ plus a local go.work to sol-files 0f73c1a, never
 committed): system picker (DocumentsUI) lists nested online-only and empty folders, opening
 QA/Nested/one.txt returned identical bytes and the sibling stayed local=false; Share to another
 app handed a CSV (text/csv) to a receiver app with identical bytes, cancelling the chooser left

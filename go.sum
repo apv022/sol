@@ -1,11 +1,11 @@
 github.com/apv022/sol-calendar v0.0.0-20261213064118-635c4a23adba h1:i1i+qnJOkOKqzFXOuIQg9BRcyPVJU1WuseNTQ3Ct6XY=
 github.com/apv022/sol-calendar v0.0.0-20261213064118-635c4a23adba/go.mod h1:p5oLpa+PnQojdTMDHyjdedDaIg/PaYon24od5geki1Y=
-github.com/apv022/sol-files v0.0.0-20261213060315-cfe61469f7a8 h1:FIv5J/4veFF9xikv5s1J0ro8EIPWmPAgiXKMLr7KAKE=
-github.com/apv022/sol-files v0.0.0-20261213060315-cfe61469f7a8/go.mod h1:ocv4HF7RjxDy8NFMXomuWbROU77Zn4y96aLcj8sk094=
-github.com/apv022/sol-notes v0.0.0-20261213053929-e5c6c2382178 h1:Th8ILgh6PfD2mOjuvtZJXKlciJ2HWjhj5DqcKrElAXI=
-github.com/apv022/sol-notes v0.0.0-20261213053929-e5c6c2382178/go.mod h1:iKC9sQekFJMps8MyR6Q2xhW4lgxB15rJTU5jl+yRl9w=
-github.com/apv022/sol-tasks v0.0.0-20261213043018-1764e28ab775 h1:cx2fICGPOEZtxyo9Wc9Xm+TMn9lQb1aj6RSu3tIvnCs=
-github.com/apv022/sol-tasks v0.0.0-20261213043018-1764e28ab775/go.mod h1:0u770Ljht70IT6dxZYHHWrHyqdgNux0IqzuictHqmBM=
+github.com/apv022/sol-files v0.0.0-20261213204211-0f73c1a092c6 h1:6UI4qoEauiwXaKxmw7dCQLU8tYK7TkhidoZDsALeVNk=
+github.com/apv022/sol-files v0.0.0-20261213204211-0f73c1a092c6/go.mod h1:ocv4HF7RjxDy8NFMXomuWbROU77Zn4y96aLcj8sk094=
+github.com/apv022/sol-notes v0.0.0-20261213182225-dc5005b4d027 h1:TakHvVN17aez0a1CDqISitgvViLCqjcQvTBn78kDv20=
+github.com/apv022/sol-notes v0.0.0-20261213182225-dc5005b4d027/go.mod h1:iKC9sQekFJMps8MyR6Q2xhW4lgxB15rJTU5jl+yRl9w=
+github.com/apv022/sol-tasks v0.0.0-20261213164909-a623f75e6bc2 h1:vKeDTzFYG8ZPTyhlYBtdd0V7EZF4Wr44NfkkXpPg4B4=
+github.com/apv022/sol-tasks v0.0.0-20261213164909-a623f75e6bc2/go.mod h1:0u770Ljht70IT6dxZYHHWrHyqdgNux0IqzuictHqmBM=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=
 github.com/google/btree v1.1.2/go.mod h1:qOPhT0dTNdNzV6Z/lhRX0YXUafgPLFUh+gZMl761Gm4=
 golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=
