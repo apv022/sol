@@ -8,11 +8,24 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
+	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
+
+// onceClose makes Close idempotent, as a real TUN's is.
+type onceClose struct {
+	tun.Device
+	once sync.Once
+}
+
+func (o *onceClose) Close() error {
+	o.once.Do(func() { o.Device.Close() })
+	return nil
+}
 
 var dnsAddr = netip.MustParseAddr("fd12:3456:789a::53")
 
@@ -29,6 +42,7 @@ func withHost(t *testing.T) (*pair, *netstack.Net) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dev = &onceClose{Device: dev}
 	if err := p.a.AttachHost(dev); err != nil {
 		t.Fatal(err)
 	}
@@ -222,4 +236,20 @@ func TestFlows(t *testing.T) {
 		t.Fatal("an expired flow still went to the host")
 	}
 	var _ net.Conn // keep net imported for helpers
+}
+
+// TestHostGone: an interface the OS closes (a revoked VPN) is forgotten.
+func TestHostGone(t *testing.T) {
+	p, _ := withHost(t)
+	p.a.mu.Lock()
+	h := p.a.host
+	p.a.mu.Unlock()
+	h.dev.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for p.a.HostAttached() {
+		if time.Now().After(deadline) {
+			t.Fatal("a closed interface is still attached")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

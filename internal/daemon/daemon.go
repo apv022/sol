@@ -110,6 +110,9 @@ type Config struct {
 	Solnet bool `json:"solnet,omitempty"`
 	// SolnetProxy is the 127.0.0.1 port of the Solnet SOCKS5 proxy; 0 means off.
 	SolnetProxy int `json:"solnet_proxy,omitempty"`
+	// SolnetSystem opts in to Solnet system mode: a real interface for my /48 and the .sol
+	// resolver (solnet_sys.go), beside user mode. It needs the OS's permission once.
+	SolnetSystem bool `json:"solnet_system,omitempty"`
 }
 
 // InitOptions are the choices of a first run.
@@ -356,10 +359,11 @@ type Daemon struct {
 	accessMu   sync.Mutex    // serializes refreshAccess
 	lastAccess string        // the client-auth set last published, joined
 
-	snMu   sync.Mutex    // guards sn and snErr; serializes solnetApply
-	sn     *solnetNet    // the running Solnet (nil: off)
-	snErr  string        // why Solnet did not start
-	snKick chan struct{} // wakes watchSolnet (my identity changed)
+	snMu     sync.Mutex    // guards sn and snErr; serializes solnetApply
+	sn       *solnetNet    // the running Solnet (nil: off)
+	snErr    string        // why Solnet did not start
+	snKick   chan struct{} // wakes watchSolnet (my identity changed)
+	snRouter SolnetRouter  // installs the system-mode interface (nil: the OS's, on first use)
 }
 
 // appsRef lets the API server reach the host, which is built after it.
@@ -556,6 +560,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	d.finishUpgradeProfile()
 	d.solnetApply()
 	d.watchSolnet()
+	d.startSolnetVPN()
 	return d, nil
 }
 

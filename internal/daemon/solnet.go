@@ -89,12 +89,20 @@ type solnetService struct {
 // directory.
 type solnetStatus struct {
 	Enabled bool `json:"enabled"`
-	// Routing is "off", "user" (the user-space stack is up: proxy and sol nc) or "error"
-	// (Detail says why). System mode (an interface) is not built.
+	// Routing is "off", "user" (the user-space stack is up: proxy and sol nc), "system" (an
+	// interface too: every program reaches my devices by name) or "error" (Detail says why).
 	Routing string `json:"routing"`
-	Detail  string `json:"detail,omitempty"`
-	Prefix  string `json:"prefix,omitempty"`
-	Address string `json:"address,omitempty"`
+	// System is whether system mode is switched on here; SystemError says why it is not up
+	// (no permission yet, a route conflict, waiting for Android's VPN). Interface is its name
+	// and Resolver how .sol names resolve (systemd-resolved, vpn, or why not).
+	System      bool   `json:"system"`
+	SystemError string `json:"system_error,omitempty"`
+	Interface   string `json:"interface,omitempty"`
+	Resolver    string `json:"resolver,omitempty"`
+	DNS         string `json:"dns,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+	Prefix      string `json:"prefix,omitempty"`
+	Address     string `json:"address,omitempty"`
 	// ProxyPort is the configured SOCKS5 port (0: off); Proxy is where it listens now, and
 	// ProxyError why it does not.
 	ProxyPort  int    `json:"proxy_port"`
@@ -153,9 +161,9 @@ func solnetHost(name string, suffix []byte) string {
 // solnetStatus lists the signed device list as directory entries (empty while off).
 func (d *Daemon) solnetStatus() solnetStatus {
 	d.trMu.Lock()
-	enabled, proxyPort := d.cfg.Solnet, d.cfg.SolnetProxy
+	enabled, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
-	status := solnetStatus{Enabled: enabled, Routing: "off", ProxyPort: proxyPort, Services: []solnetService{},
+	status := solnetStatus{Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
 		Devices: []solnetDevice{}}
 	if !enabled {
 		return status
@@ -168,6 +176,18 @@ func (d *Daemon) solnetStatus() solnetStatus {
 	switch {
 	case sn != nil:
 		status.Routing = "user"
+		sn.mu.Lock()
+		sys := sn.sys
+		sn.mu.Unlock()
+		if sn.stack.HostAttached() {
+			status.Routing, status.Interface, status.Resolver = "system", sys.name, sys.resolver
+		} else if system {
+			status.SystemError = sys.err
+			if sys.name != "" { // it was up and the OS took it away
+				status.SystemError = "the system interface went away (another VPN, or the permission was withdrawn)"
+			}
+		}
+		status.DNS = solnetDNS(sn.prefix).String()
 		status.Proxy, status.ProxyError = sn.proxyState()
 		if svcs := sn.services(); svcs != nil {
 			status.Services = svcs
@@ -206,9 +226,9 @@ func (d *Daemon) solnetStatus() solnetStatus {
 
 // setSolnet turns this device's Solnet on or off (on/nil: unchanged) and sets the SOCKS5 proxy
 // port (nil: unchanged, 0: off), persisted in config.json.
-func (d *Daemon) setSolnet(on *bool, proxy *int, dry bool) (any, error) {
-	if on == nil && proxy == nil {
-		return nil, sol.Errorf("bad_request", "give state (on|off), proxy (a port, 0 for off), or both")
+func (d *Daemon) setSolnet(on *bool, proxy *int, system *bool, dry bool) (any, error) {
+	if on == nil && proxy == nil && system == nil {
+		return nil, sol.Errorf("bad_request", "give state (on|off), proxy (a port, 0 for off), system (on|off), or any of them")
 	}
 	if on != nil && *on && len(d.Keyring.Person()) == 0 {
 		return nil, sol.Errorf("bad_request", "join a Sol identity before enabling Solnet")
@@ -227,6 +247,9 @@ func (d *Daemon) setSolnet(on *bool, proxy *int, dry bool) (any, error) {
 		if proxy != nil {
 			out["proxy_port"] = *proxy
 		}
+		if system != nil {
+			out["system"] = *system
+		}
 		return out, nil
 	}
 	d.trMu.Lock()
@@ -237,13 +260,16 @@ func (d *Daemon) setSolnet(on *bool, proxy *int, dry bool) (any, error) {
 	if proxy != nil {
 		cfg.SolnetProxy = *proxy
 	}
-	changed := cfg.Solnet != d.cfg.Solnet || cfg.SolnetProxy != d.cfg.SolnetProxy
+	if system != nil {
+		cfg.SolnetSystem = *system
+	}
+	changed := cfg.Solnet != d.cfg.Solnet || cfg.SolnetProxy != d.cfg.SolnetProxy || cfg.SolnetSystem != d.cfg.SolnetSystem
 	if changed {
 		if err := writeConfig(d.dir, cfg); err != nil {
 			d.trMu.Unlock()
 			return nil, err
 		}
-		d.cfg.Solnet, d.cfg.SolnetProxy = cfg.Solnet, cfg.SolnetProxy
+		d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem = cfg.Solnet, cfg.SolnetProxy, cfg.SolnetSystem
 	}
 	d.trMu.Unlock()
 	if changed {
@@ -293,8 +319,12 @@ type solnetNet struct {
 	proxy     net.Listener                  // the SOCKS5 proxy (nil: off or failed)
 	proxyPort int                           // the port it was asked for
 	proxyErr  string                        // why it is not listening
+	sys       sysState                      // system mode (solnet_sys.go)
 	closed    bool
-	wg        sync.WaitGroup
+
+	names    atomic.Pointer[map[string]netip.Addr] // .sol name -> address, every listed device
+	upstream upstreamList                          // the OS's resolvers for other names (Android)
+	wg       sync.WaitGroup
 }
 
 // solnetNow returns the running network (nil when off) and why starting it failed.
@@ -339,7 +369,7 @@ func (d *Daemon) solnetApply() {
 	d.snMu.Lock()
 	defer d.snMu.Unlock()
 	d.trMu.Lock()
-	on, proxyPort := d.cfg.Solnet, d.cfg.SolnetProxy
+	on, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
 	person, local := d.Keyring.Person(), d.Keyring.DevicePublic()
 	bundle, berr := d.Keyring.Bundle()
@@ -358,7 +388,8 @@ func (d *Daemon) solnetApply() {
 		sn.addr = solnetAddr(sn.prefix, local)
 		sn.reroute(bundle)
 		st, err := solnet.New(solnet.Config{Addr: sn.addr, Prefix: netip.PrefixFrom(netip.AddrFrom16(sn.prefix), 48),
-			Route: sn.route, Open: d.solnetOpen, OnChange: d.emitStatus, Log: d.log})
+			Route: sn.route, Open: d.solnetOpen, OnChange: d.emitStatus, Log: d.log,
+			DNS: solnetDNS(sn.prefix), Lookup: sn.lookup, Upstream: sn.forwardDNS})
 		if err != nil {
 			d.snErr = "the network stack did not start: " + err.Error()
 			d.log.Warn("solnet: stack did not start", "err", err)
@@ -376,6 +407,7 @@ func (d *Daemon) solnetApply() {
 	}
 	d.sn.syncPorts(d.ports.Services())
 	d.sn.syncProxy(proxyPort)
+	d.sn.syncSystem(system)
 }
 
 // closeSolnet stops Solnet for good (daemon shutdown).
@@ -392,8 +424,12 @@ func (d *Daemon) closeSolnet() {
 func (sn *solnetNet) reroute(b identity.Bundle) {
 	routes := map[netip.Addr]string{}
 	ids := map[string]bool{}
+	names := map[string]netip.Addr{}
 	for _, m := range b.Devices.Devices {
 		ref := m.Ref()
+		a := solnetAddr(sn.prefix, ref)
+		suffix := a.As16()
+		names[solnetHost(m.Name, suffix[8:])] = a
 		if ref.Equal(sn.device) {
 			continue
 		}
@@ -402,6 +438,7 @@ func (sn *solnetNet) reroute(b identity.Bundle) {
 		ids[id] = true
 	}
 	sn.routes.Store(&routes)
+	sn.names.Store(&names)
 	if sn.stack != nil {
 		sn.stack.Prune(func(p string) bool { return ids[p] }, func(a netip.Addr) bool { _, ok := routes[a]; return ok || a == sn.addr })
 	}
@@ -426,6 +463,12 @@ func (sn *solnetNet) addrOf(id string) (netip.Addr, bool) {
 // close stops the proxy, the service listeners and the stack, which ends every stream and
 // connection.
 func (sn *solnetNet) close() {
+	sn.mu.Lock()
+	sys := sn.sys
+	sn.mu.Unlock()
+	if sys.name != "" {
+		sn.d.solnetRouter().Down(sys.name)
+	}
 	sn.mu.Lock()
 	sn.closed = true
 	if sn.proxy != nil {

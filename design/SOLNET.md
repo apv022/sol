@@ -54,6 +54,32 @@ on exposes nothing new; `sol service add ssh 22` makes
   mode, the proxy switch, a copyable ssh command per device and the shared services reachable
   over Solnet (managed on the Sharing page).
 
+## Built: system mode (2026-12-13)
+
+- **Beside user mode.** `sol.solnet.set system=on` (config `solnet_system`) attaches a real
+  interface to the same stack (`solnet.Stack.AttachHost`). The stack keeps every inbound
+  connection: a flow table hands the interface only answers to flows a host program started,
+  and never a bare TCP SYN, so a program listening on the host is reached over Solnet only as
+  a `sol service`, exactly as in user mode. Off (or Solnet off) closes the interface, which
+  removes its address and route, and reverts the resolver.
+- **Linux.** `sol0`, a TUN holding this device's address as `/48`, so the kernel routes
+  exactly my personal prefix to it; the default route is untouched. A route for the /48 or
+  inside it on another interface is a conflict and system mode stays off. Creating it needs
+  `sudo setcap cap_net_admin+ep $(command -v sol)` once; without it status says so and user mode
+  keeps working. `ip` and `resolvectl` run with CAP_NET_ADMIN as an ambient capability.
+- **Names.** A resolver at `<prefix>::53` answers `*.sol` from the directory (AAAA, TTL 60;
+  unknown names NXDOMAIN). On Linux systemd-resolved sends it only `~sol`
+  (`resolvectl dns/domain/default-route sol0`); without resolved, addresses still work and names
+  work through the proxy and `sol nc`. Devices cannot reach the resolver: their packets must be
+  for this device's address.
+- **Android.** The app's VpnService routes only the /48 with the resolver as its DNS and hands
+  the interface to the node over `solnet-vpn.sock` in its private data dir (same uid only);
+  other names are forwarded to the phone's resolvers, and Sol's own traffic stays outside the
+  VPN.
+- **macOS.** Not built: `not_implemented`, user mode works.
+- **Status.** `routing` is `system` while the interface is attached; `system`, `system_error`,
+  `interface`, `resolver` and `dns` say the rest.
+
 ## Next
 
 1. **System mode on Linux:** a TUN interface with only the personal /48 route, given

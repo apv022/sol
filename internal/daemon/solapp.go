@@ -68,13 +68,14 @@ func solActions() ActionApp {
 			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object"}},
 		{Name: "sol.devices.list", Description: "List my devices: name, id, online, admin (holds the person key, can manage Sol), anchor, last seen",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "id", "online", "admin", "anchor", "last_seen"}},
-		{Name: "sol.solnet.status", Description: "Show this device's Solnet: routing (off, user), the SOCKS5 proxy, the shared services my devices reach over it, and every listed device with its address, .sol name and whether it is reachable",
+		{Name: "sol.solnet.status", Description: "Show this device's Solnet: routing (off, user, system), the SOCKS5 proxy, the shared services my devices reach over it, and every listed device with its address, .sol name and whether it is reachable",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}},
-		{Name: "sol.solnet.set", Description: "Turn Solnet (my devices' private network) on or off on this device, and set the port of its SOCKS5 proxy on 127.0.0.1 (0 turns the proxy off). Turning it on exposes nothing new: my devices reach only the ports of my shared services (sol service)",
+		{Name: "sol.solnet.set", Description: "Turn Solnet (my devices' private network) on or off on this device, set the port of its SOCKS5 proxy on 127.0.0.1 (0 turns the proxy off), and turn system routing on or off (an interface for only my /48 and a .sol resolver, so every program reaches my devices by name; it needs the OS's permission once). Turning it on exposes nothing new: my devices reach only the ports of my shared services (sol service)",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents,
 			Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{
-				"state": {Type: "string", Enum: enumOf([]string{"on", "off"})},
-				"proxy": {Type: "integer"}}}},
+				"state":  {Type: "string", Enum: enumOf([]string{"on", "off"})},
+				"proxy":  {Type: "integer"},
+				"system": {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
 		{Name: "sol.solnet.resolve", Description: "Look up a listed Solnet device by its host name, address, or device ID",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{
 				"device": {Type: "string"}}}},
@@ -278,7 +279,12 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 			}
 			proxy = &n
 		}
-		if res, err = d.setSolnet(on, proxy, c.DryRun); err != nil {
+		var system *bool
+		if v, ok := args["system"]; ok {
+			b := v == "on"
+			system = &b
+		}
+		if res, err = d.setSolnet(on, proxy, system, c.DryRun); err != nil {
 			return nil, true, err
 		}
 	case "sol.solnet.resolve":

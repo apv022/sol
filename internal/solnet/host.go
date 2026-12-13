@@ -58,6 +58,7 @@ func (s *Stack) AttachHost(dev tun.Device) error {
 	s.flows.reset()
 	s.wg.Add(1)
 	go s.readHost(h)
+	s.changed()
 	return nil
 }
 
@@ -71,6 +72,7 @@ func (s *Stack) DetachHost() {
 	s.mu.Unlock()
 	if h != nil {
 		h.close()
+		s.changed()
 	}
 }
 
@@ -113,7 +115,21 @@ func (s *Stack) toHost(pkt []byte) *host {
 // readHost forwards what the host sends: to a device's stream, or to the resolver in the stack.
 func (s *Stack) readHost(h *host) {
 	defer s.wg.Done()
-	defer h.close()
+	defer func() {
+		// The interface went away (closed here, or by the OS: Android revoking the VPN):
+		// forget it, so status stops claiming system routing.
+		h.close()
+		s.mu.Lock()
+		gone := s.host == h
+		if gone {
+			s.host = nil
+			s.flows.reset()
+		}
+		s.mu.Unlock()
+		if gone {
+			s.changed()
+		}
+	}()
 	n := h.dev.BatchSize()
 	if n < 1 {
 		n = 1

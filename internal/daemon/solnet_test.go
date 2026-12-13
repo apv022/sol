@@ -17,10 +17,10 @@ func TestSolnetDirectory(t *testing.T) {
 	if _, err := d.resolveSolnet("anything"); err == nil {
 		t.Fatal("resolve worked with Solnet off")
 	}
-	if res, err := d.setSolnet(&on, nil, true); err != nil || d.solnetStatus().Enabled {
+	if res, err := d.setSolnet(&on, nil, nil, true); err != nil || d.solnetStatus().Enabled {
 		t.Fatalf("dry run changed state: %v %v", res, err)
 	}
-	if _, err := d.setSolnet(&on, nil, false); err != nil {
+	if _, err := d.setSolnet(&on, nil, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	st := d.solnetStatus()

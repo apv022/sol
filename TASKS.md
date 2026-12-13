@@ -63,6 +63,13 @@ System-mode core (2026-12-13): internal/solnet AttachHost/DetachHost takes a hos
 started (never a bare SYN), so inbound still meets the service gate; a resolver on a reserved
 /48 address answers `*.sol` (optional upstream for Android). Tests: host_test.go (host reaches a
 service, a host-only listener is unreachable from a device, resolver, detach, flows).
+Linux system mode in the daemon (2026-12-13): `system=on|off` on sol.solnet.set, sol0 with the
+/48 only, route-conflict check, CAP_NET_ADMIN via setcap once, systemd-resolved ~sol, revert on
+off; Android VPN fd handoff over solnet-vpn.sock (node side); macOS not_implemented. Tests:
+internal/e2e/solnet_system_test.go (resolve a .sol name and reach a service from a host
+program, non-service refused, off and Solnet off revert and detach, no permission stays user),
+TestRouteConflict. Not run here: a real sol0, because this VM has no CAP_NET_ADMIN and
+unprivileged user namespaces are disabled (apparmor_restrict_unprivileged_userns=1).
 Next, in order:
 (1) Linux system mode: TUN with only the /48 route (CAP_NET_ADMIN once), the same service gate
 in front of the host, tested in network namespaces; (2) opt-in `*.sol` resolver; (3) Android
