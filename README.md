@@ -11,7 +11,6 @@ No accounts, no servers, and every action scriptable by you or an agent.</p>
 <a href="https://github.com/apv022/sol/releases/latest"><img src="https://img.shields.io/github/v/release/apv022/sol?include_prereleases&sort=semver" alt="release"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/apv022/sol" alt="Go version"></a>
-<img src="https://img.shields.io/badge/go%20dependencies-1%20(wireguard--go)-brightgreen" alt="Go dependencies: 1 (wireguard-go)">
 <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-lightgrey" alt="Platforms: Linux, macOS, Windows, Android">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status: beta">
 </p>
@@ -26,7 +25,7 @@ No accounts, no servers, and every action scriptable by you or an agent.</p>
 
 Sol connects your devices and the people you add directly to each other (WireGuard, TLS or Tor,
 whichever path is best), with no account and no server in the middle. On top of that one layer
-run small apps that do one job each: Files, Notes, Tasks and Calendar. Every action in every app
+run small apps that do one job each: Files, Notes, Tasks, Calendar and Raygent. Every action in every app
 can also be run from a script or an AI agent, with scoped keys and your approval.
 
 <p align="center">
@@ -218,8 +217,7 @@ Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 Read [AGENTS.md](AGENTS.md), then [design/VISION.md](design/VISION.md) (why),
 [design/ARCHITECTURE.md](design/ARCHITECTURE.md) (how), [design/API.md](design/API.md) (the app
-contract) and [design/PLAN.md](design/PLAN.md) (what is done). Go only, no third-party
-dependencies except `wireguard-go`; UIs are plain JS modules with no build step.
+contract) and [design/PLAN.md](design/PLAN.md) (what is done). See [bundled apps](design/BUNDLES.md) for the pinned Go modules and offline checks. UIs are plain JS modules with no build step.
 
 ```sh
 make build          # bin/sol

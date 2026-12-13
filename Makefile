@@ -1,3 +1,5 @@
+TEST_PACKAGES := ./... github.com/apv022/sol-files/... github.com/apv022/sol-notes/... github.com/apv022/sol-tasks/... github.com/apv022/sol-calendar/... github.com/apv022/raygent/builtin
+
 .PHONY: icons build build-bundled fetch-tor windows check test fmt browser-test ui-e2e
 
 build:                ## bin/sol
@@ -11,7 +13,7 @@ build-bundled:        ## bin/sol with tor embedded (fetches it first when this p
 	go build -trimpath -tags bundled -o bin/sol ./cmd/sol
 
 test:
-	go test -race ./...
+	go test -race $(TEST_PACKAGES)
 
 windows:              ## bin/Sol.exe: the Windows launcher with the Linux sol and Alpine inside (design/WINDOWS.md)
 	sh scripts/build-windows.sh
@@ -21,16 +23,17 @@ check:                ## must pass before a ticket is done
 	go vet ./...
 	GOOS=darwin go vet ./...
 	GOOS=windows go vet ./cmd/solwin ./internal/hostlink
-	go test -race ./...
+	go test -race $(TEST_PACKAGES)
 
 fmt:
 	gofmt -w .
 
 browser-test:         ## browser JS suites in headless Firefox (no Node)
 	go run ./cmd/browsertest
+	sh scripts/bundle-browser.sh
 
 ui-e2e:               ## the Sol app against two real daemons in headless Firefox (SOL_UI_SHOTS=dir saves screenshots)
 	SOL_UI_E2E=1 go test -count=1 -v ./test/uie2e
 
-icons:                ## re-render the app icons (apps/*/ui/icon*.png|svg, ui/home/icon-*.png) with headless Firefox
-	go run ./cmd/iconrender
+icons:                ## re-render the app icons (pass MANIFESTS="../sol-notes/app.json" for app icons, ui/home/icon-*.png) with headless Firefox
+	go run ./cmd/iconrender $(MANIFESTS)

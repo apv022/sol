@@ -20,9 +20,9 @@ make browser-test  # every */test/index.html in headless Firefox (~/.local/opt/f
 1. **Purity.** The daemon does only what needs keys or the network, what two or more apps
    would otherwise each build, or managing Sol itself. Everything with its own noun (file,
    song, document) is an app.
-2. **Apps use only the app API.** Code under `apps/` imports the stdlib and `sdk/go/...`, never
+2. **Apps use only the app API.** Default apps live in separate repos (see design/BUNDLES.md). They use public SDKs and the shared UI kit, never
    `internal/`. If an app needs something the API lacks, change `design/API.md` first.
-3. **No third-party Go dependencies.** The one exception is `wireguard-go` in the daemon. No
+3. **No third-party Go dependencies.** Keep the daemon limited to `wireguard-go`. The embedded Raygent runner also pulls in its existing TOML parser and terminal library. No
    Node.js anywhere (not even for tests), no npm, no build step for UIs: plain JS modules and
    `ui/kit`. Browser JS is tested in a browser with `ui/kit/testing.js` (`<suite>/test/index.html`).
 4. **Agent first.** Every user-visible operation is an action in the app's manifest, reachable
