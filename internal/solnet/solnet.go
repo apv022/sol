@@ -125,7 +125,18 @@ type Config struct {
 	// ended, so the status can be pushed.
 	OnChange func()
 	Log      *slog.Logger
+
+	// DNS, if valid, is the resolver's address (in Prefix, no device's): `*.sol` queries the
+	// host sends there are answered (dns.go). Lookup maps a lower-case .sol
+	// name to a listed device's address; Upstream, if set, answers every other name (Android,
+	// where the VPN's resolver gets all of the phone's queries).
+	DNS      netip.Addr
+	Lookup   func(name string) (netip.Addr, bool)
+	Upstream func(ctx context.Context, query []byte) ([]byte, error)
 }
+
+// upstreamTimeout bounds forwarding one query to Config.Upstream.
+const upstreamTimeout = 5 * time.Second
 
 // Stack is one device's Solnet stack. Safe for concurrent use.
 type Stack struct {
@@ -144,6 +155,8 @@ type Stack struct {
 	failed  map[string]time.Time                 // when opening a stream to a device last failed
 	inbound map[string]map[net.Conn]struct{}     // streams devices opened to me
 	conns   map[netip.Addr]map[net.Conn]struct{} // TCP connections on the stack, by remote address
+	host    *host                                // the attached host interface (system mode)
+	flows   flowTable                            // flows the host started (host.go)
 }
 
 // link is the outbound packet stream to one device.
@@ -169,6 +182,9 @@ func New(cfg Config) (*Stack, error) {
 	if !cfg.Addr.Is6() || !cfg.Prefix.Contains(cfg.Addr) {
 		return nil, errors.New("solnet: the address must be inside the prefix")
 	}
+	if cfg.DNS.IsValid() && (!cfg.Prefix.Contains(cfg.DNS) || cfg.DNS == cfg.Addr) {
+		return nil, errors.New("solnet: the resolver address must be another address inside the prefix")
+	}
 	dev, tnet, err := netstack.CreateNetTUN([]netip.Addr{cfg.Addr}, nil, MTU)
 	if err != nil {
 		return nil, err
@@ -192,6 +208,8 @@ func (s *Stack) Close() error {
 		return nil
 	}
 	s.closed = true
+	h := s.host
+	s.host = nil
 	links := s.links
 	s.links = map[string]*link{}
 	for _, l := range links {
@@ -209,6 +227,9 @@ func (s *Stack) Close() error {
 		}
 	}
 	s.mu.Unlock()
+	if h != nil {
+		h.close()
+	}
 	s.cancel()
 	for _, l := range links {
 		l.stop()
@@ -465,6 +486,10 @@ func (s *Stack) Serve(conn net.Conn, peer string, src netip.Addr, accept func() 
 		}
 		if !Check(pkt, src, s.cfg.Addr) {
 			dropped++
+			continue
+		}
+		if h := s.toHost(pkt); h != nil { // an answer to a flow the host started
+			h.write(pkt)
 			continue
 		}
 		// The stack copies the packet, so buf is reused.

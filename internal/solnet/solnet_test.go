@@ -83,11 +83,11 @@ type pair struct {
 	forgeAB bool            // A's stream to B claims to come from addrX
 }
 
-func newPair(t *testing.T) *pair {
+func newPair(t *testing.T, tweakA ...func(*Config)) *pair {
 	t.Helper()
 	p := &pair{refuse: map[string]bool{}}
 	mk := func(me netip.Addr, other netip.Addr, otherName string, target func() *Stack, src netip.Addr) *Stack {
-		s, err := New(Config{Addr: me, Prefix: prefix,
+		cfg := Config{Addr: me, Prefix: prefix,
 			Route: func(dst netip.Addr) (string, bool) { return otherName, dst == other },
 			Open: func(ctx context.Context, peer string) (net.Conn, error) {
 				p.mu.Lock()
@@ -127,7 +127,13 @@ func newPair(t *testing.T) *pair {
 					c1.Close()
 					return nil, errors.New("refused")
 				}
-			}})
+			}}
+		if me == addrA {
+			for _, f := range tweakA {
+				f(&cfg)
+			}
+		}
+		s, err := New(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

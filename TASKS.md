@@ -57,7 +57,13 @@ Done: the directory, and user mode (2026-12-12): packets over existing sessions 
 no protocol version change), the user-space stack (internal/solnet), the SOCKS5 proxy, `sol nc`,
 inbound forwarding only to `sol service` ports, status and the Devices page section. Tests:
 internal/solnet (unit), internal/e2e/solnet_test.go (three devices, manager off, contact
-refused, removal and off cut). Next, in order:
+refused, removal and off cut).
+System-mode core (2026-12-13): internal/solnet AttachHost/DetachHost takes a host interface
+(TUN or VpnService fd) beside the stack; a flow table hands the host only answers to flows it
+started (never a bare SYN), so inbound still meets the service gate; a resolver on a reserved
+/48 address answers `*.sol` (optional upstream for Android). Tests: host_test.go (host reaches a
+service, a host-only listener is unreachable from a device, resolver, detach, flows).
+Next, in order:
 (1) Linux system mode: TUN with only the /48 route (CAP_NET_ADMIN once), the same service gate
 in front of the host, tested in network namespaces; (2) opt-in `*.sol` resolver; (3) Android
 VpnService consent; (4) real devices on separate networks with the manager off (issue 7): the
