@@ -444,18 +444,6 @@ func (d *Daemon) sameUser(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	return d.sameUserAddrs(remote, local)
-}
-
-// sameUserConn is sameUser for a raw loopback TCP connection (the Solnet proxy).
-func (d *Daemon) sameUserConn(c net.Conn) bool {
-	remote, err1 := netip.ParseAddrPort(c.RemoteAddr().String())
-	local, err2 := netip.ParseAddrPort(c.LocalAddr().String())
-	return err1 == nil && err2 == nil && d.sameUserAddrs(remote, local)
-}
-
-// sameUserAddrs asks the OS (or the test's SameUser) who owns the client end remote -> local.
-func (d *Daemon) sameUserAddrs(remote, local netip.AddrPort) bool {
 	same := d.opt.SameUser
 	if same == nil {
 		same = defaultSameUser

@@ -2,7 +2,6 @@ package app.sol;
 
 import android.database.Cursor;
 import android.database.MatrixCursor;
-import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
@@ -11,33 +10,15 @@ import android.provider.DocumentsContract.Root;
 import android.provider.DocumentsProvider;
 import android.webkit.MimeTypeMap;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * The synced folder (SolDrive, the node's --files directory) as a "Sol" location in the system
  * Files app and every app's file picker, read and write. The node watches the folder, so what
  * another app writes here syncs like any other change.
- *
- * A phone keeps most folders online only (only what it opened or kept is on disk), so a folder is
- * listed from disk and from the Files app's own listing (`do files.list`), merged by
- * DriveListing: folders made on another device, empty or not, and online-only files show up
- * without mirroring the drive. Opening an online-only file keeps it on this phone first
- * (`files.keep` on that one file downloads it), then serves the local copy. Renaming or deleting
- * a folder, or anything not on disk, goes through Files' actions (files.move, files.delete) so
- * the whole tree changes, online-only parts included; files on disk are renamed and deleted on
- * disk, which the node's watcher publishes. When the node cannot be asked, only the disk is
- * listed and the system Files app says so.
  *
  * Document IDs are "drive:" plus the path relative to SolDrive ("drive:" is the folder itself).
  * Invariants: every ID resolves inside SolDrive (no "..", canonical path checked), and the
@@ -49,13 +30,12 @@ public class DriveProvider extends DocumentsProvider {
     static final String AUTHORITY = "app.sol.documents";
     private static final String ROOT = "sol";
     private static final String PREFIX = "drive:";
-    private static final String INTERNAL = DriveListing.INTERNAL;
+    private static final String INTERNAL = ".sol";
 
     private static final String[] ROOT_COLS = {Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_TITLE,
             Root.COLUMN_SUMMARY, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_ICON, Root.COLUMN_AVAILABLE_BYTES, Root.COLUMN_MIME_TYPES};
     private static final String[] DOC_COLS = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
-            Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS,
-            Document.COLUMN_SUMMARY};
+            Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS};
 
     @Override public boolean onCreate() { return true; }
 
@@ -63,8 +43,11 @@ public class DriveProvider extends DocumentsProvider {
 
     /** The file for a document ID, refusing anything outside SolDrive or inside .sol. */
     private File file(String id) throws FileNotFoundException {
-        String rel = DriveListing.rel(id, PREFIX);
-        if (rel == null) throw new FileNotFoundException(id);
+        if (id == null || !id.startsWith(PREFIX)) throw new FileNotFoundException(id);
+        String rel = id.substring(PREFIX.length());
+        for (String part : rel.split("/")) {
+            if (part.equals("..") || part.equals(".") || part.equals(INTERNAL)) throw new FileNotFoundException(id);
+        }
         try {
             File base = drive().getCanonicalFile();
             File f = rel.isEmpty() ? base : new File(base, rel).getCanonicalFile();
@@ -78,99 +61,45 @@ public class DriveProvider extends DocumentsProvider {
         }
     }
 
-    /** The path relative to SolDrive of a (checked) document id. */
-    private String relOf(String id) throws FileNotFoundException {
-        file(id); // the canonical-path checks
-        return DriveListing.rel(id, PREFIX);
+    private String id(File f) throws FileNotFoundException {
+        try {
+            String base = drive().getCanonicalPath(), p = f.getCanonicalPath();
+            if (p.equals(base)) return PREFIX;
+            if (!p.startsWith(base + File.separator)) throw new FileNotFoundException();
+            return PREFIX + p.substring(base.length() + 1);
+        } catch (IOException e) {
+            throw new FileNotFoundException();
+        }
     }
-
-    private static String idOf(String rel) { return PREFIX + rel; }
 
     private static String parentId(String id) {
         int i = id.lastIndexOf('/');
         return i < 0 ? PREFIX : id.substring(0, i);
     }
 
-    private static String mime(String name, boolean dir) {
-        if (dir) return Document.MIME_TYPE_DIR;
-        int dot = name.lastIndexOf('.');
-        String t = dot < 0 ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(Locale.ROOT));
+    private static String mime(File f) {
+        if (f.isDirectory()) return Document.MIME_TYPE_DIR;
+        String n = f.getName();
+        int dot = n.lastIndexOf('.');
+        String t = dot < 0 ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(n.substring(dot + 1).toLowerCase(Locale.ROOT));
         return t != null ? t : "application/octet-stream";
     }
 
-    // ---- the Files app, asked through the node's CLI (`libsol.so do files.* --json`) ----
-
-    /** A Files action's JSON answer, or null when the node is not running or the action failed. */
-    private JSONObject files(String action, JSONObject args) {
-        if (!NodeService.initialised(getContext())) return null;
-        String[] r = CalendarSync.doAction(getContext(), action, args);
-        if (!"0".equals(r[0])) return null;
-        try { return new JSONObject(r[1]); } catch (JSONException e) { return null; }
-    }
-
-    private static JSONObject args(Object... kv) {
-        JSONObject o = new JSONObject();
-        try { for (int i = 0; i < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]); } catch (JSONException e) { throw new IllegalStateException(e); }
-        return o;
-    }
-
-    private static DriveListing.Entry entry(JSONObject e) {
-        return new DriveListing.Entry(e.optString("name"), "dir".equals(e.optString("type")), e.optLong("size"), e.optLong("mtime"),
-                false, e.optBoolean("read_only"), e.optBoolean("virtual"));
-    }
-
-    private static DriveListing.Entry entry(File f) {
-        return new DriveListing.Entry(f.getName(), f.isDirectory(), f.isDirectory() ? 0 : f.length(), f.lastModified(), true, false, false);
-    }
-
-    /** Files' listing of a folder: entries, or null when the node could not answer. */
-    private List<DriveListing.Entry> remoteChildren(String rel) {
-        JSONObject o = files("files.list", args("path", rel));
-        if (o == null) return null;
-        List<DriveListing.Entry> out = new ArrayList<>();
-        JSONArray es = o.optJSONArray("entries");
-        if (es != null) for (int i = 0; i < es.length(); i++) {
-            JSONObject e = es.optJSONObject(i);
-            if (e != null) out.add(entry(e));
+    private void row(MatrixCursor c, File f) throws FileNotFoundException {
+        String id = id(f);
+        int flags;
+        if (f.isDirectory()) {
+            flags = Document.FLAG_DIR_SUPPORTS_CREATE;
+            if (!id.equals(PREFIX)) flags |= Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME;
+        } else {
+            flags = Document.FLAG_SUPPORTS_WRITE | Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME;
         }
-        return out;
-    }
-
-    /** Files' view of one path (files.stat), or null when it has none or cannot be asked. */
-    private DriveListing.Entry remoteStat(String rel) {
-        if (rel.isEmpty()) return null;
-        JSONObject o = files("files.stat", args("path", rel));
-        return o == null ? null : entry(o);
-    }
-
-    /** One path as a row: on disk if it is there (with Files' write rules), else Files' view. */
-    private DriveListing.Entry describe(String rel, File f, boolean askFiles) throws FileNotFoundException {
-        DriveListing.Entry remote = askFiles ? remoteStat(rel) : null;
-        if (f.exists()) {
-            DriveListing.Entry e = entry(f);
-            if (remote == null) return e;
-            return new DriveListing.Entry(e.name, e.dir, e.size, e.mtime, true, remote.readOnly, remote.virtual);
-        }
-        if (remote == null) throw new FileNotFoundException(rel);
-        return remote;
-    }
-
-    private void row(MatrixCursor c, String rel, DriveListing.Entry e) {
-        boolean root = rel.isEmpty();
-        int flags = 0;
-        if (e.dir) {
-            if (root || DriveListing.canCreate(e)) flags |= Document.FLAG_DIR_SUPPORTS_CREATE;
-        } else if (DriveListing.canWrite(e)) {
-            flags |= Document.FLAG_SUPPORTS_WRITE;
-        }
-        if (DriveListing.canChange(e, root)) flags |= Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME;
-        c.newRow().add(Document.COLUMN_DOCUMENT_ID, idOf(rel))
-                .add(Document.COLUMN_DISPLAY_NAME, root ? "Sol" : e.name)
-                .add(Document.COLUMN_MIME_TYPE, mime(e.name, e.dir))
-                .add(Document.COLUMN_SIZE, e.dir ? null : e.size)
-                .add(Document.COLUMN_LAST_MODIFIED, e.mtime > 0 ? e.mtime : null)
-                .add(Document.COLUMN_FLAGS, flags)
-                .add(Document.COLUMN_SUMMARY, DriveListing.summary(e));
+        c.newRow().add(Document.COLUMN_DOCUMENT_ID, id)
+                .add(Document.COLUMN_DISPLAY_NAME, id.equals(PREFIX) ? "Sol" : f.getName())
+                .add(Document.COLUMN_MIME_TYPE, mime(f))
+                .add(Document.COLUMN_SIZE, f.isDirectory() ? null : f.length())
+                .add(Document.COLUMN_LAST_MODIFIED, f.lastModified())
+                .add(Document.COLUMN_FLAGS, flags);
     }
 
     @Override
@@ -192,31 +121,20 @@ public class DriveProvider extends DocumentsProvider {
     @Override
     public Cursor queryDocument(String id, String[] projection) throws FileNotFoundException {
         File f = file(id);
-        String rel = relOf(id);
+        if (!f.exists()) throw new FileNotFoundException(id);
         MatrixCursor c = new MatrixCursor(projection != null ? projection : DOC_COLS);
-        if (rel.isEmpty()) {
-            row(c, rel, entry(f));
-            return c;
-        }
-        row(c, rel, describe(rel, f, true));
+        row(c, f);
         return c;
     }
 
     @Override
     public Cursor queryChildDocuments(String parent, String[] projection, String sort) throws FileNotFoundException {
         File dir = file(parent);
-        String rel = relOf(parent);
         MatrixCursor c = new MatrixCursor(projection != null ? projection : DOC_COLS);
-        List<DriveListing.Entry> disk = new ArrayList<>();
-        File[] kids = dir.isDirectory() ? dir.listFiles() : null;
-        if (kids != null) for (File k : kids) disk.add(entry(k));
-        List<DriveListing.Entry> remote = remoteChildren(rel);
-        if (remote == null && !dir.isDirectory()) throw new FileNotFoundException(parent);
-        for (DriveListing.Entry e : DriveListing.merge(disk, remote, rel.isEmpty())) row(c, DriveListing.join(rel, e.name), e);
-        if (remote == null) {
-            Bundle extras = new Bundle();
-            extras.putString(DocumentsContract.EXTRA_INFO, "Sol is not running: only files on this phone are shown.");
-            c.setExtras(extras);
+        File[] kids = dir.listFiles();
+        if (kids != null) for (File k : kids) {
+            if (parent.equals(PREFIX) && k.getName().equals(INTERNAL)) continue;
+            row(c, k);
         }
         c.setNotificationUri(getContext().getContentResolver(), DocumentsContract.buildChildDocumentsUri(AUTHORITY, parent));
         return c;
@@ -225,16 +143,7 @@ public class DriveProvider extends DocumentsProvider {
     @Override
     public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal) throws FileNotFoundException {
         File f = file(id);
-        String rel = relOf(id);
-        if (f.isDirectory() || rel.isEmpty()) throw new FileNotFoundException(id);
-        if (!f.exists()) {
-            // Online only: keep this one file on the phone (Files downloads it), then open it.
-            DriveListing.Entry e = remoteStat(rel);
-            if (e == null || e.dir) throw new FileNotFoundException(id);
-            if (!mode.equals("r") && !DriveListing.canWrite(e)) throw new FileNotFoundException(id + " is read only");
-            if (files("files.keep", args("path", rel, "keep", true)) == null || !f.isFile())
-                throw new FileNotFoundException(id + ": could not download it (is the device that has it online?)");
-        }
+        if (f.isDirectory()) throw new FileNotFoundException(id);
         int m = ParcelFileDescriptor.parseMode(mode);
         ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f, m);
         if (!mode.equals("r")) changed(parentId(id));
@@ -244,81 +153,42 @@ public class DriveProvider extends DocumentsProvider {
     @Override
     public String createDocument(String parent, String mimeType, String displayName) throws FileNotFoundException {
         File dir = file(parent);
-        String prel = relOf(parent);
+        if (!dir.isDirectory()) throw new FileNotFoundException(parent);
         String name = clean(displayName);
-        if (prel.isEmpty() && name.equals(INTERNAL)) throw new FileNotFoundException(name);
+        if (parent.equals(PREFIX) && name.equals(INTERNAL)) throw new FileNotFoundException(name);
         boolean folder = Document.MIME_TYPE_DIR.equals(mimeType);
-        // Names taken on disk or online only: a new file must never take an online-only file's name.
-        Set<String> taken = new HashSet<>();
-        String[] onDisk = dir.list();
-        if (onDisk != null) for (String n : onDisk) taken.add(n);
-        List<DriveListing.Entry> remote = remoteChildren(prel);
-        if (remote != null) for (DriveListing.Entry e : remote) taken.add(e.name);
-        if (!dir.isDirectory()) {
-            // An online-only folder: make it on disk to put the new document in (it syncs).
-            DriveListing.Entry e = remoteStat(prel);
-            if (e == null || !DriveListing.canCreate(e) || !dir.mkdirs()) throw new FileNotFoundException(parent);
-        } else if (!prel.isEmpty()) {
-            DriveListing.Entry e = remoteStat(prel);
-            if (e != null && !DriveListing.canCreate(e)) throw new FileNotFoundException(parent + " is read only");
-        }
-        File f = new File(dir, DriveListing.unique(name, folder, taken));
+        File f = unique(dir, name, folder);
         try {
             if (folder ? !f.mkdir() : !f.createNewFile()) throw new FileNotFoundException(name);
         } catch (IOException e) {
             throw new FileNotFoundException(name);
         }
         changed(parent);
-        return idOf(DriveListing.join(prel, f.getName()));
+        return id(f);
     }
 
     @Override
     public String renameDocument(String id, String displayName) throws FileNotFoundException {
         File f = file(id);
-        String rel = relOf(id);
-        if (rel.isEmpty()) throw new FileNotFoundException(id);
+        if (id.equals(PREFIX)) throw new FileNotFoundException(id);
         String name = clean(displayName);
-        String prel = DriveListing.parent(rel);
-        if (prel.isEmpty() && name.equals(INTERNAL)) throw new FileNotFoundException(name);
-        String to = DriveListing.join(prel, name);
-        if (f.isFile()) {
-            // A file on disk: rename it there; the node's watcher publishes the move.
-            File dest = new File(f.getParentFile(), name);
-            if (dest.exists() || remoteStat(to) != null || !f.renameTo(dest)) throw new IllegalStateException("cannot rename to " + name);
-        } else if (files("files.move", args("from", rel, "to", to)) == null) {
-            // A folder (online-only parts included) or an online-only file goes through Files;
-            // without the node, a folder on disk is renamed there.
-            File dest = new File(f.getParentFile(), name);
-            if (!f.isDirectory() || dest.exists() || !f.renameTo(dest)) throw new IllegalStateException("cannot rename to " + name);
-        }
+        if (parentId(id).equals(PREFIX) && name.equals(INTERNAL)) throw new FileNotFoundException(name);
+        File to = new File(f.getParentFile(), name);
+        if (to.exists() || !f.renameTo(to)) throw new IllegalStateException("cannot rename to " + name);
         changed(parentId(id));
-        return idOf(to);
+        return id(to);
     }
 
     @Override
     public void deleteDocument(String id) throws FileNotFoundException {
         File f = file(id);
-        String rel = relOf(id);
-        if (rel.isEmpty()) throw new FileNotFoundException(id);
-        if (f.isFile()) {
-            if (!f.delete()) throw new IllegalStateException("cannot delete");
-        } else if (files("files.delete", args("paths", new JSONArray().put(rel))) != null) {
-            removeEmptyDirs(f); // what Files deleted went to Trash; empty folders left on disk go too
-        } else if (!f.isDirectory() || !deleteTree(f)) {
-            throw new IllegalStateException("cannot delete (is Sol running?)");
-        }
+        if (id.equals(PREFIX)) throw new FileNotFoundException(id);
+        if (!deleteTree(f)) throw new IllegalStateException("cannot delete");
         changed(parentId(id));
     }
 
     @Override
-    public String getDocumentType(String id) throws FileNotFoundException {
-        File f = file(id);
-        String rel = relOf(id);
-        if (f.exists() || rel.isEmpty()) return mime(f.getName(), f.isDirectory());
-        DriveListing.Entry e = remoteStat(rel);
-        if (e == null) throw new FileNotFoundException(id);
-        return mime(e.name, e.dir);
-    }
+    public String getDocumentType(String id) throws FileNotFoundException { return mime(file(id)); }
 
     @Override
     public boolean isChildDocument(String parent, String id) {
@@ -336,19 +206,19 @@ public class DriveProvider extends DocumentsProvider {
         return f.delete();
     }
 
-    /** Deletes the empty folders under and at f, never a file (an unpublished edit stays). */
-    private static void removeEmptyDirs(File f) {
-        File[] kids = f.isDirectory() ? f.listFiles() : null;
-        if (kids == null) return;
-        for (File k : kids) removeEmptyDirs(k);
-        String[] left = f.list();
-        if (left != null && left.length == 0) f.delete();
-    }
-
     /** A display name usable as one path element. */
     private static String clean(String n) {
         n = n == null ? "" : n.replace('/', '_').replace('\0', '_').trim();
         if (n.isEmpty() || n.equals(".") || n.equals("..")) throw new IllegalArgumentException("bad name");
         return n;
+    }
+
+    /** dir/name, or "name (2).ext" when taken: creating never overwrites. */
+    private static File unique(File dir, String name, boolean folder) {
+        File f = new File(dir, name);
+        int dot = folder ? -1 : name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 2; f.exists(); i++) f = new File(dir, base + " (" + i + ")" + ext);
+        return f;
     }
 }
