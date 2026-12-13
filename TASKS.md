@@ -169,6 +169,12 @@ The product is a peer-to-peer music service that can replace Spotify for daily l
 - [ ] Use Sol blob Range reads for playback, seeking and resumable buffering. Preserve the lossless original over Tor. If the connection is too slow, offer “buffer first” or an optional separately published smaller listening copy with a clear quality label; do not silently transcode. Test an interrupted slow transfer and an offline source; consider artist-selected anchors for availability.
 - [ ] Separate playback cache from ownership: use a bounded local cache, offer “Keep offline” and “Save original to SolDrive,” and let stream-only mode evict unpinned cache after listening. Only app-owned temporary data may be evicted; never touch user library files or automatically re-share downloads. Explain that revoking sharing stops future fetches but cannot recall copies listeners saved.
 
+## Peer-to-peer local marketplace (future app)
+
+- [ ] Design a Facebook Marketplace alternative, not eBay: sellers publish signed listings, peers index them for discovery, and buyers message sellers directly to arrange pickup or other delivery themselves. Show a rough pickup area publicly; share exact meetup details privately. The app does not custody funds, verify shipment, arbitrate disputes, or promise refunds or reimbursement.
+- [ ] Use reputation tied to persistent Sol identities. Start with signed reviews from both parties to a mutually acknowledged deal, with clear labels for what is and is not verified. Plan for fake accounts, collusive reviews, and blocking or hiding listings; a signature identifies who made a claim, not whether the claim is true.
+- [ ] Make Raynits the first-class payment integration when its wallet and network are ready; offer Bitcoin and Monero as optional direct payment methods. Keep payments between peers through their own wallets, with an explicit amount/address confirmation and no automatic conversion, custody or required escrow. Prototype listings, chat, meetup and reputation without real funds first. Disclose non-custodial limits without treating that disclosure as a blanket legal waiver.
+
 ## Raypass
 
 - A stable release key exists at `~/.config/raypass-release/` (back it up). It still has to be
