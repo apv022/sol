@@ -87,6 +87,12 @@ assertion or timeout alone.
 ML-DSA under `-race` slows every test that signs a lot; prefer waiting for a real condition
 over raising the 15 s `eventually`.
 
+## Sol app distribution direction
+
+- **Files stays bundled** in Sol releases, including Sol Mobile. It is the first-party drive experience and must be available without a second install.
+- **Most other Sol apps should become independently released, SDK-based apps.** On Android that means their own APKs, discovered and launched by Sol; they use the public Sol SDK for pairing, data and actions rather than reaching into the daemon or rebuilding Sol for each update.
+- Raygent follows Raypass and Raychat now; do not bundle it in beta 8. Notes, Tasks, and Calendar may remain bundled for beta 8. Move them separately when install, discovery, upgrades, permissions, and existing data continuity are proven. Do not require a repo or APK split for Files.
+
 ## Raygent as an external Sol app
 
 **Release rule:** Do not bundle, vendor, or pin Raygent into Sol releases, starting with beta 8. Raygent ships separately; Sol only discovers and launches it.
