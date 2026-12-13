@@ -115,11 +115,11 @@ func (m *Manager) pushAll(ss []*Session, bundles [][]byte) {
 	}
 }
 
-// relay passes a contact's bundle on to my other devices (in the background).
+// relay passes a verified bundle on to my other devices (in the background).
 func (m *Manager) relay(b identity.Bundle) {
 	var sibs []*Session
 	for _, s := range m.Sessions() {
-		if s.peer.Relation == Self {
+		if s.peer.Relation == Self && !s.peer.Device.Equal(b.Endpoints.Device.Ref()) && m.listed(s.peer.Person, s.peer.Device) {
 			sibs = append(sibs, s)
 		}
 	}
@@ -129,9 +129,37 @@ func (m *Manager) relay(b identity.Bundle) {
 	m.goBG(func() { m.pushAll(sibs, [][]byte{b.Marshal()}) })
 }
 
-// relayAll sends a sibling every contact bundle this device holds.
+// relayAll introduces siblings in both directions. The signed membership list
+// names devices but carries no addresses. Pair it with each listed device's
+// signed endpoint record, never with transient discovery hints. Only an
+// authenticated sibling gets these records and the known contact bundles.
 func (m *Manager) relayAll(s *Session) {
 	var all [][]byte
+	mine, err := m.kr.Bundle()
+	if err != nil || s.peer.Relation != Self {
+		return
+	}
+	if _, ok := mine.Devices.Find(s.peer.Device); !ok {
+		return
+	}
+	for _, d := range mine.Devices.Devices {
+		dev := d.Ref()
+		if dev.Equal(m.kr.DevicePublic()) {
+			continue
+		}
+		m.mu.Lock()
+		ep, ok := m.endpoints[string(dev)]
+		m.mu.Unlock()
+		if !ok {
+			continue
+		}
+		mine.Endpoints = ep
+		if dev.Equal(s.peer.Device) {
+			m.relay(mine)
+			continue
+		}
+		all = append(all, mine.Marshal())
+	}
 	for _, b := range m.cache.Bundles() {
 		if m.cfg.Contacts.IsContact(b.Person.Person) {
 			all = append(all, b.Marshal())
@@ -254,10 +282,16 @@ func (m *Manager) take(from Peer, b identity.Bundle) error {
 		case !errors.Is(err, identity.ErrStale):
 			return err
 		}
-		if !bytes.Equal(dev, m.kr.DevicePublic()) {
-			m.NoteEndpoints(b.Endpoints)
-			m.noteBundle(b)
+		// A valid historical signature cannot reintroduce a removed device.
+		if dev.Equal(m.kr.DevicePublic()) || !m.listed(me, dev) {
+			return nil
 		}
+		newer := m.noteEndpoints(b.Endpoints)
+		if newer && dev.Equal(from.Device) {
+			m.relay(b)
+		}
+		m.noteBundle(b)
+		m.Keep(me, dev)
 		return nil
 	case bytes.Equal(person, from.Person) || from.Relation == Self:
 		// A sibling may relay a person my contacts list hasn't caught up with yet (it
