@@ -83,6 +83,10 @@ over raising the 15 s `eventually`.
 
 - [ ] Integrate [Raygent voice conversation parity](https://github.com/apv022/raygent/blob/master/TASKS.md#voice-conversation-parity) in the desktop shell and Android APK WebView once the app side is ready. Use a narrowly scoped microphone grant with an explicit start and visible mic state; revoke capture on End, exit or disconnect. Verify allow/deny, spoken turns and interruption, and a paired desktop run from a real phone. Do not count standalone Raygent or desktop browser tests as APK verification. No pin or release change until the candidate is tested.
 
+## Notes voice memos in the Sol bundle
+
+- [ ] Beta 8 gate: exercise [native Notes recording](https://github.com/apv022/sol-notes/blob/main/TASKS.md#beta-8-native-notes-voice-memos-on-desktop-and-android) on the actual desktop shell and real Android APK. Verify narrowly scoped microphone permission, stop/review/attach/play, and playback after sync in both directions. Use the existing Android microphone wiring on main; fix any desktop shell permission or secure-context gap found. No separate recorder or import counts as a pass.
+
 ## Verify on real devices
 
 - Android Notes voice memos: deny microphone access, then allow it, record, review,
