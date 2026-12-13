@@ -32,6 +32,7 @@
 //	sol service add|list|remove       share a local port with people (port sharing)
 //	sol tunnel open|list|close        open a contact's service on a local port
 //	sol ssh [user@]person [args]      ssh into a contact through their "ssh" service
+//	sol nc <host> <port>              a TCP connection to one of my devices over Solnet (ssh ProxyCommand)
 //
 // Every command takes --dir (default $SOL_DIR, else ~/.local/share/sol on Linux, ~/Library/Application
 // Support/Sol on macOS, %LOCALAPPDATA%\Sol on Windows). The logic lives in internal/daemon;
@@ -166,6 +167,8 @@ const usage = `usage: sol <command> [flags]
   service add <name> <port> [--http] [--with PERSON]... | service list | service remove <name>
   tunnel open <person> <service> [--port N] | tunnel list | tunnel close <id>
   ssh [user@]person [ssh args...]   ssh into a contact's device through their shared "ssh" service (they allow it with sol service add ssh 22 --with YOU)
+  nc <host> <port>                  stdin/stdout to a port on one of your devices over Solnet (host: its .sol name or address);
+                                    for ssh: ssh -o ProxyCommand='sol nc %h %p' laptop-xxxx.sol (that device runs: sol service add ssh 22)
   channel new <name> | channel publish --key K --app ID --version V --artifact PLATFORM=FILE... | channel import <record> | channel list | channel remove <name>
                                     publish app releases on this node's public onion (sol channel for more)
 
@@ -181,7 +184,7 @@ func run(args []string) error {
 		return versionCmd(args[1:])
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Println(usage)
+		os.Stdout.WriteString(usage + "\n") // not Println: the text holds ssh's %h %p
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -660,6 +663,8 @@ func run(args []string) error {
 		return openUI(ctx, c, *noBrowser, fs.Args())
 	case "ssh":
 		return sshCmd(ctx, c, fs.Args())
+	case "nc":
+		return ncCmd(ctx, c, fs.Args())
 	case "service add", "service list", "service remove", "tunnel open", "tunnel list", "tunnel close":
 		return portCmd(ctx, c, cmd, fs.Args(), *asJSON, *svcHTTP, people, *port)
 	case "transports list", "transports enable", "transports disable":

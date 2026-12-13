@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -625,6 +626,7 @@ func (d *Daemon) adminHandler() http.Handler {
 		}
 		return d.chans.SetPolicy(r.PathValue("id"), b.Policy, false)
 	})
+	mx.HandleFunc("POST "+SolnetConnectPath, d.solnetConnect) // sol nc: hijacks the connection
 	j("GET /admin/v1/tunnels", "", func(r *http.Request) (any, error) { return d.ports.Tunnels(), nil })
 	j("POST /admin/v1/tunnels", "tunnels.open", func(r *http.Request) (any, error) {
 		var b struct {
@@ -974,6 +976,8 @@ type Client struct {
 	base  string
 	token string
 	hc    *http.Client
+	// network and addr are where the API listens, for upgraded streams (Stream).
+	network, addr string
 
 	agent     *AgentKey // set for an agent client
 	agentPath string    // its key file, rewritten when the daemon renews the certificate
@@ -1045,6 +1049,7 @@ func dialAPI(api string) (*Client, error) {
 	} else {
 		return nil, fmt.Errorf("daemon: bad api.url %q", api)
 	}
+	c.network, c.addr = network, addr
 	c.hc = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, network, addr)
@@ -1107,6 +1112,58 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	}
 	return nil
 }
+
+// Stream calls an admin endpoint that upgrades the connection ("Upgrade: sol-stream", e.g.
+// SolnetConnectPath for `sol nc`) with a JSON body, and returns the raw stream. Admin token only.
+func (c *Client) Stream(ctx context.Context, path string, in any) (net.Conn, error) {
+	if c.agent != nil {
+		return nil, errors.New("daemon: streams need the admin token")
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, c.network, c.addr)
+	if err != nil {
+		return nil, ErrNotRunning
+	}
+	body, _ := json.Marshal(in)
+	r, err := http.NewRequest(http.MethodPost, c.base+path, bytes.NewReader(body))
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+c.token)
+	r.Header.Set("Connection", "Upgrade")
+	r.Header.Set("Upgrade", "sol-stream")
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	if err := r.Write(conn); err != nil {
+		conn.Close()
+		return nil, ErrNotRunning
+	}
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, r)
+	if err != nil {
+		conn.Close()
+		return nil, ErrNotRunning
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		defer conn.Close()
+		defer resp.Body.Close()
+		var w struct {
+			Error *sol.Error `json:"error"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&w) == nil && w.Error != nil {
+			return nil, w.Error
+		}
+		return nil, fmt.Errorf("daemon: %s", resp.Status)
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return &bufConn{Conn: conn, r: br}, nil
+}
+
+// CloseWrite half-closes a stream from Stream (end of input), when the connection can.
+func CloseWrite(c net.Conn) error { return closeWrite(c) }
 
 // Upload sends body as the raw request body of an admin endpoint (an artifact for
 // POST /admin/v1/channels/blobs) and decodes the JSON reply into out. Admin token only.

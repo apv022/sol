@@ -409,8 +409,10 @@ func (ps *portShare) cutLocked(name string, match func(*inStream) bool) {
 	}
 }
 
-// changed reports a service change and pushes the new lists to every live session.
+// changed reports a service change, pushes the new lists to every live session and updates the
+// ports Solnet forwards (a removed port's Solnet connections are cut, like its streams).
 func (ps *portShare) changed(name string, s *Service) {
+	ps.d.solnetServicesChanged()
 	if s != nil {
 		ps.d.emit(EvService, s)
 	} else {
@@ -714,11 +716,18 @@ func (ps *portShare) liveSession(dev string) *session.Session {
 
 // openService upgrades a new stream of ss to the peer's service.
 func openService(ctx context.Context, ss *session.Session, service string) (net.Conn, error) {
+	return openUpgrade(ctx, ss, ServicePath+service)
+}
+
+// openUpgrade opens a new stream of ss and upgrades it at the peer's GET path ("Upgrade:
+// sol-stream"). An answer other than 101 becomes the peer's error; a stream the peer closed
+// without a word (a refusal under rule 7) becomes "unavailable".
+func openUpgrade(ctx context.Context, ss *session.Session, path string) (net.Conn, error) {
 	conn, err := ss.Open(ctx)
 	if err != nil {
 		return nil, sol.Errorf("unavailable", "they are unreachable")
 	}
-	req, _ := http.NewRequest(http.MethodGet, "http://peer"+ServicePath+service, nil)
+	req, _ := http.NewRequest(http.MethodGet, "http://peer"+path, nil)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "sol-stream")
 	if dl, ok := ctx.Deadline(); ok {
@@ -734,6 +743,10 @@ func openService(ctx context.Context, ss *session.Session, service string) (net.
 	resp, err := http.ReadResponse(br, req)
 	if err != nil {
 		conn.Close()
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			// Closed without an answer: the peer refused the stream (rule 7).
+			return nil, sol.Errorf("forbidden", "the stream was refused")
+		}
 		return nil, sol.Errorf("unavailable", "stream setup failed")
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols {

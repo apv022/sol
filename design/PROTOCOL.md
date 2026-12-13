@@ -302,10 +302,31 @@ The caller's verified person, device and relation (`self` or `contact`) are know
 | `POST /p/dial` `{app, path}` | self, contacts (the app decides by the caller headers; `path` never under `/_sol/`) | upgrade to a raw stream into that app |
 | `GET /p/service/{name}` | per sharing | upgrade to a raw stream into a shared local port (port sharing) |
 | `POST /p/services` | self, contacts | the services this device offers the caller, `{"services":[{name,http}]}`; pushed when the session comes up and whenever the list changes (port sharing) |
+| `GET /p/solnet` | self only, both ends with Solnet on, the caller on my current signed list | upgrade to a one-way Solnet packet stream (below); anything else is closed without a byte |
 | `GET /p/ui/{app}/{path}` | per sharing (any feed of the app shared with the caller; self always) | the app's UI, caller headers attached, for `http://<app>.<petname>.localhost` (API.md §10); `/_sol/` is never passed |
 | `POST /p/unpair` | contacts | the caller unpaired me: I drop them as a contact too |
 | `POST /p/inbox` | self, contacts | deliver an Inbox item |
 | `GET /p/presence` | self, contacts | stream: online status, which apps are shared with the caller |
+
+### Solnet packet stream (design/SOLNET.md)
+
+`GET /p/solnet` with `Connection: Upgrade` and `Upgrade: sol-stream` opens the caller's packet
+stream to the callee. The callee answers `101 Switching Protocols` and from then on only reads;
+the caller sends frames `u16 len (big-endian) | IPv6 packet` (at most 65535 bytes; the stack's
+MTU is 1280). Each device opens its own stream for its own packets, so packets in each direction
+are checked by the device they are going to: an IPv6 packet whose payload length matches the
+frame, whose source is the caller's derived Solnet address and whose destination is the
+callee's. Anything else is dropped.
+
+The callee accepts only a caller whose verified person is its own (relation `self`) and whose
+device is on its current signed list, and only while Solnet is on. Otherwise it closes the stream
+without sending anything (rule 7); the caller treats that, or any non-101 answer, as a refusal
+and ends its TCP connections with that device. Turning Solnet off, removing the device from the
+list, or the session ending closes the streams at once. When a session is replaced the caller
+reopens its stream over the new one.
+
+This is a new session endpoint, not a change to the handshake or the mux: no version bump. A
+beta.7 node answers 404, which the caller treats as a refusal.
 
 ## Feeds on the wire
 

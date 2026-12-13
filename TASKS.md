@@ -48,17 +48,27 @@ before building. Bundled apps (Files, Notes, Tasks, Calendar, Raygent) update wi
 
 ## Solnet (design/SOLNET.md)
 
-Done: the opt-in personal directory (`sol.solnet.status|set|resolve`, Settings > Solnet):
-stable ULA addresses and `.sol` names for every listed device; routing reports
-`not_implemented`. Next, in order: (1) Linux TUN with only the personal route, gated on opt-in
-at both ends and current membership, every frame checked against its authenticated peer,
-tested in network namespaces; (2) traffic over existing Sol sessions plus an opt-in resolver,
-ssh/scp first; (3) hotspot NAT, sleep, relay and Tor fallback, Android VPN consent. Proposed design for parity with Tailscale (system mode with an interface, user mode without):
-design/SOLNET.md "How traffic flows", waiting on APV's go-ahead. Release gate
-for replacing Tailscale: real devices on separate networks with the manager off (issue 7).
-Context: APV has no anchor yet; `solarae` is a second laptop.
+Done: the directory, and user mode (2026-12-12): packets over existing sessions (`GET /p/solnet`,
+no protocol version change), the user-space stack (internal/solnet), the SOCKS5 proxy, `sol nc`,
+inbound forwarding only to `sol service` ports, status and the Devices page section. Tests:
+internal/solnet (unit), internal/e2e/solnet_test.go (three devices, manager off, contact
+refused, removal and off cut). Next, in order:
+(1) Linux system mode: TUN with only the /48 route (CAP_NET_ADMIN once), the same service gate
+in front of the host, tested in network namespaces; (2) opt-in `*.sol` resolver; (3) Android
+VpnService consent; (4) real devices on separate networks with the manager off (issue 7): the
+release gate for replacing Tailscale. Context: APV has no anchor yet; `solarae` is a second
+laptop.
+Open for APV: the proxy refuses everyone on macOS (no same-user check there yet; `sol nc`
+works); decide whether to add a socket-owner lookup for macOS or a proxy password.
 
 ## Test hygiene
+
+- **Bundled Raygent ignores the data directory's `files`:** a temp daemon started with
+  `--files <tmp>` logged `/home/apv/SolDrive/Raygent/config.toml` (it reads `$HOME/SolDrive`).
+  Nothing was written there (checked 2026-12-12), but until fixed, run manual daemons with a
+  temporary `HOME`. Fix in raygent (use the files path Sol passes) and pin it.
+- **`make ui-e2e` with a temporary HOME** fails here with "the page never reported", also on
+  the committed app.js; the new Devices-page Solnet assertions in test/uie2e are unrun.
 
 `ubudev` (localhost:7777 on APV's VM) is APV's live node, paired as a contact: never run tests
 against it. Use temp data dirs and `SOL_NO_BROWSER=1`.
@@ -130,7 +140,7 @@ assertion or timeout alone.
 - **`sol ssh`:** works (tested with two daemons and a stand-in sshd). Possible next steps: an
   action for agents (it is interactive today, so CLI only), and a Sharing-page shortcut "Let
   <person> ssh in" that adds the `ssh` service for port 22.
-- **Virtual network (Tailscale-like):** after reliability, per APV.
+- **Virtual network (Tailscale-like):** Solnet user mode is built; system mode next (§Solnet).
 - **Agent:** design draft in design/apps/AGENT.md with four open questions for APV (name/repo, web
   tools in v1, default key scope, voice). Build only after APV answers.
 - **Music sharing app:** APV wants it next after the agent; not designed yet.

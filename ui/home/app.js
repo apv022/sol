@@ -9,7 +9,7 @@ import '/kit/qr.js';
 import { createAdmin } from '/admin.js';
 import { gridApps, appArt, appTile, sideApp } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
-import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText } from '/util.js';
+import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
 // The UI root forbids inline styles (CSP style-src 'self'): markup uses classes and data-var-*
@@ -477,20 +477,40 @@ const ACCENTS = ['#E8A100', '#FF6B4A', '#E0489B', '#8E5CF7', '#0A84FF', '#1FB5A0
 const seg = (key, opts, cur) => html`<div class="segmented" role="group">${opts.map(([v, l]) => html`<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`)}</div>`;
 const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], ['slate', 'Slate']];
 
-// Solnet (design/SOLNET.md): this device's opt-in personal network directory. A preview: names
-// and addresses are stable, but nothing is routed over them yet, and the page says so.
+// Solnet (design/SOLNET.md): this device's opt-in private network with my other devices. User
+// mode: programs reach my devices through the SOCKS5 proxy and `sol nc` (no interface yet). My
+// devices reach only this device's shared services (the Sharing page), never anything else.
 function solnetView(network) {
   if (!network) return '';
-  const on = network.enabled, devs = list(network.devices);
-  const row = (d) => html`<div data-item><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
+  const on = network.enabled, devs = list(network.devices), svcs = list(network.services);
+  const routing = network.routing === 'user' ? 'Running in user mode: programs reach your devices through the proxy below or sol nc. No system network interface yet.'
+    : network.routing === 'error' ? `Not running: ${network.detail || 'the network stack did not start'}.` : '';
+  const reach = (d) => d.this ? 'Here' : d.reachable ? `Reachable over Solnet${d.path ? ` (${d.path})` : ''}`
+    : d.online ? 'Connected, but Solnet is off there' : 'Not connected';
+  const row = (d) => {
+    const cmd = solnetCommands(d.host, network.proxy);
+    return html`<div data-item><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
     <span class="grow"><span class="row-title">${d.name}${d.this ? html` <span class="badge tint">This device</span>` : ''}</span>
       <span class="row-sub wraps"><code>${d.host}</code></span>
-      <span class="row-sub wraps"><code>${d.address}</code> · <span class="${d.online ? 'dot-online' : 'dot-off'}"></span>${d.this ? 'Here' : d.online ? `Connected${d.path ? ` over ${d.path}` : ''}` : 'Not connected'}</span></span>
-    <button type="button" class="tinted" data-copy-solnet="${d.host}" aria-label="Copy ${d.host}">${ic('copy')}Copy name</button></div>`;
+      <span class="row-sub wraps"><code>${d.address}</code> · <span class="${d.reachable ? 'dot-online' : 'dot-off'}"></span>${reach(d)}</span>
+      ${d.this ? '' : html`<span class="row-sub wraps"><code>${cmd.ssh}</code></span>`}</span>
+    <button type="button" class="tinted" data-copy-solnet="${d.host}" aria-label="Copy ${d.host}">${ic('copy')}Copy name</button>
+    ${d.this ? '' : html`<button type="button" data-copy-solnet="${cmd.ssh}" aria-label="Copy the ssh command for ${d.name}">${ic('copy')}Copy ssh</button>`}</div>`;
+  };
+  const proxyOn = network.proxy_port > 0;
+  const proxySub = network.proxy ? html`Listening on <code>${network.proxy}</code> for your OS user only, for .sol names and addresses on your network only. curl: <code>${solnetCommands('NAME.sol', network.proxy).curl}</code>`
+    : network.proxy_error ? `Not running: ${network.proxy_error}.` : proxyOn ? `Port ${network.proxy_port}, starts with Solnet.`
+    : 'A SOCKS5 proxy on this computer for programs that support one (browsers, curl, git). ssh needs no proxy: use sol nc.';
   return html`<section class="section"><h3 class="group-title">Private network <span class="badge">Preview</span></h3><div class="list">
-    <div data-item><span class="grow">Solnet on this device<span class="row-sub">${on ? 'Your devices have stable private addresses and .sol names. Traffic is not routed over them yet.' : 'Give each of your devices a stable private address and a .sol name, like a home network that follows you. Only your own devices are included, never contacts.'}</span></span>
+    <div data-item><span class="grow">Solnet on this device<span class="row-sub">${on ? routing || 'Your devices have stable private addresses and .sol names.' : 'A private network between your own devices, like a home network that follows you, with a stable address and .sol name for each. Never contacts. Turning it on shares nothing new.'}</span></span>
       <input type="checkbox" role="switch" data-solnet aria-label="Solnet on this device" ${on ? raw('checked') : ''}></div>
+    ${on ? html`<div data-item><span class="grow">Proxy<span class="row-sub wraps">${proxySub}</span></span>
+      <input type="checkbox" role="switch" data-solnet-proxy aria-label="Solnet proxy" ${proxyOn ? raw('checked') : ''}></div>` : ''}
     ${on ? devs.map(row) : ''}</div>
+    ${on ? html`<h3 class="group-title">Shared services reachable over Solnet</h3><div class="list">${svcs.length
+      ? svcs.map((v) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${v.name}</span><span class="row-sub">Port ${v.port}</span></span></div>`)
+      : html`<div data-item class="muted">None. Your other devices reach only the services this device shares (for ssh: a service on port 22).</div>`}</div>
+      <p class="group-footer"><a href="#/sharing">Manage shared services on the Sharing page</a></p>` : ''}
     ${on && network.prefix ? html`<p class="group-footer">Your network: <code>${network.prefix}</code>. Each device turns Solnet on for itself.</p>` : ''}</section>`;
 }
 
@@ -729,6 +749,13 @@ document.addEventListener('change', (e) => {
     t.disabled = true;
     act(async () => {
       const network = await admin.setSolnet(t.checked);
+      state.status = { ...state.status, solnet: network };
+    }).then(draw);
+  }
+  else if (t.dataset.solnetProxy !== undefined) {
+    t.disabled = true;
+    act(async () => {
+      const network = await admin.setSolnetProxy(t.checked ? SOLNET_PROXY_PORT : 0);
       state.status = { ...state.status, solnet: network };
     }).then(draw);
   }

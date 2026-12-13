@@ -16,13 +16,55 @@ its derived address. Stable names use an ASCII label based on the signed device 
 a device-specific suffix under `.sol`. Membership and names come from the current verified device
 list.
 
-The initial directory is available through `sol.solnet.status`, `sol.solnet.set`, and
-`sol.solnet.resolve`. It reports whether the local directory is enabled and the present Sol
-session path for a device when available. A directory entry means the device is on the signed
-list. The status does not imply the remote device has enabled Solnet or that the address is
-routable. This slice installs no route, DNS resolver, or interface.
+The directory is available through `sol.solnet.status`, `sol.solnet.set`, and
+`sol.solnet.resolve`. It reports whether Solnet is on here, how it routes, and per listed device
+its address, name, current Sol session path and whether it is reachable over Solnet (my packet
+stream to it is up, so it has Solnet on too). A directory entry means the device is on the
+signed list.
 
-## How traffic flows (proposal, 2026-12-12: APV wants parity with Tailscale)
+## Built: user mode (2026-12-12)
+
+- **Packet stream.** `GET /p/solnet` on an existing session (PROTOCOL.md "Solnet packet
+  stream"): one-way, framed IPv6 packets, opened by each side for its own packets. Accepted only
+  from a device of mine on the current list while Solnet is on here; refused by closing without a
+  byte. Every packet is checked against the stream's authenticated device (source its derived
+  address, destination mine). Off, removal from the list, or the session ending stops it at once;
+  a refusal ends the TCP connections with that device. No protocol version change; beta.7 nodes
+  answer 404 (a refusal).
+- **User-space stack.** `internal/solnet`: the device's address in wireguard-go's
+  `tun/netstack` (gVisor), MTU 1280. Packets for another listed device's address go onto the
+  stream with it (opened on demand and when a sibling's session comes up); packets from streams
+  go into the stack. No interface, route or resolver is installed on the host.
+- **Local access without permissions.** An opt-in SOCKS5 proxy on `127.0.0.1:<proxy>` (config
+  `solnet_proxy`, `sol.solnet.set --proxy`; the UI uses 1055). It resolves `*.sol` names and
+  addresses in my /48 through the directory and refuses every other destination, so it is never
+  an open proxy. Only the daemon's own OS user may use it, decided per connection from the
+  kernel's socket table, the same check as browser auto-login (peercred.go); on systems without
+  that check (macOS for now) it refuses everyone and `sol nc` remains. `sol nc <host> <port>`
+  goes through the admin API with admin.token: `ssh -o ProxyCommand='sol nc %h %p' laptop-xxxx.sol`.
+- **What my devices reach.** `sol service` stays the one list of a device's exposed ports. An
+  inbound Solnet connection to port P on my address is forwarded to `127.0.0.1:P` only while P
+  is one of this device's services (never Sol's own ports), and removing or changing the service
+  cuts those connections. Turning Solnet on exposes nothing new; `sol service add ssh 22` makes
+  `ssh laptop-xxxx.sol` work from my other devices. Contacts keep `sol tunnel`.
+- **Status and UI.** Routing reports `user` while the stack is up; Settings > Devices shows the
+  mode, the proxy switch, a copyable ssh command per device and the shared services reachable
+  over Solnet (managed on the Sharing page).
+
+## Next
+
+1. **System mode on Linux:** a TUN interface with only the personal /48 route, given
+   `CAP_NET_ADMIN` once (setcap or a small helper), feeding the same packet streams, and tested
+   in network namespaces. Inbound packets for a port that is not a service must still be
+   refused, so the interface path needs the same service gate (a filter in front of the host).
+2. **Resolver:** an opt-in `*.sol` resolver (systemd-resolved split DNS on Linux,
+   /etc/resolver on macOS, VpnService DNS on Android).
+3. **Android:** `VpnService` with only the /48, its one-time consent and the one-VPN-at-a-time
+   limit; user mode works there today through `sol nc` inside the app only.
+4. Path loss and recovery across hotspot NAT and sleep on real devices, with the manager off
+   (the release gate below), and UDP (user mode carries TCP only through the proxy and nc).
+
+## How traffic flows (agreed design, 2026-12-12: APV wants parity with Tailscale)
 
 Packets between my devices ride the Sol sessions that already exist (end to end encrypted,
 post-quantum, over WireGuard, direct, Tor, Bluetooth or Wi-Fi Direct, whichever path is best),
@@ -60,6 +102,8 @@ Contacts' devices are not on my personal network; sharing one service with a con
 `sol service` / `sol tunnel`.
 
 ## Transport milestones
+
+Traffic over existing sessions (part of milestone 2) is built in user mode, above.
 
 1. Add a Linux TUN interface with only the personal overlay route. Install and remove the
    interface explicitly, preserve the host's default route, and reject prefix conflicts. Gate

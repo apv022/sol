@@ -68,12 +68,13 @@ func solActions() ActionApp {
 			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object"}},
 		{Name: "sol.devices.list", Description: "List my devices: name, id, online, admin (holds the person key, can manage Sol), anchor, last seen",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "id", "online", "admin", "anchor", "last_seen"}},
-		{Name: "sol.solnet.status", Description: "Show the personal Solnet directory and its routing status on this device",
+		{Name: "sol.solnet.status", Description: "Show this device's Solnet: routing (off, user), the SOCKS5 proxy, the shared services my devices reach over it, and every listed device with its address, .sol name and whether it is reachable",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}},
-		{Name: "sol.solnet.set", Description: "Turn the personal Solnet directory on or off on this device",
+		{Name: "sol.solnet.set", Description: "Turn Solnet (my devices' private network) on or off on this device, and set the port of its SOCKS5 proxy on 127.0.0.1 (0 turns the proxy off). Turning it on exposes nothing new: my devices reach only the ports of my shared services (sol service)",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents,
-			Input: &sol.Schema{Type: "object", Required: []string{"state"}, Properties: map[string]*sol.Schema{
-				"state": {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
+			Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{
+				"state": {Type: "string", Enum: enumOf([]string{"on", "off"})},
+				"proxy": {Type: "integer"}}}},
 		{Name: "sol.solnet.resolve", Description: "Look up a listed Solnet device by its host name, address, or device ID",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{
 				"device": {Type: "string"}}}},
@@ -264,7 +265,20 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 	case "sol.solnet.status":
 		res = d.solnetStatus()
 	case "sol.solnet.set":
-		if res, err = d.setSolnet(args["state"] == "on", c.DryRun); err != nil {
+		var on *bool
+		var proxy *int
+		if v, ok := args["state"]; ok {
+			b := v == "on"
+			on = &b
+		}
+		if v, ok := args["proxy"]; ok {
+			n, perr := strconv.Atoi(v)
+			if perr != nil {
+				return nil, true, sol.Errorf("bad_request", "proxy must be a port number")
+			}
+			proxy = &n
+		}
+		if res, err = d.setSolnet(on, proxy, c.DryRun); err != nil {
 			return nil, true, err
 		}
 	case "sol.solnet.resolve":

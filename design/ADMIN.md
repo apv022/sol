@@ -110,7 +110,7 @@ unless `Sec-Fetch-Site` names another site; anything else needs `Origin` equal t
 session (PROTOCOL.md `POST /p/person-key`); the device must be online, else `unavailable` and the
 list is put back. `admin: false` re-signs the list without the flag and the device drops P when it
 adopts it; a device cannot demote itself (`bad_request`), and a lost or stolen admin device is cut
-off only by rotating P with the recovery words. Also `sol.devices.list` and `sol.devices.set`, and the Solnet directory `sol.solnet.status`, `sol.solnet.set` (on|off, this device) and `sol.solnet.resolve` (design/SOLNET.md). `POST inbox/clear` removes every notice and answered approval except approved ones whose result
+off only by rotating P with the recovery words. Also `sol.devices.list` and `sol.devices.set`, and Solnet (design/SOLNET.md): `sol.solnet.status` (routing `off` or `user`, this device's address, the SOCKS5 proxy, the shared services reachable over Solnet, and each listed device's address, `.sol` name and whether it is reachable), `sol.solnet.set` (`state` on|off and/or `proxy`, the 127.0.0.1 port of the SOCKS5 proxy, 0 for off; dry run supported) and `sol.solnet.resolve`. `POST /admin/v1/solnet/connect` `{host, port}` with `Upgrade: sol-stream` (admin token only) is `sol nc`'s TCP stream through Solnet. `POST inbox/clear` removes every notice and answered approval except approved ones whose result
 its requester has not collected yet (dismiss refuses those with `conflict`); `sol.inbox.clear`,
 `sol.inbox.dismiss`. Event data is the same object the matching GET returns (`{"id"|"name": …, "removed":
 true}` once gone; `session` adds `up`). Times are RFC 3339 strings everywhere (never unix numbers). Shapes the table leaves open, settled
@@ -193,6 +193,11 @@ which the sharer's daemon connects to the local port after checking the share. P
 PoC's tunnel lifecycle (`~/solbak/internal/node/tunnels.go`): lasting tunnels, reconnect, per-
 tunnel status. HTTP services can also be opened in the browser as `http://<service>.<petname>.localhost:<port>/`
 (the same router as peer app UIs, C6b).
+
+The services list is also the only list of what my other devices reach over Solnet: an inbound
+Solnet connection to port P is forwarded to `127.0.0.1:P` only while P is one of these services
+(never Sol's own ports), and removing or changing a service cuts those connections like its
+tunnel streams. Contacts never get Solnet; they keep using tunnels.
 
 ## Public onion services
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Solnet carries traffic between your devices (user mode).** With Solnet on at both ends, your
+  devices reach each other's shared services by `.sol` name or private address over the Sol
+  sessions they already have (end to end encrypted, whichever path is best), with no OS
+  permission: `ssh -o ProxyCommand='sol nc %h %p' laptop-xxxx.sol`, or an opt-in SOCKS5 proxy
+  on 127.0.0.1 (`sol do sol.solnet.set --proxy 1055`, Settings > Devices) for curl, browsers and
+  git. Turning Solnet on exposes nothing new: other devices reach only the ports you share with
+  `sol service` (`sol service add ssh 22`). Contacts never get Solnet. Every packet is checked
+  against the device it came from; turning Solnet off or removing a device cuts its connections
+  at once. No system network interface or `.sol` resolver yet (design/SOLNET.md).
+- New `sol nc <host> <port>`.
+
 ## v0.2.0-beta.7 (beta)
 
 - **Windows runs Sol inside WSL2.** `sol-windows-amd64.exe` is now `Sol.exe`, a small launcher:

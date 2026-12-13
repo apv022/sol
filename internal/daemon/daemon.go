@@ -106,8 +106,10 @@ type Config struct {
 	// BLE: true lets the Android shell advertise, scan and link over Bluetooth LE with nearby
 	// kept devices (design/PROTOCOL.md §Nearby "Bluetooth LE"); absent means off.
 	BLE *bool `json:"ble,omitempty"`
-	// Solnet enables this device's personal Solnet directory.
+	// Solnet enables this device's personal Solnet (the directory and user-mode routing).
 	Solnet bool `json:"solnet,omitempty"`
+	// SolnetProxy is the 127.0.0.1 port of the Solnet SOCKS5 proxy; 0 means off.
+	SolnetProxy int `json:"solnet_proxy,omitempty"`
 }
 
 // InitOptions are the choices of a first run.
@@ -353,6 +355,11 @@ type Daemon struct {
 	accessKick chan struct{} // wakes watchAccess (toraccess.go)
 	accessMu   sync.Mutex    // serializes refreshAccess
 	lastAccess string        // the client-auth set last published, joined
+
+	snMu   sync.Mutex    // guards sn and snErr; serializes solnetApply
+	sn     *solnetNet    // the running Solnet (nil: off)
+	snErr  string        // why Solnet did not start
+	snKick chan struct{} // wakes watchSolnet (my identity changed)
 }
 
 // appsRef lets the API server reach the host, which is built after it.
@@ -463,9 +470,10 @@ func Start(o Options) (_ *Daemon, err error) {
 	peerMux.HandleFunc("GET "+ServicePath+"{name}", func(w http.ResponseWriter, r *http.Request) { d.ports.peerService(w, r) })
 	peerMux.HandleFunc("POST "+ServicesPushPath, func(w http.ResponseWriter, r *http.Request) { d.ports.peerPush(w, r) })
 	peerMux.HandleFunc("POST "+UnpairPath, d.peerUnpair)
+	peerMux.HandleFunc("GET "+SolnetPath, d.peerSolnet)
 	d.transports = d.newTransports(cfg.Transports)
 	d.addBLE()
-	d.tokens, d.accessKick = pairing.NewTokens(), make(chan struct{}, 1)
+	d.tokens, d.accessKick, d.snKick = pairing.NewTokens(), make(chan struct{}, 1), make(chan struct{}, 1)
 	d.tokens.OnChange = d.kickAccess
 	profiles, err := session.NewProfiles(o.Dir)
 	if err != nil {
@@ -474,7 +482,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	if d.Sessions, err = session.New(session.Config{Keyring: kr, Cache: d.Cache, Contacts: d.Contacts,
 		Profiles: profiles, OnProfile: d.profileChanged,
 		Tokens: d.tokens, Transports: d.transports, Handler: peerMux, OnSession: d.onSession,
-		OnBundle: func(b identity.Bundle) { d.peers.put(b); d.kickAccess() }, OnIdentity: d.kickAccess,
+		OnBundle: func(b identity.Bundle) { d.peers.put(b); d.kickAccess() }, OnIdentity: func() { d.kickAccess(); d.kickSolnet() },
 		Log: d.log}); err != nil {
 		return nil, err
 	}
@@ -546,6 +554,8 @@ func Start(o Options) (_ *Daemon, err error) {
 	d.watchAccess()
 	d.chans.start()
 	d.finishUpgradeProfile()
+	d.solnetApply()
+	d.watchSolnet()
 	return d, nil
 }
 
@@ -767,6 +777,7 @@ func (d *Daemon) onSession(s *session.Session) {
 		d.emit(EvDevice, d.device(did))
 	}
 	go d.ports.push(s)
+	d.solnetSessionUp(s)
 	defer func() {
 		now := time.Now().UTC()
 		d.markSeen(did, pid, now)
@@ -911,6 +922,7 @@ func (d *Daemon) Close() error {
 	if d.events != nil {
 		d.events.close()
 	}
+	d.closeSolnet() // before the services and sessions it forwards to
 	if d.ports != nil {
 		d.ports.close()
 	}

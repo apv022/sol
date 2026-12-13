@@ -1,0 +1,416 @@
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"io"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"testing"
+	"time"
+
+	sold "github.com/apv022/sol/internal/daemon"
+	"github.com/apv022/sol/internal/identity"
+	"github.com/apv022/sol/sdk/go/sol"
+)
+
+// netStatus is the part of sol.solnet.status these tests read.
+type netStatus struct {
+	Enabled  bool   `json:"enabled"`
+	Routing  string `json:"routing"`
+	Address  string `json:"address"`
+	Proxy    string `json:"proxy"`
+	Services []struct {
+		Name string `json:"name"`
+		Port int    `json:"port"`
+	} `json:"services"`
+	Devices []struct {
+		ID        string `json:"id"`
+		Host      string `json:"host"`
+		Address   string `json:"address"`
+		This      bool   `json:"this"`
+		Reachable bool   `json:"reachable"`
+	} `json:"devices"`
+}
+
+// replyAfterEOF listens on 127.0.0.1 and answers what it read only after the client's end of
+// input, as an HTTP/1.0 server does for `printf ... | sol nc`.
+func replyAfterEOF(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				if b, err := io.ReadAll(c); err == nil {
+					_, _ = c.Write(b)
+				}
+			}()
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// solnetCall runs a sol.solnet.* action on d through the admin API.
+func solnetCall(t *testing.T, d *sold.Daemon, action string, args map[string]any) netStatus {
+	t.Helper()
+	var st netStatus
+	if err := admin(t, d)("POST", "/admin/v1/actions/call", map[string]any{"action": action, "args": args}, &st); err != nil {
+		t.Fatalf("%s: %v", action, err)
+	}
+	return st
+}
+
+// self returns d's own row: its .sol host and address.
+func self(t *testing.T, d *sold.Daemon) (host, addr string) {
+	t.Helper()
+	for _, dv := range solnetCall(t, d, "sol.solnet.status", map[string]any{}).Devices {
+		if dv.This {
+			return dv.Host, dv.Address
+		}
+	}
+	t.Fatal("no row for this device")
+	return "", ""
+}
+
+// reachable reports whether from's status shows the device id reachable over Solnet.
+func reachable(t *testing.T, from *sold.Daemon, id string) bool {
+	for _, dv := range solnetCall(t, from, "sol.solnet.status", map[string]any{}).Devices {
+		if dv.ID == id {
+			return dv.Reachable
+		}
+	}
+	return false
+}
+
+// freePort returns a loopback port that was free a moment ago.
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// socksDial connects through a SOCKS5 proxy, sending host as a name (ATYP 3), and returns the
+// connection or the proxy's reply code.
+func socksDial(t *testing.T, proxy, host string, port int) (net.Conn, byte) {
+	t.Helper()
+	c, err := net.Dial("tcp", proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+	req := []byte{5, 1, 0}
+	req = append(req, 5, 1, 0, 3, byte(len(host)))
+	req = append(req, host...)
+	req = binary.BigEndian.AppendUint16(req, uint16(port))
+	if _, err := c.Write(req); err != nil {
+		t.Fatal(err)
+	}
+	var rep [2 + 4 + 16 + 2]byte
+	if _, err := io.ReadFull(c, rep[:]); err != nil {
+		t.Fatalf("socks reply: %v", err)
+	}
+	if rep[0] != 5 || rep[1] != 0 || rep[2] != 5 {
+		t.Fatalf("socks reply %x", rep)
+	}
+	if rep[3] != 0 {
+		c.Close()
+		return nil, rep[3]
+	}
+	_ = c.SetDeadline(time.Time{})
+	return c, 0
+}
+
+// ncDial connects the way `sol nc` does: the admin API's Solnet connect stream.
+func ncDial(d *sold.Daemon, host string, port int) (net.Conn, error) {
+	c, err := sold.Connect(d.Dir())
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return c.Stream(ctx, sold.SolnetConnectPath, map[string]any{"host": host, "port": port})
+}
+
+// echoCheck sends n random bytes through an echo connection and compares the SHA-256 of what
+// was sent with what came back.
+func echoCheck(t *testing.T, c net.Conn, n int) {
+	t.Helper()
+	data := make([]byte, n)
+	r := rand.New(rand.NewPCG(uint64(n), 7))
+	for i := range data {
+		data[i] = byte(r.Uint32())
+	}
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+	defer c.SetDeadline(time.Time{})
+	errc := make(chan error, 1)
+	go func() { _, err := c.Write(data); errc <- err }()
+	h := sha256.New()
+	if _, err := io.CopyN(h, c, int64(n)); err != nil {
+		t.Fatalf("reading the echo: %v", err)
+	}
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+	if want := sha256.Sum256(data); !bytes.Equal(h.Sum(nil), want[:]) {
+		t.Fatal("the echo differs from what was sent")
+	}
+}
+
+// cut reports that c was closed by the far side (within a few seconds, not by a timeout).
+func cut(c net.Conn) bool {
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	_, _ = c.Write([]byte("x\n"))
+	buf := make([]byte, 64)
+	for {
+		_, err := c.Read(buf)
+		if err == nil {
+			continue // the echo of what was in flight
+		}
+		var ne net.Error
+		return !(errors.As(err, &ne) && ne.Timeout())
+	}
+}
+
+// TestSolnetUserMode: three devices of one person (a manager and two others), Solnet on
+// everywhere, an echo server on C shared as a service. B reaches C by name and by address
+// through the SOCKS proxy and through `sol nc`'s path, with the manager stopped; a port that
+// is not a service is refused, non-Solnet destinations are refused, removing the service cuts
+// an open connection, and Solnet off on C cuts and refuses.
+func TestSolnetUserMode(t *testing.T) {
+	a := startNode(t, sold.InitOptions{Name: "Alice", Device: "manager"}, nil)
+	b, c := joinNode(t, a, nil), joinNode(t, a, nil)
+	eventually(t, "every signed list has three devices", func() bool {
+		return len(a.Devices()) == 3 && len(b.Devices()) == 3 && len(c.Devices()) == 3
+	})
+	proxyPort := freePort(t)
+	solnetCall(t, a, "sol.solnet.set", map[string]any{"state": "on"})
+	solnetCall(t, c, "sol.solnet.set", map[string]any{"state": "on"})
+	st := solnetCall(t, b, "sol.solnet.set", map[string]any{"state": "on", "proxy": proxyPort})
+	if st.Routing != "user" || st.Proxy != "127.0.0.1:"+strconv.Itoa(proxyPort) {
+		t.Fatalf("status %+v", st)
+	}
+	echoPort, otherPort, laterPort := echoServer(t), echoServer(t), replyAfterEOF(t)
+	if err := admin(t, c)("POST", "/admin/v1/services", sold.Service{Name: "echo", Port: echoPort}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin(t, c)("POST", "/admin/v1/services", sold.Service{Name: "later", Port: laterPort}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if svcs := solnetCall(t, c, "sol.solnet.status", map[string]any{}).Services; len(svcs) != 2 || svcs[0].Port != echoPort {
+		t.Fatalf("services reachable over Solnet: %+v", svcs)
+	}
+	host, addr := self(t, c)
+	eventually(t, "B and C reach each other over Solnet", func() bool {
+		return reachable(t, b, c.DeviceID()) && reachable(t, c, b.DeviceID())
+	})
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The SOCKS proxy, by name and by address; the `sol nc` path, by name and by address.
+	for _, h := range []string{host, addr} {
+		conn, code := socksDial(t, st.Proxy, h, echoPort)
+		if code != 0 {
+			t.Fatalf("socks to %s: reply %d", h, code)
+		}
+		echoCheck(t, conn, 1<<20)
+		conn.Close()
+		nc, err := ncDial(b, h, echoPort)
+		if err != nil {
+			t.Fatalf("nc to %s: %v", h, err)
+		}
+		echoCheck(t, nc, 256<<10)
+		nc.Close()
+	}
+
+	// End of input is passed on as a half-close: the answer still comes back whole (an HTTP/1.0
+	// client, or `printf ... | sol nc`).
+	for _, viaSocks := range []bool{true, false} {
+		var hc net.Conn
+		var err error
+		if viaSocks {
+			hc, _ = socksDial(t, st.Proxy, host, laterPort)
+		} else if hc, err = ncDial(b, host, laterPort); err != nil {
+			t.Fatal(err)
+		}
+		if hc == nil {
+			t.Fatal("no connection")
+		}
+		msg := bytes.Repeat([]byte("half-close "), 1000)
+		_ = hc.SetDeadline(time.Now().Add(30 * time.Second))
+		if _, err := hc.Write(msg); err != nil {
+			t.Fatal(err)
+		}
+		if err := sold.CloseWrite(hc); err != nil {
+			t.Fatalf("half-close: %v", err)
+		}
+		if got, err := io.ReadAll(hc); err != nil || !bytes.Equal(got, msg) {
+			t.Fatalf("after a half-close (socks %v): %d of %d bytes, %v", viaSocks, len(got), len(msg), err)
+		}
+		hc.Close()
+	}
+
+	// A port that is not a service: refused. Non-Solnet destinations: refused, never dialed.
+	if _, code := socksDial(t, st.Proxy, host, otherPort); code != 5 {
+		t.Fatalf("socks to a port that is not a service: reply %d, want 5 (refused)", code)
+	}
+	if _, err := ncDial(b, host, otherPort); !errors.Is(err, sol.ErrUnavailable) {
+		t.Fatalf("nc to a port that is not a service: %v", err)
+	}
+	for _, h := range []string{"127.0.0.1", "example.com", "localhost", "fd00::1"} {
+		if _, code := socksDial(t, st.Proxy, h, echoPort); code != 2 {
+			t.Fatalf("socks to %s: reply %d, want 2 (not allowed)", h, code)
+		}
+		if _, err := ncDial(b, h, echoPort); !errors.Is(err, sol.ErrBadRequest) {
+			t.Fatalf("nc to %s: %v", h, err)
+		}
+	}
+
+	// Removing the service cuts the open connection and refuses new ones.
+	open, err := ncDial(b, host, echoPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echoCheck(t, open, 1000)
+	if err := admin(t, c)("DELETE", "/admin/v1/services/echo", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !cut(open) {
+		t.Fatal("the connection survived removing the service")
+	}
+	open.Close()
+	if _, err := ncDial(b, host, echoPort); err == nil {
+		t.Fatal("connected to a removed service")
+	}
+	if err := admin(t, c)("POST", "/admin/v1/services", sold.Service{Name: "echo", Port: echoPort}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Solnet off on C cuts the open connection and refuses new ones.
+	open, err = ncDial(b, host, echoPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echoCheck(t, open, 1000)
+	solnetCall(t, c, "sol.solnet.set", map[string]any{"state": "off"})
+	if !cut(open) {
+		t.Fatal("the connection survived Solnet off on C")
+	}
+	open.Close()
+	if _, err := ncDial(b, host, echoPort); !errors.Is(err, sol.ErrUnavailable) {
+		t.Fatalf("nc with Solnet off on C: %v", err)
+	}
+	if _, code := socksDial(t, st.Proxy, host, echoPort); code != 4 {
+		t.Fatalf("socks with Solnet off on C: reply %d, want 4 (unreachable)", code)
+	}
+	eventually(t, "B shows C unreachable", func() bool { return !reachable(t, b, c.DeviceID()) })
+
+	// On again: reachable again.
+	solnetCall(t, c, "sol.solnet.set", map[string]any{"state": "on"})
+	eventually(t, "B reaches C again", func() bool { return reachable(t, b, c.DeviceID()) })
+	again, err := ncDial(b, host, echoPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echoCheck(t, again, 1000)
+	again.Close()
+}
+
+// TestSolnetRemovedDevice: removing C from the signed list cuts B's open connection to it.
+func TestSolnetRemovedDevice(t *testing.T) {
+	a := startNode(t, sold.InitOptions{Name: "Alice", Device: "manager"}, nil)
+	b, c := joinNode(t, a, nil), joinNode(t, a, nil)
+	eventually(t, "every signed list has three devices", func() bool {
+		return len(b.Devices()) == 3 && len(c.Devices()) == 3
+	})
+	for _, d := range []*sold.Daemon{a, b, c} {
+		solnetCall(t, d, "sol.solnet.set", map[string]any{"state": "on"})
+	}
+	echoPort := echoServer(t)
+	if err := admin(t, c)("POST", "/admin/v1/services", sold.Service{Name: "echo", Port: echoPort}, nil); err != nil {
+		t.Fatal(err)
+	}
+	host, _ := self(t, c)
+	eventually(t, "B reaches C", func() bool { return reachable(t, b, c.DeviceID()) })
+	open, err := ncDial(b, host, echoPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echoCheck(t, open, 4096)
+	if err := admin(t, a)("DELETE", "/admin/v1/devices/"+c.DeviceID(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !cut(open) {
+		t.Fatal("the connection survived removing C from the list")
+	}
+	open.Close()
+	eventually(t, "B's list drops C", func() bool { return len(b.Devices()) == 2 })
+	if _, err := ncDial(b, host, echoPort); err == nil {
+		t.Fatal("connected to a removed device")
+	}
+}
+
+// TestSolnetContactRefused: a contact whose session with me is live, and with whom I share
+// the very service, cannot open the Solnet stream: it is closed without a byte.
+func TestSolnetContactRefused(t *testing.T) {
+	alice := startNode(t, sold.InitOptions{Name: "Alice", Device: "laptop"}, nil)
+	bob := startNode(t, sold.InitOptions{Name: "Bob", Device: "desktop"}, nil)
+	pairNodes(t, alice, bob)
+	waitSession(t, bob, alice)
+	for _, d := range []*sold.Daemon{alice, bob} {
+		solnetCall(t, d, "sol.solnet.set", map[string]any{"state": "on"})
+	}
+	echoPort := echoServer(t)
+	if err := admin(t, alice)("POST", "/admin/v1/services", sold.Service{Name: "echo", Port: echoPort, People: []string{bob.PersonID()}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "Bob learns of the service", func() bool { return offered(t, bob, alice.PersonID(), "echo") })
+	dev, _ := identity.ParseID(alice.DeviceID())
+	ss, ok := bob.Sessions.Session(dev)
+	if !ok {
+		t.Fatal("no session")
+	}
+	conn, err := ss.Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	req, _ := http.NewRequest(http.MethodGet, "http://peer"+sold.SolnetPath, nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "sol-stream")
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if err := req.Write(conn); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := bufio.NewReader(conn).Read(make([]byte, 1)); n != 0 || err == nil {
+		t.Fatalf("the contact's Solnet stream got %d bytes (%v), want it closed unanswered", n, err)
+	}
+	// Bob's own Solnet has no route to Alice's device: she is not on his list.
+	_, aliceAddr := self(t, alice)
+	if _, err := ncDial(bob, aliceAddr, echoPort); err == nil {
+		t.Fatal("Bob reached Alice's device over Solnet")
+	}
+	if p := netip.MustParseAddr(aliceAddr); !p.Is6() {
+		t.Fatal("not IPv6")
+	}
+}

@@ -181,6 +181,21 @@ export function agentCommand(name, keyPath) {
   return { here: `sol do --as-agent ${q(name)} <app>.<action>`, elsewhere: `SOL_AGENT_KEY=${q(keyPath)} sol do <app>.<action>` };
 }
 
+/** The default port of the Solnet SOCKS5 proxy (daemon.DefaultSolnetProxy). */
+export const SOLNET_PROXY_PORT = 1055;
+
+/**
+ * The commands that reach one of my devices over Solnet in user mode: ssh through `sol nc`, and
+ * curl through the SOCKS5 proxy (when it is on). Host names are DNS labels plus `.sol`; the
+ * caller escapes the text before it reaches the DOM.
+ */
+export function solnetCommands(host, proxy) {
+  return {
+    ssh: `ssh -o ProxyCommand='sol nc %h %p' ${host}`,
+    curl: proxy ? `curl --socks5-hostname ${proxy} http://${host}:PORT/` : '',
+  };
+}
+
 /** The marker the daemon puts in place of a secret argument (sdk/go/sol.Redacted). */
 export const REDACTED = '••••';
 

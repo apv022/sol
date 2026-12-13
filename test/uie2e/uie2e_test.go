@@ -199,6 +199,11 @@ func TestSolAppAgainstRealDaemon(t *testing.T) {
 	if !anyHas(devices.Rows, "laptop", "This device") {
 		t.Errorf("Devices rows %v", devices.Rows)
 	}
+	// Solnet on the Devices page: user mode, the proxy switch, and the shared services my other
+	// devices reach over it (the Sharing page's list, not a list of its own).
+	if !anyHas(devices.Rows, "Solnet on this device", "user mode") || !anyHas(devices.Rows, "Proxy") || !anyHas(devices.Rows, "blog", "Port 8080") {
+		t.Errorf("Devices rows %v lack the Solnet section", devices.Rows)
+	}
 	if !anyHas(sharing.Rows, "blog", "Port 8080") {
 		t.Errorf("Sharing rows %v lack the blog service", sharing.Rows)
 	}

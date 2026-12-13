@@ -10,26 +10,27 @@ import (
 // are stable and inside the person's /48, and resolve finds a device by name, address or ID.
 func TestSolnetDirectory(t *testing.T) {
 	d := testDaemon(t)
-	if st := d.solnetStatus(); st.Enabled || len(st.Devices) != 0 || st.Routing != "not_implemented" {
+	on := true
+	if st := d.solnetStatus(); st.Enabled || len(st.Devices) != 0 || st.Routing != "off" {
 		t.Fatalf("default status = %+v, want off and not routing", st)
 	}
 	if _, err := d.resolveSolnet("anything"); err == nil {
 		t.Fatal("resolve worked with Solnet off")
 	}
-	if res, err := d.setSolnet(true, true); err != nil || d.solnetStatus().Enabled {
+	if res, err := d.setSolnet(&on, nil, true); err != nil || d.solnetStatus().Enabled {
 		t.Fatalf("dry run changed state: %v %v", res, err)
 	}
-	if _, err := d.setSolnet(true, false); err != nil {
+	if _, err := d.setSolnet(&on, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	st := d.solnetStatus()
-	if !st.Enabled || len(st.Devices) != 1 {
+	if !st.Enabled || len(st.Devices) != 1 || st.Routing != "user" || st.Address != st.Devices[0].Address {
 		t.Fatalf("enabled status = %+v", st)
 	}
 	me := st.Devices[0]
 	prefix := netip.MustParsePrefix(st.Prefix)
 	addr := netip.MustParseAddr(me.Address)
-	if prefix.Bits() != 48 || !prefix.Contains(addr) || addr.As16()[0] != 0xfd || !me.This || !me.Online {
+	if prefix.Bits() != 48 || !prefix.Contains(addr) || addr.As16()[0] != 0xfd || !me.This || !me.Online || !me.Reachable {
 		t.Fatalf("device %+v not a ULA in %s", me, st.Prefix)
 	}
 	if !strings.HasSuffix(me.Host, ".sol") || len(strings.TrimSuffix(me.Host, ".sol")) > 63 {

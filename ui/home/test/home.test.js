@@ -1,7 +1,7 @@
 // Tests for the Sol app's pure helpers and the admin client's request shapes (stub fetch).
 import { test, assert } from '../../kit/testing.js';
 import { createAdmin, AdminError } from '../admin.js';
-import { greeting, greetingFor, clockText, msToNextMinute, relTime, minutesLeft, bytes, appIconSpec, parseRoute, toMs, hueOf, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, agentScopes, agentCommand, AGENT_NAME_RE, callText, REDACTED } from '../util.js';
+import { greeting, greetingFor, clockText, msToNextMinute, relTime, minutesLeft, bytes, appIconSpec, parseRoute, toMs, hueOf, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, agentScopes, agentCommand, AGENT_NAME_RE, callText, REDACTED, solnetCommands, SOLNET_PROXY_PORT } from '../util.js';
 
 const at = (h, m = 0) => new Date(2026, 10, 19, h, m, 0, 0);
 
@@ -110,9 +110,21 @@ test('admin requests: Solnet goes through the sol.solnet.set action', async () =
   const a = createAdmin({ fetch: s.fetch });
   await a.setSolnet(true);
   await a.setSolnet(false);
-  assert.deepEqual(s.calls.map((c) => `${c.method} ${c.url}`), ['POST /admin/v1/actions/call', 'POST /admin/v1/actions/call']);
+  await a.setSolnetProxy(1055);
+  await a.setSolnetProxy(0);
+  assert.ok(s.calls.every((c) => `${c.method} ${c.url}` === 'POST /admin/v1/actions/call'));
   assert.deepEqual(s.calls[0].body, { action: 'sol.solnet.set', args: { state: 'on' } });
   assert.deepEqual(s.calls[1].body, { action: 'sol.solnet.set', args: { state: 'off' } });
+  assert.deepEqual(s.calls[2].body, { action: 'sol.solnet.set', args: { proxy: 1055 } });
+  assert.deepEqual(s.calls[3].body, { action: 'sol.solnet.set', args: { proxy: 0 } });
+});
+
+test('solnetCommands: ssh through sol nc, curl through the proxy only when it is on', () => {
+  const c = solnetCommands('laptop-0123abcd.sol', '127.0.0.1:1055');
+  assert.equal(c.ssh, "ssh -o ProxyCommand='sol nc %h %p' laptop-0123abcd.sol");
+  assert.equal(c.curl, 'curl --socks5-hostname 127.0.0.1:1055 http://laptop-0123abcd.sol:PORT/');
+  assert.equal(solnetCommands('x.sol', '').curl, '');
+  assert.equal(SOLNET_PROXY_PORT, 1055);
 });
 
 test('admin requests: transports and per-person privacy', async () => {
