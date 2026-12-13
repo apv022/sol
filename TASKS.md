@@ -17,8 +17,8 @@ tests run with a temporary HOME.
 ## Next
 
 - **Verify beta.7 on real phones:** the APK was smoke-tested only by running its x86_64 node
-  on desktop (all five bundled apps start); install it on the Pixel and check upgrade from
-  beta.6, the bundled apps and Raygent's demo mode.
+  on desktop (the bundled apps start, and separately installed Raygent opens from Sol); install it on the Pixel and check upgrade from
+  the previous beta, the bundled apps and Raygent's external launch.
 - **Channels UI:** Get apps and Updates on the Apps page; Settings > Apps shows each app's
   channel, version, policy and Rollback (the actions and admin endpoints exist).
 
@@ -89,7 +89,9 @@ over raising the 15 s `eventually`.
 
 ## Raygent as an external Sol app
 
-- [ ] Follow the existing external-app discovery and launch path used by Raypass and Raychat for Raygent's separately installed Sol-connected APK. Voice and native microphone handling belong to Raygent, not Sol Mobile's WebView. Verify launch, pairing, phone-to-host chat, upgrade continuity, and no duplicate entries before retiring the bundled integration. Keep old data and a working path during the transition. See [Raygent distribution tasks](https://github.com/apv022/raygent/blob/master/TASKS.md#distribution-separately-installed-sol-native).
+**Release rule:** Do not bundle, vendor, or pin Raygent into Sol releases, starting with beta 8. Raygent ships separately; Sol only discovers and launches it.
+
+- [ ] Follow the existing external-app discovery and launch path used by Raypass and Raychat for Raygent's separately installed Sol-connected APK. Voice and native microphone handling belong to Raygent, not Sol Mobile's WebView. Remove the built-in registration, dependency pin, and bundled release checks. Verify external launch, pairing, phone-to-host chat, and upgrade continuity without duplicate entries; preserve old user data and document migration. See [Raygent distribution tasks](https://github.com/apv022/raygent/blob/master/TASKS.md#distribution-separately-installed-sol-native).
 
 ## Notes voice memos in the Sol bundle
 
@@ -104,8 +106,7 @@ over raising the 15 s `eventually`.
 - Sibling devices without the manager (fix/offline-siblings): three devices, manager off,
   transfers both ways over a phone hotspot.
 - Bluetooth LE early link and Wi-Fi Direct: two Android 10+ phones.
-- The bundled default apps and Raygent on the Android build (APK not yet built since the
-  extraction).
+- The bundled default apps in the Android build and external Raygent discovery/launch.
 
 ## Post-quantum follow-ups ([design/PQ_IDENTITY.md](design/PQ_IDENTITY.md))
 
