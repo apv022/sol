@@ -100,15 +100,47 @@ func (p *peerBook) keep(kr *identity.Keyring, cache *identity.Cache, contacts *f
 }
 
 // put remembers a peer's bundle (session.Config.OnBundle: everything verified and new).
-func (p *peerBook) put(b identity.Bundle) {
+func (p *peerBook) put(b identity.Bundle) { _ = p.putAll([]identity.Bundle{b}) }
+
+// putAll snapshots verified peer state in one atomic write. Callbacks may finish
+// out of order, including a handshake from a device still on an older list.
+func (p *peerBook) putAll(bundles []identity.Bundle) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	id := identity.ID(b.Endpoints.Device.Ref())
-	raw := b.Marshal()
-	if bytes.Equal(p.m[id], raw) {
-		return
+	next := make(map[string][]byte, len(p.m))
+	for id, raw := range p.m {
+		next[id] = raw
 	}
-	p.m[id] = raw
-	out, _ := json.Marshal(p.m)
-	_ = fsutil.WriteFileAtomic(p.path, out, 0o600)
+	changed := false
+	for _, b := range bundles {
+		id := identity.ID(b.Endpoints.Device.Ref())
+		raw := b.Marshal()
+		if bytes.Equal(next[id], raw) {
+			continue
+		}
+		if old, err := identity.ParseBundle(next[id]); err == nil {
+			switch {
+			case b.Person.Seq < old.Person.Seq:
+				continue
+			case b.Person.Seq == old.Person.Seq && b.Devices.Seq < old.Devices.Seq:
+				continue
+			case b.Person.Seq == old.Person.Seq && b.Devices.Seq == old.Devices.Seq && b.Endpoints.Seq <= old.Endpoints.Seq:
+				continue
+			}
+		}
+		next[id] = raw
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	out, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := fsutil.WriteFileAtomic(p.path, out, 0o600); err != nil {
+		return err
+	}
+	p.m = next
+	return nil
 }

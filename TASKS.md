@@ -9,6 +9,21 @@ separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each 
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
+## Beta 8 candidate checkpoint (2026-12-13)
+
+`8790d3c` is on origin/main. Local make check passed for that commit; GitHub Ubuntu then
+failed TestRestartKeepsIdentityCache (a removed device stayed removed, but the latest list
+sequence was not durable). The same CI run also failed macOS TestSolnetRemovedDevice while
+waiting for the siblings to establish reachability, before removal; Windows and vuln passed.
+The macOS failure remains open; do not classify it as fixed by the restart change.
+Local, unpushed fix snapshots the verified cache after callbacks
+settle at shutdown and keeps late callbacks from regressing a peer entry. Focused restart
+test passed 35 repetitions with -race; the out-of-order peer write test passed with -race.
+The debug APK and Linux binary are built from 8790d3c, before this local fix. They are not a
+signed in-place beta 7 upgrade candidate. Notes/Tasks have tested local phone-header
+switcher changes but are not yet pinned. Raygent legacy Android chat import and signed
+upgrade remain unverified. No releases or tags published.
+
 ## Beta 8 ship plan
 
 - [ ] Make the Sol app switcher reachable from every bundled app. Use the existing launcher in the sidebar where it fits and a visible header entry on small screens or in apps without a sidebar. Do not duplicate each app’s own navigation. Verify switching from Files, Notes, Tasks, and Calendar on desktop and Android, including Back and discovery of separately installed apps.

@@ -978,6 +978,13 @@ func (d *Daemon) Close() error {
 	if d.Sessions != nil {
 		_ = d.Sessions.Close()
 	}
+	// A verified bundle can already be visible in the cache when shutdown cuts
+	// off its persistence callback. Save the final verified view before exit.
+	if d.peers != nil && d.Cache != nil {
+		if err := d.peers.putAll(d.Cache.Bundles()); err != nil {
+			d.log.Warn("saving peer cache", "err", err)
+		}
+	}
 	d.seenMu.Lock()
 	d.saveLastSeenLocked()
 	d.seenClosed = true
