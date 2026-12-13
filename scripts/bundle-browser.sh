@@ -14,4 +14,6 @@ for id in files notes tasks calendar; do
   if [ -d "$dir/testdata" ]; then ln -s "$dir/testdata" "$dest"; fi
 done
 go build -o "$tmp/browser" ./cmd/browsertest
-(cd "$tmp" && ./browser apps/files/test apps/notes/test apps/tasks/test apps/calendar/test)
+# Every suite an app ships: test/ and any test/<name>/ with its own index.html.
+suites=$(cd "$tmp" && for d in apps/*/test apps/*/test/*/; do [ -f "$d/index.html" ] && echo "${d%/}"; done)
+(cd "$tmp" && ./browser $suites)

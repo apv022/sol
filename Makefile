@@ -28,9 +28,13 @@ check:                ## must pass before a ticket is done
 fmt:
 	gofmt -w .
 
+# Browser suites run in one fixed zone (it has a DST change, which date tests rely on) and in a
+# Firefox profile with no network (scripts/test-firefox.sh). SOL_BROWSER overrides the browser.
+BROWSER_ENV := TZ=America/Los_Angeles SOL_BROWSER="$${SOL_BROWSER:-$(CURDIR)/scripts/test-firefox.sh}"
+
 browser-test:         ## browser JS suites in headless Firefox (no Node)
-	go run ./cmd/browsertest
-	sh scripts/bundle-browser.sh
+	$(BROWSER_ENV) go run ./cmd/browsertest
+	$(BROWSER_ENV) sh scripts/bundle-browser.sh
 
 ui-e2e:               ## the Sol app against two real daemons in headless Firefox (SOL_UI_SHOTS=dir saves screenshots)
 	SOL_UI_E2E=1 go test -count=1 -v ./test/uie2e
