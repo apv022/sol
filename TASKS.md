@@ -154,10 +154,16 @@ over raising the 15 s `eventually`.
 - **Virtual network (Tailscale-like):** Solnet user mode is built; system mode next (§Solnet).
 - **Agent:** design draft in design/apps/AGENT.md with four open questions for APV (name/repo, web
   tools in v1, default key scope, voice). Build only after APV answers.
-- **Music sharing app:** APV wants it next after the agent. See the design checklist below.
+- **Music sharing app:** APV wants it next after the agent. Goal: peer-to-peer Spotify alternative; see the design checklist below.
 - **Profile:** the app API has no avatar field yet (note in API.md).
 
-## Peer-to-peer music app (after Raygent)
+## Peer-to-peer Spotify alternative (after Raygent)
+
+The product is a peer-to-peer music service that can replace Spotify for daily listening, not a SolDrive file player. Reuse Sol's SDK, sharing, and transport underneath; discovery and playback are first-class music experiences.
+
+- [ ] Design opt-in public artist pages and a discoverable distributed catalog for authorized releases. Listeners can discover and play music from artists they do not already know, without pairing individually or browsing a filesystem. Keep private releases private and no auto-resharing from listeners.
+- [ ] Build the everyday listening experience: artist/album/track search, release pages, follow, playlists, liked tracks/library, queue, background playback and lock-screen controls. Support opt-in artist/anchor hosting for catalog and track availability without introducing a mandatory central media host.
+
 
 - [ ] Build a separate Sol SDK app with a Go backend and small HTML/CSS/JS player. Add native audio controls for mobile background playback. Artists publish authorized recordings and metadata in a Sol feed and share it explicitly through existing Sol sharing. Keep the original FLAC or supported audio/video file immutable and content-addressed; no new peer transport or central upload service.
 - [ ] Use Sol blob Range reads for playback, seeking and resumable buffering. Preserve the lossless original over Tor. If the connection is too slow, offer “buffer first” or an optional separately published smaller listening copy with a clear quality label; do not silently transcode. Test an interrupted slow transfer and an offline source; consider artist-selected anchors for availability.
