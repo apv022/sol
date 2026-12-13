@@ -332,12 +332,14 @@ type Daemon struct {
 	wg         sync.WaitGroup // background goroutines (the theme watcher, the folder measurement)
 	folder     folderSize     // cached size of the synced folder (foldersize.go)
 
-	mu       sync.Mutex
-	online   map[string]int       // person ID -> live sessions
-	since    map[string]time.Time // device ID -> when its live session came up
-	lastSeen map[string]time.Time // device or person ID -> when its last session ended (persisted: lastseen.json)
-	seenMu   sync.Mutex           // serializes lastseen.json writes (saveLastSeen)
-	settle   *time.Timer          // the second endpoint check after a network change
+	mu         sync.Mutex
+	online     map[string]int       // person ID -> live sessions
+	since      map[string]time.Time // device ID -> when its live session came up
+	lastSeen   map[string]time.Time // device or person ID -> when its last session ended (persisted: lastseen.json)
+	seenMu     sync.Mutex           // orders last-seen updates, writes and final flush
+	seenDirty  bool                 // unsaved changes (seenMu)
+	seenClosed bool                 // final flush completed (seenMu)
+	settle     *time.Timer          // the second endpoint check after a network change
 
 	netMu sync.Mutex // serializes refreshEndpoints with itself and Close
 
@@ -765,18 +767,27 @@ func (d *Daemon) onSession(s *session.Session) {
 	go d.ports.push(s)
 	defer func() {
 		now := time.Now().UTC()
+		d.markSeen(did, pid, now)
+		last := false
+		if p.Relation == session.Contact {
+			d.mu.Lock()
+			d.online[pid]--
+			last = d.online[pid] == 0
+			d.mu.Unlock()
+		}
 		// A session replaced by a newer one (a better path, the tie-break) is not the device
 		// going away: the new session's onSession already reported it up.
 		if cur, ok := d.Sessions.Session(p.Device); ok && cur != s {
-			d.markSeen(did, pid, now)
 			return
 		}
 		d.mu.Lock()
 		delete(d.since, did)
 		d.mu.Unlock()
-		d.markSeen(did, pid, now)
 		if d.ctx.Err() != nil {
 			return
+		}
+		if last {
+			d.API.PersonChanged(pid)
 		}
 		down := false
 		si.Up = &down
@@ -794,18 +805,6 @@ func (d *Daemon) onSession(s *session.Session) {
 		if first {
 			d.API.PersonChanged(pid)
 		}
-		defer func() {
-			d.mu.Lock()
-			d.online[pid]--
-			last := d.online[pid] == 0
-			d.mu.Unlock()
-			if cur, ok := d.Sessions.Session(p.Device); ok && cur != s {
-				last = false // replaced, not gone: its successor counts itself
-			}
-			if last && d.ctx.Err() == nil {
-				d.API.PersonChanged(pid)
-			}
-		}()
 	}
 	d.Rep.Attach(s)
 }
@@ -920,15 +919,19 @@ func (d *Daemon) Close() error {
 		d.Host.Close()
 	}
 	d.closeExternalAPI()
-	if d.apiSrv != nil {
-		_ = d.apiSrv.Close()
-	}
 	if d.near != nil {
 		d.near.Close()
 	}
 	if d.Sessions != nil {
 		_ = d.Sessions.Close()
-		d.saveLastSeen() // the sessions that just ended (markSeen no longer writes)
+	}
+	d.seenMu.Lock()
+	d.saveLastSeenLocked()
+	d.seenClosed = true
+	d.seenMu.Unlock()
+	// sol stop treats loss of the admin API as shutdown. Keep it up through the final write.
+	if d.apiSrv != nil {
+		_ = d.apiSrv.Close()
 	}
 	if d.nodeLn != nil {
 		_ = d.nodeLn.Close()
@@ -963,36 +966,58 @@ func (d *Daemon) Close() error {
 // the daemon is closing, sessions ending only update memory: Close saves once, so nothing is
 // written into the data directory after Close returns.
 func (d *Daemon) markSeen(did, pid string, at time.Time) {
+	d.seenMu.Lock()
+	defer d.seenMu.Unlock()
+	if d.seenClosed {
+		return
+	}
 	d.mu.Lock()
-	d.lastSeen[did], d.lastSeen[pid] = at, at
+	for _, id := range []string{did, pid} {
+		if at.After(d.lastSeen[id]) {
+			d.lastSeen[id] = at
+			d.seenDirty = true
+		}
+	}
 	d.mu.Unlock()
 	if d.ctx.Err() == nil {
-		d.saveLastSeen()
+		d.saveLastSeenLocked()
 	}
 }
 
-// saveLastSeen writes lastseen.json (0600, atomically). seenMu orders the snapshots and the
-// writes together, so an older snapshot never overwrites a newer file.
-func (d *Daemon) saveLastSeen() {
-	d.seenMu.Lock()
-	defer d.seenMu.Unlock()
+// saveLastSeenLocked writes changed times atomically with seenMu held.
+func (d *Daemon) saveLastSeenLocked() {
+	if !d.seenDirty {
+		return
+	}
 	d.mu.Lock()
 	b, _ := json.Marshal(d.lastSeen)
 	d.mu.Unlock()
 	if err := fsutil.WriteFileAtomic(filepath.Join(d.dir, "lastseen.json"), b, 0o600); err != nil {
 		d.log.Warn("saving last seen", "err", err)
+		return
 	}
+	d.seenDirty = false
 }
 
 // forgetSeen drops the last-seen times of ids (an unpaired contact and its devices, a removed
 // device): what the rest of the daemon forgets is not kept on disk either.
 func (d *Daemon) forgetSeen(ids ...string) {
+	d.seenMu.Lock()
+	defer d.seenMu.Unlock()
+	if d.seenClosed {
+		return
+	}
 	d.mu.Lock()
 	for _, id := range ids {
-		delete(d.lastSeen, id)
+		if _, ok := d.lastSeen[id]; ok {
+			delete(d.lastSeen, id)
+			d.seenDirty = true
+		}
 	}
 	d.mu.Unlock()
-	d.saveLastSeen()
+	if d.ctx.Err() == nil {
+		d.saveLastSeenLocked()
+	}
 }
 
 // DefaultFilesEnv names the synced folder of a new setup, before ~/SolDrive. The Windows

@@ -104,8 +104,8 @@ type Config struct {
 	// OnSession, if set, is called (in its own goroutine) for every session
 	// that comes up and wins the tie-break, e.g. to start feed replication
 	// over it. It should return once the session is Retired: long-lived
-	// streams then move to the session that replaced it (whose OnSession
-	// call starts them again).
+	// streams then move to the session that replaced it. Close waits for
+	// running callbacks after retiring their sessions.
 	OnSession func(*Session)
 	Log       *slog.Logger
 }
@@ -760,7 +760,7 @@ func (m *Manager) start(conn net.Conn, weCalled bool, peer Peer, caller identity
 	m.log.Info("session up", "peer", short(peer.Device), "relation", peer.Relation, "caller", short(caller),
 		"path", path.Transport, "why", path.Reason)
 	if m.cfg.OnSession != nil {
-		go m.cfg.OnSession(s)
+		m.goBG(func() { m.cfg.OnSession(s) })
 	}
 	// Tell the peer this device's current bundle. Changes are pushed only to sessions open at the
 	// time, and the tie-break for two simultaneous dials retires one session for another, so
