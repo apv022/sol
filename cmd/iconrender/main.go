@@ -2,10 +2,10 @@
 // cannot rasterize SVG and the daemon must serve PNGs (a web app manifest needs them, as do
 // Android shortcuts), so the PNGs are rendered once here and committed.
 //
-// For every apps/<id>/ with a UI it opens a page of the kit's own icon (the glyph and hue
+// For every app.json passed on the command line it opens a page of the kit's own icon (the glyph and hue
 // ui/home/util.js appIconSpec picks, drawn like <sol-app-icon>, full bleed) in headless Firefox
 // at 192 and 512 px and screenshots it, and has the page post back the matching SVG. For the Sol
-// app it renders ui/home/icon.svg. Output: apps/<id>/ui/icon.svg, icon-192.png, icon-512.png and
+// app it renders ui/home/icon.svg. Output: <app>/ui/icon.svg, icon-192.png, icon-512.png and
 // ui/home/icon-192.png, icon-512.png. Run it from the repository root with `make icons`.
 //
 // The browser is $SOL_BROWSER, else ~/.local/opt/firefox/firefox, else firefox on PATH.
@@ -96,7 +96,7 @@ func run() error {
 	defer srv.Close()
 	addr := ln.Addr().String()
 
-	manifests, _ := filepath.Glob("apps/*/app.json")
+	manifests := os.Args[1:]
 	for _, m := range manifests {
 		var mf struct {
 			ID string `json:"id"`

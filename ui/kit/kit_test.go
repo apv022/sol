@@ -3,6 +3,7 @@ package kit
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -37,10 +38,7 @@ var rgbColour = regexp.MustCompile(`\b(rgba?|hsla?)\(`)
 
 // App UI stylesheets style through tokens only: a hard-coded colour would ignore the theme.
 func TestAppCSSUsesTokensOnly(t *testing.T) {
-	files, err := filepath.Glob("../../apps/*/ui/*.css")
-	if err != nil || len(files) < 2 {
-		t.Fatalf("expected app stylesheets, got %v %v", files, err)
-	}
+	files := appFiles(t, "*.css")
 	// The Sol app too, except its wallpapers: art with raw colours by design.
 	home, _ := filepath.Glob("../home/*.css")
 	for _, f := range home {
@@ -144,11 +142,12 @@ var inlineStyle = regexp.MustCompile(`(?i)\sstyle\s*=|<style[\s>]`)
 // carry a style attribute or a <style> element. element.style (CSSOM) is fine.
 func TestNoInlineStyles(t *testing.T) {
 	var files []string
-	for _, g := range []string{"*.js", "*.html", "../home/*.js", "../home/*.html", "../../apps/*/ui/*.js", "../../apps/*/ui/*.html",
+	for _, g := range []string{"*.js", "*.html", "../home/*.js", "../home/*.html",
 		"../../sdk/js/*.js", "../../internal/daemon/*.go"} {
 		m, _ := filepath.Glob(g)
 		files = append(files, m...)
 	}
+	files = append(files, appFiles(t, "*.js", "*.html")...)
 	if len(files) < 10 {
 		t.Fatalf("too few UI files: %v", files)
 	}
@@ -166,4 +165,26 @@ func TestNoInlineStyles(t *testing.T) {
 			}
 		}
 	}
+}
+
+// appFiles checks exactly the app revisions selected by this build, including
+// local go.work overrides. A missing module or UI must fail the check.
+func appFiles(t *testing.T, patterns ...string) []string {
+	t.Helper()
+	var files []string
+	for _, id := range []string{"files", "notes", "tasks", "calendar"} {
+		b, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/apv022/sol-"+id).Output()
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		dir := strings.TrimSpace(string(b))
+		for _, pattern := range patterns {
+			matches, err := filepath.Glob(filepath.Join(dir, "ui", pattern))
+			if err != nil || len(matches) == 0 {
+				t.Fatalf("missing %s in %s: %v", pattern, dir, err)
+			}
+			files = append(files, matches...)
+		}
+	}
+	return files
 }
