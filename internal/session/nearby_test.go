@@ -198,9 +198,6 @@ func TestBLEPathAndSession(t *testing.T) {
 	eventually(t, "connected", func() bool { _, ok := a.m.Session(bd); return ok })
 	bleA, bleB := withBLE(t, a, clA), withBLE(t, b, clB)
 
-	if a.m.NoteBLE(make([]byte, 32), "ble:00") {
-		t.Fatal("a BLE hint for a device that isn't kept")
-	}
 	if !a.m.NoteBLE(bd, transport.BLEAddr(bd)) {
 		t.Fatal("BLE hint refused")
 	}
@@ -221,13 +218,25 @@ func TestBLEPathAndSession(t *testing.T) {
 	delete(a.m.links, string(bd))
 	a.m.mu.Unlock()
 
-	// No IP path any more: a BLE link carries the session.
+	// Deliver the only available link before its keeper starts, as can happen at startup.
 	clA.Stop()
 	clB.Stop()
-	if s, ok := a.m.Session(bd); ok {
-		s.Close()
-	}
+	a.m.Forget(bd)
+	a.m.mu.Lock()
+	delete(a.m.bleHints, string(bd)) // discard the ranking hint from above
+	a.m.mu.Unlock()
+	noted := make(chan bool, 1)
+	bleA.OnLink = func(addr string) { noted <- a.m.NoteBLE(bd, addr) }
 	relayBLE(t, bleA, bleB, bd)
+	select {
+	case woke := <-noted:
+		if woke {
+			t.Fatal("link woke a keeper before one was started")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiting for the BLE transport to report the link")
+	}
+	a.m.Keep(bp, bd)
 	var s *Session
 	eventually(t, "a session over BLE", func() bool {
 		var ok bool
