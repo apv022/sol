@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,7 +33,19 @@ func TestMain(m *testing.M) {
 	replicate.RetryMin = 20 * time.Millisecond
 	replicate.RetryMax = 200 * time.Millisecond
 	apphost.RestartMin = 50 * time.Millisecond
-	m.Run()
+	// Bundled apps (Raygent) find their folders through $HOME: a test node must never read or
+	// write the developer's real ~/SolDrive or config.
+	home, err := os.MkdirTemp("", "sol-e2e-home-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("HOME", home)
+	os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	os.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+	os.Setenv("SOL_NO_BROWSER", "1")
+	code := m.Run()
+	os.RemoveAll(home)
+	os.Exit(code)
 }
 
 // daemon is one device: keyring, feed store with the contacts, shares,
