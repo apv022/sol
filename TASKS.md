@@ -65,9 +65,9 @@ release gate for replacing Tailscale. In APV's latest Devices screen, Homelab is
 Open for APV: the proxy refuses everyone on macOS (no same-user check there yet; `sol nc`
 works); decide whether to add a socket-owner lookup for macOS or a proxy password.
 
-**Beta 8 feature target (APV): usable Solnet, not just the preview directory.** Ship implemented, smoke-tested pieces behind opt-in controls; unfinished system modes or the full device matrix do not block the beta. Deeper coverage gates promotion out of beta and Tailscale cutover, not beta 8.
+**Beta 8 implementation gate (APV): ship working Solnet, not a partial preview.** Do not defer Linux system routing, `.sol` name resolution, Android VPN routing, or access to explicitly published Sol services from ordinary SSH/Git clients. Keep it opt-in and smoke-test the shipped path. APV will do the broader real-device testing during the beta; the full device matrix is not a pre-release gate.
 - [ ] Finish opt-in Linux system routing and `.sol` resolution plus the opt-in Android VPN flow described above. Verify normal SSH/Git clients can reach an explicitly published Sol service by name, without per-app proxy configuration in system mode. Keep the existing service access boundary.
-- [ ] On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
+- [ ] **During the beta (APV):** On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
 ## Test hygiene
 
