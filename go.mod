@@ -4,9 +4,9 @@ go 1.27.5
 
 require (
 	github.com/apv022/raygent v0.1.0-beta.5.0.20261213042312-e9b033b2995c
-	github.com/apv022/sol-calendar v0.0.0-20261213060038-520abd575e9f
+	github.com/apv022/sol-calendar v0.0.0-20261213064118-635c4a23adba
 	github.com/apv022/sol-files v0.0.0-20261213060315-cfe61469f7a8
-	github.com/apv022/sol-notes v0.0.0-20261213043016-8df0a7a34101
+	github.com/apv022/sol-notes v0.0.0-20261213053929-e5c6c2382178
 	github.com/apv022/sol-tasks v0.0.0-20261213043018-1764e28ab775
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
 )

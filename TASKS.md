@@ -67,8 +67,6 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
   `--files <tmp>` logged `/home/apv/SolDrive/Raygent/config.toml` (it reads `$HOME/SolDrive`).
   Nothing was written there (checked 2026-12-12), but until fixed, run manual daemons with a
   temporary `HOME`. Fix in raygent (use the files path Sol passes) and pin it.
-- **`make ui-e2e` with a temporary HOME** fails here with "the page never reported", also on
-  the committed app.js; the new Devices-page Solnet assertions in test/uie2e are unrun.
 
 `ubudev` (localhost:7777 on APV's VM) is APV's live node, paired as a contact: never run tests
 against it. Use temp data dirs and `SOL_NO_BROWSER=1`.
@@ -78,25 +76,15 @@ against it. Use temp data dirs and `SOL_NO_BROWSER=1`.
 Prove a fix with `go test -race -count=50` (also `GOMAXPROCS=2`); never by relaxing an
 assertion or timeout alone.
 
-1. **`TestFallbackAndReturn` (internal/session/paths_test.go), all OSes.** "timed out waiting
-   for a session over tor" (no Tor session within 10 s after direct is refused) and "path states:
-   []" (the Tor session reports "best path" but the dialing side has no failure record for
-   direct). Suspects: session draining (053c5a2), hedged dialing, the tie-break.
-   Instrumentation from an earlier investigation is on branch `wip/fallback-flake`.
-2. **`TestChannels` (internal/e2e/channels_test.go), Linux: "no earlier version of demo is
-   kept".** Seen once. The rollback probably runs before the update that keeps a version
-   finished.
-3. **`make ui-e2e` on APV's VM (2026-12-12):** the self-test reports six CSP "inline"
-   violations (1 script-src-elem, 5 style-src-elem, empty sample) on the pushed main as well,
-   and `--screenshot` with SOL_UI_SHOTS hangs at the first shot. Cause: a system policy in
-   /etc/firefox/policies force-installs Dark Reader and uBlock into every fresh profile, and Dark
-   Reader injects inline styles. `make browser-test` now uses scripts/test-firefox.sh (no network
-   beyond localhost); test/uie2e still needs the same. Not in CI.
-4. ML-DSA under `-race` slows every test that signs a lot; prefer waiting for a real condition
-   over raising the 15 s `eventually`.
+ML-DSA under `-race` slows every test that signs a lot; prefer waiting for a real condition
+over raising the 15 s `eventually`.
 
 ## Verify on real devices
 
+- Android Notes voice memos: deny microphone access, then allow it, record, review,
+  attach, reopen and play back on both devices. Check cancellation on navigation.
+- Android Calendar Day and Week: scroll, swipe, long-press and drag to create,
+  move and resize. Verify Done restores scrolling and changes sync.
 - Sibling devices without the manager (fix/offline-siblings): three devices, manager off,
   transfers both ways over a phone hotspot.
 - Bluetooth LE early link and Wi-Fi Direct: two Android 10+ phones.

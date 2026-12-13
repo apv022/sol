@@ -92,6 +92,10 @@ one VPN slot.
 
 ### Permissions
 
+Notes asks for microphone access when you start recording a voice memo. You can
+deny it and keep editing notes. Only the local Notes page can request audio capture
+through Sol’s WebView. Camera capture is disabled.
+
 Internet; foreground service and notifications (the running notification and the Inbox
 notifications above); network state (to notice Wi-Fi/cellular switches); calendar, only if you
 turn on calendar sync; Nearby devices (Android 13+; location below), only if you turn on Wi-Fi

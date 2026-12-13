@@ -11,6 +11,7 @@ import android.provider.MediaStore;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -60,6 +61,9 @@ final class SolWeb {
 
     WebView web;
     private ValueCallback<Uri[]> chooser;
+    private static final int REQ_MIC = 6;
+    private PermissionRequest microphone;
+    private boolean microphonePrompt;
     private String afterLogin;
     /** The URL of the top-level page, kept for the bridge (which runs off the UI thread). */
     private volatile String pageUrl;
@@ -199,7 +203,7 @@ final class SolWeb {
             }
 
             @Override
-            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { pageUrl = url; }
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { finishMicrophone(false); pageUrl = url; }
 
             @Override
             public void doUpdateVisitedHistory(WebView v, String url, boolean reload) { pageUrl = url; }
@@ -215,6 +219,33 @@ final class SolWeb {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (microphonePrompt || !canRecord(request)) {
+                    request.deny();
+                    return;
+                }
+                microphone = request;
+                if (act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    finishMicrophone(true);
+                    return;
+                }
+                microphonePrompt = true;
+                try {
+                    act.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                } catch (RuntimeException e) {
+                    microphonePrompt = false;
+                    finishMicrophone(false);
+                }
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (microphone == request) microphone = null;
+                // Keep the prompt reserved until Android returns its result.
+            }
+
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (chooser != null) chooser.onReceiveValue(null);
@@ -240,6 +271,7 @@ final class SolWeb {
     /** Removes and destroys the WebView (the Sol app's reset, or the activity going away). */
     void destroy() {
         if (web == null) return;
+        finishMicrophone(false);
         root.removeView(web);
         web.destroy();
         web = null;
@@ -379,11 +411,33 @@ final class SolWeb {
         return false;
     }
 
-    /** Hands a file picker's result to the page that asked. */
-    /** The activity's onRequestPermissionsResult: finishes turning calendar sync on, or tells the page it stayed off. */
+    private boolean canRecord(PermissionRequest request) {
+        return web != null && !act.isFinishing() && !act.isDestroyed() && web.isShown()
+                && request.getOrigin() != null && NotesAudio.allowed(web.getUrl(),
+                request.getOrigin().toString(), NodeService.PORT, request.getResources(),
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+    }
+
+    private void finishMicrophone(boolean allowed) {
+        PermissionRequest request = microphone;
+        microphone = null;
+        if (request == null) return;
+        if (allowed && canRecord(request)) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else {
+            request.deny();
+        }
+    }
+
+    /** Activities forward Android permission results here. */
     void permissionsResult(int req, int[] grants) {
         boolean ok = grants.length > 0;
         for (int g : grants) ok &= g == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (req == REQ_MIC) {
+            microphonePrompt = false;
+            finishMicrophone(ok);
+            return;
+        }
         if (req == REQ_WIFI_DIRECT) {
             if (ok) setWifiDirect(true);
             else wifiDirectChanged(false, "the Nearby devices permission was refused");
@@ -478,6 +532,7 @@ final class SolWeb {
         web.evaluateJavascript("window.dispatchEvent(new CustomEvent('sol-calendar-sync',{detail:{on:" + on + "}}))", null);
     }
 
+    /** Hands a file picker's result to the page that asked. */
     void activityResult(int req, int res, Intent data) {
         if (req == REQ_FILE && chooser != null) {
             chooser.onReceiveValue(chosenFiles(res, data));
