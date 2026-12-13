@@ -148,6 +148,6 @@ assertion or timeout alone.
    lines, then the changelog section).
 5. apv022/sol-mobile is generated from `android/`: `git subtree split --prefix=android`, push
    fast-forward only to its `main` (nothing to push if `android/` did not change; last pushed at
-   65080db), then `gh release create v0.2.0-beta.N -R apv022/sol-mobile --target main` with the
+   cc15c0a for beta.7), then `gh release create v0.2.0-beta.N -R apv022/sol-mobile --target main` with the
    same APK and its SHA256SUMS. Both repos use the same version number.
 6. Download the published assets back and check them with `sha256sum -c`.
