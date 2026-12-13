@@ -1,8 +1,10 @@
-//go:build android
+//go:build linux
 
 package daemon
 
-// On Android an app can create an interface only through VpnService, which needs the user's
+// On Android (the Sol app's shell: SOL_ANDROID_SHELL=1, whichever GOOS built the node; the
+// emulator's x86_64 node is a linux/amd64 binary) an app can create an interface only through
+// VpnService, which needs the user's
 // consent in an activity. The Sol app (android/ SolnetVpn) asks, establishes the VPN with only
 // my /48 routed and the resolver address as its DNS, and hands the interface's file descriptor
 // to the node over a Unix socket in the node's private data dir (solnet-vpn.sock). The node
@@ -25,8 +27,6 @@ import (
 // androidRouter waits for the VPN service: Up is pending until it hands the interface over.
 type androidRouter struct{}
 
-func newSolnetRouter(*Daemon) SolnetRouter { return androidRouter{} }
-
 // Up is pending: the interface comes from the VPN service (attachVPN).
 func (androidRouter) Up(netip.Addr, netip.Prefix, netip.Addr) (tun.Device, string, string, error) {
 	return nil, "", "", errSolnetPending
@@ -40,6 +40,9 @@ const SolnetVPNSocket = "solnet-vpn.sock"
 
 // startSolnetVPN listens for the VPN service's interface until the daemon stops.
 func (d *Daemon) startSolnetVPN() {
+	if !androidShell() {
+		return
+	}
 	path := filepath.Join(d.dir, SolnetVPNSocket)
 	_ = os.Remove(path)
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
@@ -115,6 +118,9 @@ func (d *Daemon) vpnHandoff(c *net.UnixConn) {
 	}
 	answer(d.attachVPN(dev, ups))
 }
+
+// androidShell reports whether the node runs under the Sol Android app.
+func androidShell() bool { return os.Getenv("SOL_ANDROID_SHELL") == "1" || isAndroid() }
 
 // sameUID reports whether the peer of c runs as this process's user (the Sol app's uid).
 func sameUID(c *net.UnixConn) bool {

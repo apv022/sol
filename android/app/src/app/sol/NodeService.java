@@ -226,6 +226,8 @@ public class NodeService extends Service {
                         // Wi-Fi Direct starts if it is switched on.
                         wifiDirect.nodeReady();
                         ble.nodeReady();
+                        // Solnet system routing comes back if it is wanted and still allowed.
+                        SolnetVpn.nodeReady(this);
                     }
                 }
             }

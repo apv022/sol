@@ -119,6 +119,15 @@
             android:name=".InboxReceiver"
             android:exported="false" />
 
+        <!-- Solnet system routing: a VPN for only my /48 (SolnetVpn). -->
+        <service
+            android:name=".SolnetVpn"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".NodeService"
             android:exported="false"

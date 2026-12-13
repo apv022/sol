@@ -51,6 +51,7 @@ final class SolWeb {
     static final int REQ_WIFI_DIRECT = 4;
     /** The Bluetooth permissions request (ble(true)). */
     static final int REQ_BLE = 5;
+    static final int REQ_VPN = 7;
 
     private final Activity act;
     private final FrameLayout root;
@@ -472,6 +473,37 @@ final class SolWeb {
     }
 
     /**
+     * The Solnet system routing switch: on asks for the VPN consent first (once), then starts
+     * SolnetVpn, which hands the interface to the node; off stops it, which turns system routing
+     * off in the node (closing the interface). The outcome is a "sol-solnet-vpn" event.
+     */
+    void setSolnetVpn(boolean on) {
+        SolnetVpn.listener = this::solnetVpnChanged;
+        android.content.Context app = act.getApplicationContext();
+        if (!on) {
+            app.startService(new Intent(app, SolnetVpn.class).setAction(SolnetVpn.ACTION_STOP));
+            return;
+        }
+        Intent consent = android.net.VpnService.prepare(act);
+        if (consent != null) {
+            act.startActivityForResult(consent, REQ_VPN);
+            return;
+        }
+        app.startService(new Intent(app, SolnetVpn.class).setAction(SolnetVpn.ACTION_START));
+    }
+
+    /** Tells the page how the Solnet VPN switch went. */
+    void solnetVpnChanged(boolean on, String error) {
+        act.runOnUiThread(() -> {
+            if (web == null) return;
+            String u = web.getUrl();
+            if (u == null || !isLocal(Uri.parse(u))) return;
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('sol-solnet-vpn',{detail:{on:" + on
+                    + ",error:" + org.json.JSONObject.quote(error == null ? "" : error) + "}}))", null);
+        });
+    }
+
+    /**
      * The Wi-Fi Direct switch: on asks for the permission it needs first (Nearby devices on
      * Android 13+, location below), then runs `sol do sol.nearby --wifi_direct on|off`; the
      * outcome arrives as a "sol-wifi-direct" event on window (detail.on, detail.error).
@@ -534,6 +566,11 @@ final class SolWeb {
 
     /** Hands a file picker's result to the page that asked. */
     void activityResult(int req, int res, Intent data) {
+        if (req == REQ_VPN) {
+            if (res == android.app.Activity.RESULT_OK) setSolnetVpn(true);
+            else solnetVpnChanged(false, "the VPN permission was not given");
+            return;
+        }
         if (req == REQ_FILE && chooser != null) {
             chooser.onReceiveValue(chosenFiles(res, data));
             chooser = null;
@@ -656,6 +693,19 @@ final class SolWeb {
          * once whether the request was taken; the outcome is a "sol-wifi-direct" event on window
          * (detail.on, detail.error).
          */
+        /**
+         * The Solnet "System routing" switch: true asks Android for the VPN permission once, then
+         * starts the VPN (only my /48, the node's .sol resolver) and hands it to the node; false
+         * turns it off. Answers at once whether the request was taken; the outcome is a
+         * "sol-solnet-vpn" event on window (detail.on, detail.error).
+         */
+        @android.webkit.JavascriptInterface
+        public boolean solnetVpn(boolean on) {
+            if (!local()) return false;
+            act.runOnUiThread(() -> setSolnetVpn(on));
+            return true;
+        }
+
         @android.webkit.JavascriptInterface
         public boolean wifiDirect(boolean on) {
             if (!local()) return false;

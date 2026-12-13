@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build linux
 
 package daemon
 
@@ -31,9 +31,13 @@ const (
 // linuxRouter installs sol0.
 type linuxRouter struct{ d *Daemon }
 
-func newSolnetRouter(d *Daemon) SolnetRouter { return linuxRouter{d: d} }
-
-func (d *Daemon) startSolnetVPN() {}
+// newSolnetRouter: the Android app's VPN under its shell, sol0 elsewhere.
+func newSolnetRouter(d *Daemon) SolnetRouter {
+	if androidShell() {
+		return androidRouter{}
+	}
+	return linuxRouter{d: d}
+}
 
 // Up creates sol0 with addr/48 (the kernel adds exactly the /48 route for it) and points
 // systemd-resolved's ~sol domain at the resolver.

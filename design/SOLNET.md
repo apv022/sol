@@ -76,6 +76,10 @@ on exposes nothing new; `sol service add ssh 22` makes
   the interface to the node over `solnet-vpn.sock` in its private data dir (same uid only);
   other names are forwarded to the phone's resolvers, and Sol's own traffic stays outside the
   VPN.
+  The router is chosen at run time from the app's shell (SOL_ANDROID_SHELL=1), because the
+  emulator's x86_64 node is a linux/amd64 binary. The VPN calls `allowFamily(AF_INET)`: a VPN
+  that configures no IPv4 otherwise blocks IPv4 for every app. "System routing" in Settings >
+  Devices asks for the consent once; another VPN taking over (onRevoke) turns it off.
 - **macOS.** Not built: `not_implemented`, user mode works.
 - **Status.** `routing` is `system` while the interface is attached; `system`, `system_error`,
   `interface`, `resolver` and `dns` say the rest.

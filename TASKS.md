@@ -80,6 +80,31 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
 
 **Beta 8 implementation gate (APV): ship working Solnet, not a partial preview.** Do not defer Linux system routing, `.sol` name resolution, Android VPN routing, or access to explicitly published Sol services from ordinary SSH/Git clients. Keep it opt-in and smoke-test the shipped path. APV will do the broader real-device testing during the beta; the full device matrix is not a pre-release gate.
 - [ ] Finish opt-in Linux system routing and `.sol` resolution plus the opt-in Android VPN flow described above. Verify normal SSH/Git clients can reach an explicitly published Sol service by name, without per-app proxy configuration in system mode. Keep the existing service access boundary.
+  **Status 2026-12-13: all three routing modes and the resolver are implemented** (ca96879 core,
+  93b62e1 daemon + Linux sol0 + Android node side, and the commit adding android/ SolnetVpn and
+  the Settings > Devices "System routing" switch). Checks: make check green; make browser-test
+  171 (headless Chromium via a wrapper for browsertest's Firefox flags); android/test/run.sh 5
+  suites; `GOMAXPROCS=2 go test -race -count=10 -run TestSolnet ./internal/e2e/` green.
+  **Shipped-path smoke, Android emulator (x86_64 debug APK, Android 14, real VpnService TUN):**
+  a desktop node (user mode, direct transport) published a throwaway repo through `git daemon`
+  on 127.0.0.1 as `sol service add git`; the phone node joined it, Solnet on, System routing on
+  through the real consent dialog. From the phone's shell: `ping6 desk-….sol` resolved through
+  the system resolver to the Solnet resolver and answered; the git protocol over `nc` returned
+  the fixture's exact head for refs/heads/main; desk's non-service UI port was refused; IPv4
+  and normal names still worked (forwarded). tun0 carried only the /48 and the device address.
+  Switching it off removed tun0 and every route; the .sol name and the service then failed and
+  normal networking stayed. Found and fixed by that run: the emulator node is linux/amd64 (router
+  chosen at run time now), and a v6-only VPN blocked IPv4 for every app (allowFamily).
+  **Blocked here: Linux sol0 on a real kernel.** This VM has no CAP_NET_ADMIN and unprivileged
+  user namespaces are disabled (kernel.apparmor_restrict_unprivileged_userns=1), so neither a TUN
+  nor a network-namespace test can run. Covered instead by the e2e test with an injected router
+  and TestRouteConflict; without permission the status says exactly
+  `sudo setcap cap_net_admin+ep <sol binary>` and user mode stays (checked live).
+  **Next action (APV, desktop, 5 min):** `sudo setcap cap_net_admin+ep $(command -v sol)`, restart
+  Sol, `sol do sol.solnet.set --system on`, then from a plain shell `ssh <device>.sol` and
+  `git ls-remote git://<device>.sol/<repo>` against a published service; then `--system off` and
+  check `ip -6 route | grep fd` is empty and `resolvectl status sol0` is gone. Not tested
+  anywhere yet: Android onRevoke (another VPN taking over), arm64 phone, macOS (not built).
 - [ ] **During the beta (APV):** On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
 ## Android: Share to another app (bridge done 2026-12-13, pin not bumped)

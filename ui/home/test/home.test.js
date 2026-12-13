@@ -112,11 +112,15 @@ test('admin requests: Solnet goes through the sol.solnet.set action', async () =
   await a.setSolnet(false);
   await a.setSolnetProxy(1055);
   await a.setSolnetProxy(0);
+  await a.setSolnetSystem(true);
+  await a.setSolnetSystem(false);
   assert.ok(s.calls.every((c) => `${c.method} ${c.url}` === 'POST /admin/v1/actions/call'));
   assert.deepEqual(s.calls[0].body, { action: 'sol.solnet.set', args: { state: 'on' } });
   assert.deepEqual(s.calls[1].body, { action: 'sol.solnet.set', args: { state: 'off' } });
   assert.deepEqual(s.calls[2].body, { action: 'sol.solnet.set', args: { proxy: 1055 } });
   assert.deepEqual(s.calls[3].body, { action: 'sol.solnet.set', args: { proxy: 0 } });
+  assert.deepEqual(s.calls[4].body, { action: 'sol.solnet.set', args: { system: 'on' } });
+  assert.deepEqual(s.calls[5].body, { action: 'sol.solnet.set', args: { system: 'off' } });
 });
 
 test('solnetCommands: ssh through sol nc, curl through the proxy only when it is on', () => {

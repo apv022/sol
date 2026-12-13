@@ -88,6 +88,8 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     setSolnet: (enabled) => post('actions/call', { action: 'sol.solnet.set', args: { state: enabled ? 'on' : 'off' } }),
     /** Sets the Solnet SOCKS5 proxy port on 127.0.0.1 (0 turns it off). */
     setSolnetProxy: (port) => post('actions/call', { action: 'sol.solnet.set', args: { proxy: port } }),
+    /** Turns Solnet system routing on or off (an interface for my /48 and the .sol resolver). */
+    setSolnetSystem: (on) => post('actions/call', { action: 'sol.solnet.set', args: { system: on ? 'on' : 'off' } }),
     backup: () => get('backup'),
     confirmBackup: () => post('backup/confirm'),
     agents: () => get('agents'),

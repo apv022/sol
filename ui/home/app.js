@@ -478,13 +478,19 @@ const seg = (key, opts, cur) => html`<div class="segmented" role="group">${opts.
 const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], ['slate', 'Slate']];
 
 // Solnet (design/SOLNET.md): this device's opt-in private network with my other devices. User
-// mode: programs reach my devices through the SOCKS5 proxy and `sol nc` (no interface yet). My
-// devices reach only this device's shared services (the Sharing page), never anything else.
+// mode: programs reach my devices through the SOCKS5 proxy and `sol nc`; system routing (opt-in,
+// the OS's permission once) adds an interface for only my /48 and a .sol resolver, so every
+// program does. My devices reach only this device's shared services (the Sharing page), never
+// anything else.
 function solnetView(network) {
   if (!network) return '';
   const on = network.enabled, devs = list(network.devices), svcs = list(network.services);
-  const routing = network.routing === 'user' ? 'Running in user mode: programs reach your devices through the proxy below or sol nc. No system network interface yet.'
+  const routing = network.routing === 'system' ? 'Running: every program on this device reaches your devices by their .sol names.'
+    : network.routing === 'user' ? 'Running in user mode: programs reach your devices through the proxy below or sol nc.'
     : network.routing === 'error' ? `Not running: ${network.detail || 'the network stack did not start'}.` : '';
+  const sysSub = network.routing === 'system' ? html`Interface <code>${network.interface}</code>, only <code>${network.prefix}</code>. Names: ${network.resolver || 'not set'}.`
+    : network.system && network.system_error ? `Not running: ${network.system_error}`
+    : 'Lets ssh, git and browsers reach your devices by .sol name with no proxy. Routes only your private network, never other traffic. Needs the system\'s permission once.';
   const reach = (d) => d.this ? 'Here' : d.reachable ? `Reachable over Solnet${d.path ? ` (${d.path})` : ''}`
     : d.online ? 'Connected, but Solnet is off there' : 'Not connected';
   const row = (d) => {
@@ -506,6 +512,8 @@ function solnetView(network) {
       <input type="checkbox" role="switch" data-solnet aria-label="Solnet on this device" ${on ? raw('checked') : ''}></div>
     ${on ? html`<div data-item><span class="grow">Proxy<span class="row-sub wraps">${proxySub}</span></span>
       <input type="checkbox" role="switch" data-solnet-proxy aria-label="Solnet proxy" ${proxyOn ? raw('checked') : ''}></div>` : ''}
+    ${on ? html`<div data-item><span class="grow">System routing<span class="row-sub wraps">${sysSub}</span></span>
+      <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${network.system ? raw('checked') : ''}></div>` : ''}
     ${on ? devs.map(row) : ''}</div>
     ${on ? html`<h3 class="group-title">Shared services reachable over Solnet</h3><div class="list">${svcs.length
       ? svcs.map((v) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${v.name}</span><span class="row-sub">Port ${v.port}</span></span></div>`)
@@ -574,6 +582,7 @@ function bleRow() {
 }
 // The shell answers a switch (after the permission prompt) with these events.
 addEventListener('sol-wifi-direct', (e) => { if (e.detail?.error) toast(e.detail.error, { kind: 'error' }); draw(); });
+addEventListener('sol-solnet-vpn', (e) => { if (e.detail?.error) toast(e.detail.error, { kind: 'error' }); load('status').then(draw); });
 addEventListener('sol-ble', (e) => { if (e.detail?.error) toast(e.detail.error, { kind: 'error' }); draw(); });
 
 function transportRows(ts) {
@@ -756,6 +765,15 @@ document.addEventListener('change', (e) => {
     t.disabled = true;
     act(async () => {
       const network = await admin.setSolnetProxy(t.checked ? SOLNET_PROXY_PORT : 0);
+      state.status = { ...state.status, solnet: network };
+    }).then(draw);
+  }
+  else if (t.dataset.solnetSystem !== undefined) {
+    // On Android the app asks for the VPN permission and hands the interface to the node.
+    if (typeof window.SolAndroid?.solnetVpn === 'function') { try { window.SolAndroid.solnetVpn(t.checked); } catch (err) { fail(err); } return; }
+    t.disabled = true;
+    act(async () => {
+      const network = await admin.setSolnetSystem(t.checked);
       state.status = { ...state.status, solnet: network };
     }).then(draw);
   }
