@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -221,5 +222,29 @@ func TestLastSeen(t *testing.T) {
 	// A second session (a redial racing the close) may end a moment later and move it on.
 	if p := person(alice2); p.Online || p.LastSeen.Before(seen) || time.Since(p.LastSeen) > time.Minute {
 		t.Fatalf("after restart: %+v, want last seen %v", p, seen)
+	}
+}
+
+func TestLastSeenShutdown(t *testing.T) {
+	alice := startNode(t, sold.InitOptions{Name: "Alice", Device: "laptop"}, nil)
+	bob := startNode(t, sold.InitOptions{Name: "Bob", Device: "desktop"}, nil)
+	pairNodes(t, alice, bob)
+	waitSession(t, alice, bob)
+	before := time.Now().UTC()
+	if err := alice.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(alice.Dir(), "lastseen.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]time.Time
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{bob.DeviceID(), bob.PersonID()} {
+		if saved[id].Before(before) {
+			t.Fatalf("last seen for %s = %v after shutdown, want at or after %v", id, saved[id], before)
+		}
 	}
 }
