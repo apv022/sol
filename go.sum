@@ -1,7 +1,3 @@
-github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
-github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/apv022/raygent v0.1.0-beta.5.0.20261213042312-e9b033b2995c h1:AmAM/s/9Xul6WUDQqunM4PdCY9Lqc3ZrzJc7El2ZjOo=
-github.com/apv022/raygent v0.1.0-beta.5.0.20261213042312-e9b033b2995c/go.mod h1:rVho5sysHfgm5eGkSNmx1hdpIVxMpKRfBDVAOSYRkkk=
 github.com/apv022/sol-calendar v0.0.0-20261213064118-635c4a23adba h1:i1i+qnJOkOKqzFXOuIQg9BRcyPVJU1WuseNTQ3Ct6XY=
 github.com/apv022/sol-calendar v0.0.0-20261213064118-635c4a23adba/go.mod h1:p5oLpa+PnQojdTMDHyjdedDaIg/PaYon24od5geki1Y=
 github.com/apv022/sol-files v0.0.0-20261213060315-cfe61469f7a8 h1:FIv5J/4veFF9xikv5s1J0ro8EIPWmPAgiXKMLr7KAKE=
@@ -18,8 +14,6 @@ golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
 golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
 golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
-golang.org/x/term v0.48.0 h1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=
-golang.org/x/term v0.48.0/go.mod h1:BRDLHCZr2SUjIeBHHpRyQeC9xzSAVbzY2rvKgafnHf4=
 golang.org/x/time v0.7.0 h1:ntUhktv3OPE6TgYxXWv9vKvUSJyIFJlyohwbkEwPrKQ=
 golang.org/x/time v0.7.0/go.mod h1:3BpzKBy/shNhVucY/MWOyx10tF3SFh9QdLuxbVysPQM=
 golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 h1:B82qJJgjvYKsXS9jeunTOisW56dUokqW/FOteYJJ/yg=

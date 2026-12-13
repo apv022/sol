@@ -154,6 +154,16 @@ over raising the 15 s `eventually`.
 
 **Release rule:** Do not bundle, vendor, or pin Raygent into Sol releases, starting with beta 8. Raygent ships separately; Sol only discovers and launches it.
 
+- [ ] **Bundled Raygent retired in source (2026-12-13, commit with this note).** `internal/builtins`
+  no longer has raygent; the go.mod pin (and BurntSushi/toml, x/term with it) is gone; Makefile and
+  CI no longer test raygent/builtin. On upgrade, `retireBuiltins` removes only a registration that
+  still says `builtin:raygent`, so Raygent's APK or package can register under its id;
+  `appdata/raygent` (chats, settings) is never touched (`TestRetiredBuiltinKeepsData`,
+  `TestRaygentIsNotBundled`). Raygent 5fbb380 reads those desktop settings from there. Still to
+  prove (emulator, then APV's phone): beta 7 → this build keeps startup, pairing and data; the
+  Raygent APK connects (its dial scope, raygent 1420d5f), appears once in the launcher, opens a
+  laptop chat and sends a harmless prompt. Android caveat: phone-local chats of the bundled copy
+  stay in Sol's app data, unused by the APK (Raygent TASKS, transition).
 - [ ] Follow the existing external-app discovery and launch path used by Raypass and Raychat for Raygent's separately installed Sol-connected APK. Voice and native microphone handling belong to Raygent, not Sol Mobile's WebView. Remove the built-in registration, dependency pin, and bundled release checks. Verify external launch, pairing, phone-to-host chat, and upgrade continuity without duplicate entries; preserve old user data and document migration. See [Raygent distribution tasks](https://github.com/apv022/raygent/blob/master/TASKS.md#distribution-separately-installed-sol-native).
 
 ## Notes voice memos in the Sol bundle

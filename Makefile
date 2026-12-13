@@ -1,4 +1,4 @@
-TEST_PACKAGES := ./... github.com/apv022/sol-files/... github.com/apv022/sol-notes/... github.com/apv022/sol-tasks/... github.com/apv022/sol-calendar/... github.com/apv022/raygent/builtin
+TEST_PACKAGES := ./... github.com/apv022/sol-files/... github.com/apv022/sol-notes/... github.com/apv022/sol-tasks/... github.com/apv022/sol-calendar/...
 
 .PHONY: icons build build-bundled fetch-tor windows check test fmt browser-test ui-e2e
 

@@ -187,6 +187,9 @@ func prepareDir(dir string, cfg *Config, builtins map[string]apphost.Builtin) er
 // an installed builtin's app.json is replaced when it changed (new actions, scopes), so an
 // upgrade needs no re-init. Apps that aren't builtins are never touched.
 func syncBuiltins(dir string, builtins map[string]apphost.Builtin) error {
+	if err := retireBuiltins(dir, builtins); err != nil {
+		return err
+	}
 	for name, bi := range builtins {
 		m, err := sol.ParseManifest(bi.Manifest)
 		if err != nil {
@@ -210,6 +213,37 @@ func syncBuiltins(dir string, builtins map[string]apphost.Builtin) error {
 			return err
 		}
 		if err := fsutil.WriteFileAtomic(filepath.Join(ad, "app.json"), bi.Manifest, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// retiredBuiltins were bundled once and now ship on their own (Raygent from beta 8).
+var retiredBuiltins = []string{"raygent"}
+
+// retireBuiltins removes the registration (apps/<id>/app.json naming "builtin:<id>") of a
+// builtin this binary no longer has, so the separately installed app can register under its id
+// without a stale entry. Its data (appdata/<id>: chats, settings) is never touched: the
+// separately installed app on this device finds it there. The person's own app under that id,
+// or one already re-registered, is left alone.
+func retireBuiltins(dir string, builtins map[string]apphost.Builtin) error {
+	for _, id := range retiredBuiltins {
+		if _, still := builtins[id]; still {
+			continue
+		}
+		ad := filepath.Join(dir, "apps", id)
+		cur, err := os.ReadFile(filepath.Join(ad, "app.json"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if m, perr := sol.ParseManifest(cur); perr != nil || m.Exec != "builtin:"+id {
+			continue
+		}
+		if err := os.RemoveAll(ad); err != nil {
 			return err
 		}
 	}

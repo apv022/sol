@@ -6,9 +6,6 @@ package builtins
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/apv022/raygent"
-	"github.com/apv022/raygent/builtin"
 	"log"
 	"os"
 	"runtime"
@@ -24,7 +21,6 @@ import (
 // All returns every builtin app by name.
 func All() map[string]apphost.Builtin {
 	return map[string]apphost.Builtin{
-		"raygent":  {Manifest: raygentManifest(), Icons: raygent.UI(), Run: runRaygent},
 		"files":    {Manifest: files.ManifestJSON, Icons: files.Icons(), Run: runFiles},
 		"notes":    {Manifest: notes.ManifestJSON, Icons: notes.Icons(), Run: runNotes},
 		"tasks":    {Manifest: tasks.ManifestJSON, Icons: tasks.Icons(), Run: runTasks},
@@ -90,29 +86,3 @@ func runCalendar(ctx context.Context, env apphost.Env) error {
 // onAndroid reports whether this sol runs inside the Android app (the node binary is built for
 // linux or android; the Android runtime always sets ANDROID_ROOT).
 func onAndroid() bool { return runtime.GOOS == "android" || os.Getenv("ANDROID_ROOT") != "" }
-
-// Keep the independently installable app's manifest intact outside this build.
-func raygentManifest() []byte {
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(raygent.ManifestJSON, &m); err != nil {
-		panic(err)
-	}
-	m["exec"] = json.RawMessage(`"builtin:raygent"`)
-	b, err := json.Marshal(m)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}
-
-func runRaygent(ctx context.Context, env apphost.Env) error {
-	api, err := sol.New(env.API, env.Token)
-	if err != nil {
-		return err
-	}
-	ln, err := apphost.Listen(env.Listen)
-	if err != nil {
-		return err
-	}
-	return builtin.Run(ctx, api, ln, env.Data)
-}
