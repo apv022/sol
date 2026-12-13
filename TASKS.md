@@ -78,8 +78,11 @@ assertion or timeout alone.
    finished.
 3. **`make ui-e2e` on APV's VM (2026-12-12):** the self-test reports six CSP "inline"
    violations (1 script-src-elem, 5 style-src-elem, empty sample) on the pushed main as well,
-   and `--screenshot` with SOL_UI_SHOTS hangs at the first shot. Sol's own files have no inline
-   script or style (ui/kit TestNoInlineStyles); suspect the newer Firefox build. Not in CI.
+   and `--screenshot` with SOL_UI_SHOTS hangs at the first shot. Cause found by the Calendar
+   pass: a system policy in /etc/firefox/policies force-installs Dark Reader and uBlock into
+   every fresh profile, and Dark Reader injects inline styles. Fix: give the test profile no
+   network beyond localhost, as sol-calendar's test/firefox.sh does (cmd/browsertest and
+   test/uie2e). Not in CI.
 4. ML-DSA under `-race` slows every test that signs a lot; prefer waiting for a real condition
    over raising the 15 s `eventually`.
 
