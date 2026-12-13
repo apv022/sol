@@ -604,6 +604,24 @@ final class SolWeb {
         }
 
         /**
+         * Files only: "Share to another app…". Fetches the one file url names (a same-origin
+         * /raw?path=… URL of the Files app, see {@link SharePolicy#request}) into bounded app
+         * cache and, once it is all there, opens the system chooser on a read-only content://
+         * URI with a temporary read grant for that file alone. Answers at once whether the request
+         * was taken (false: not the Files page, or not a URL it may ask for); progress and the
+         * outcome arrive as "sol-share-app" events on window (detail.state: fetching, ready or
+         * error, with done/total bytes or message). mime and name come from files.share_app.
+         */
+        @android.webkit.JavascriptInterface
+        public boolean shareFile(String url, String mime, String name) {
+            String req = local() ? SharePolicy.request(pageUrl, url, NodeService.PORT) : null;
+            if (req == null) return false;
+            String type = SharePolicy.mime(mime), n = SharePolicy.fileName(name);
+            act.runOnUiThread(() -> shareNative(req, type, n));
+            return true;
+        }
+
+        /**
          * Settings, "Remove Sol from this phone": after a native confirmation, erases the node's
          * data and SolDrive and returns to the welcome screen (Start new, Add to my Sol, Restore).
          */
@@ -825,6 +843,92 @@ final class SolWeb {
                 act.runOnUiThread(() -> Toast.makeText(act, "Could not open the file", Toast.LENGTH_SHORT).show());
             }
         }, "sol-open").start();
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean sharing = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Tells the Files page how "Share to another app…" is going (see Bridge.shareFile). */
+    private void shareEvent(String state, long done, long total, String message) {
+        act.runOnUiThread(() -> {
+            if (web == null) return;
+            String u = web.getUrl();
+            if (u == null || !isLocal(Uri.parse(u))) return;
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('sol-share-app',{detail:{state:"
+                    + org.json.JSONObject.quote(state) + ",done:" + done + ",total:" + total
+                    + ",message:" + org.json.JSONObject.quote(message == null ? "" : message) + "}}))", null);
+        });
+    }
+
+    /**
+     * Fetches one file of the Files app into cacheDir/share/ (one copy at a time, at most
+     * SharePolicy.MAX_BYTES), then, and only then, opens the chooser on it. req is a vetted
+     * /raw path and query (SharePolicy.request). Nothing is opened on any failure.
+     */
+    private void shareNative(String req, String type, String name) {
+        if (!sharing.compareAndSet(false, true)) { shareEvent("error", 0, 0, "Already preparing a file. Wait for it to finish."); return; }
+        String cookie = CookieManager.getInstance().getCookie("http://" + SharePolicy.FILES_HOST + ":" + NodeService.PORT + "/");
+        new Thread(() -> {
+            File tmp = null;
+            File dir = null;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + NodeService.PORT + req).openConnection();
+                c.setRequestProperty("Host", SharePolicy.FILES_HOST + ":" + NodeService.PORT);
+                if (cookie != null) c.setRequestProperty("Cookie", cookie);
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(60000);
+                File f;
+                try {
+                    int status;
+                    try { status = c.getResponseCode(); } catch (java.io.IOException e) { status = 0; }
+                    if (status != 200) { shareEvent("error", 0, 0, SharePolicy.failure(status)); return; }
+                    long total = c.getContentLengthLong();
+                    if (!SharePolicy.fits(total)) { shareEvent("error", 0, total, "This file is too large to share (the limit is " + (SharePolicy.MAX_BYTES >> 20) + " MB)."); return; }
+                    ShareProvider.prune(act, null); // one shared copy at a time
+                    dir = new File(ShareProvider.dir(act), Long.toHexString(System.nanoTime()));
+                    if (!dir.mkdirs()) throw new java.io.IOException("cannot store");
+                    f = new File(dir, name);
+                    tmp = new File(dir, name + ".part");
+                    long done = 0, last = 0;
+                    byte[] buf = new byte[64 * 1024];
+                    shareEvent("fetching", 0, total, null);
+                    try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
+                        for (int n; (n = in.read(buf)) > 0; ) {
+                            done += n;
+                            if (done > SharePolicy.MAX_BYTES) throw new java.io.IOException("too large");
+                            out.write(buf, 0, n);
+                            long now = System.currentTimeMillis();
+                            if (now - last > 200) { last = now; shareEvent("fetching", done, total, null); }
+                        }
+                    }
+                    if (total >= 0 && done != total) throw new java.io.IOException("short read");
+                    if (!tmp.renameTo(f)) throw new java.io.IOException("cannot store");
+                    tmp = null;
+                } finally {
+                    c.disconnect();
+                }
+                Uri content = ShareProvider.uri(f);
+                Intent send = new Intent(Intent.ACTION_SEND).setType(type)
+                        .putExtra(Intent.EXTRA_STREAM, content)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(android.content.ClipData.newRawUri(name, content)); // the chooser grants through the clip
+                Intent chooser = Intent.createChooser(send, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                act.runOnUiThread(() -> {
+                    try {
+                        act.startActivity(chooser);
+                        shareEvent("ready", 0, 0, null);
+                    } catch (RuntimeException e) {
+                        ShareProvider.prune(act, null);
+                        shareEvent("error", 0, 0, "No app on this phone can take this file.");
+                    }
+                });
+            } catch (Exception e) {
+                if (tmp != null) tmp.delete();
+                if (dir != null) dir.delete();
+                shareEvent("error", 0, 0, "Could not prepare the file for sharing. Try again.");
+            } finally {
+                sharing.set(false);
+            }
+        }, "sol-share").start();
     }
 
     /**

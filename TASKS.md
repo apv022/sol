@@ -69,6 +69,23 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
 - [ ] Finish opt-in Linux system routing and `.sol` resolution plus the opt-in Android VPN flow described above. Verify normal SSH/Git clients can reach an explicitly published Sol service by name, without per-app proxy configuration in system mode. Keep the existing service access boundary.
 - [ ] **During the beta (APV):** On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
+## Android: Share to another app (bridge done 2026-12-13, pin not bumped)
+
+Bridge: `SolAndroid.shareFile` + `SharePolicy` + `ShareProvider` (android/). Go half is Files'
+`files.share_app` (sol-files 0f73c1a); Sol's go.mod still pins sol-files cfe6146, so the menu entry
+does not appear in a normal Sol build until APV bumps the pin (needs APV). Tested on one x86_64
+Android 14 emulator (debug APK = this commit's android/ plus a local go.work to sol-files 0f73c1a, never
+committed): system picker (DocumentsUI) lists nested online-only and empty folders, opening
+QA/Nested/one.txt returned identical bytes and the sibling stayed local=false; Share to another
+app handed a CSV (text/csv) to a receiver app with identical bytes, cancelling the chooser left
+only the one bounded copy in cache/share, an unreachable source gave a clear error and no
+chooser, a second file (same dir, other dir, OpenProvider cache, a `..` path) was SecurityException
+for the receiver. make check passes; make browser-test PASS 171 in 8 suites; android/test/run.sh: 5 suites pass (SharePolicyTest new). Not tested: a real
+offline peer (emulator cannot fake one: the source was simulated by deleting the blob), a real
+phone, arm64. Manual phone checks: share a large online-only file over a slow link and watch the
+progress toast; share to Gmail/Drive/Messages and check the attachment name and bytes; dismiss
+the chooser and re-share; share with Sol offline.
+
 ## Test hygiene
 
 - **Bundled Raygent ignores the data directory's `files`:** a temp daemon started with

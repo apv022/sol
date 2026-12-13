@@ -168,5 +168,12 @@
             android:authorities="app.sol.open"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- The one file "Share to another app…" fetched, read-only, by per-intent grant only. -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="app.sol.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

@@ -265,6 +265,15 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   unchanged, pruned after a day) and opened in the system viewer through `OpenProvider`
   (`content://app.sol.open/...`, read-only, per-intent grant). The same URL opens once per 4 s.
 - **Page bridge** `window.SolAndroid` (answers only while the top page is a local Sol origin):
+  - `SolAndroid.shareFile(url, mime, name)` → Files only ("Share to another app…"): `SharePolicy`
+    accepts it only from the page at `files.localhost:7777` and only for one same-origin
+    `/raw?path=…` URL (optionally `v`, `download=1`; no other host, path, parameter or earlier
+    version). The shell fetches just that file into `cache/share/<id>/<name>` (at most 256 MB, one
+    copy at a time, a copy no newer share replaced is dropped after an hour or at the next
+    process start), and only when it is complete opens the system chooser on
+    `content://app.sol.share/<id>/<name>` (`ShareProvider`: not exported, read-only, per-intent
+    read grant). Progress and failures reach the page as `sol-share-app` events
+    (`detail.state` fetching / ready / error). The Go half is the `files.share_app` action.
   - `SolAndroid.isApp()` → `true` inside the Android app (`window.SolAndroid?.isApp` is truthy),
     so a page can hide what makes no sense here, such as Sign out (the app signs itself in again).
   - `SolAndroid.open(url, mime, name)` opens a file of this node in the system viewer as above;
