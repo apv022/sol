@@ -9,6 +9,11 @@ separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each 
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
+## Beta 8 ship plan
+
+- [ ] Ship as many ready features as practical in a signed beta. Before publishing, smoke-test install/upgrade from beta 7, startup, pairing/data retention, and basic sync. Do not ship known data-loss or access-control regressions. Keep unfinished or unsafe paths off, and list untested platforms and experimental features in the release notes.
+- [ ] After beta 8, use two or three more beta rounds for daily use on APV's devices, cross-network Solnet tests, and fixes before calling the release 1.0. Keep existing services available until their replacements pass.
+
 ## Next
 
 - **Verify beta.7 on real phones:** the APK was smoke-tested only by running its x86_64 node
@@ -60,7 +65,7 @@ release gate for replacing Tailscale. In APV's latest Devices screen, Homelab is
 Open for APV: the proxy refuses everyone on macOS (no same-user check there yet; `sol nc`
 works); decide whether to add a socket-owner lookup for macOS or a proxy password.
 
-**Beta 8 release gate (APV): usable Solnet, not just the preview directory.**
+**Beta 8 feature target (APV): usable Solnet, not just the preview directory.** Ship implemented, smoke-tested pieces behind opt-in controls; unfinished system modes or the full device matrix do not block the beta. Deeper coverage gates promotion out of beta and Tailscale cutover, not beta 8.
 - [ ] Finish opt-in Linux system routing and `.sol` resolution plus the opt-in Android VPN flow described above. Verify normal SSH/Git clients can reach an explicitly published Sol service by name, without per-app proxy configuration in system mode. Keep the existing service access boundary.
 - [ ] On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
@@ -88,7 +93,7 @@ over raising the 15 s `eventually`.
 
 ## Notes voice memos in the Sol bundle
 
-- [ ] Beta 8 gate: exercise [native Notes recording](https://github.com/apv022/sol-notes/blob/main/TASKS.md#beta-8-native-notes-voice-memos-on-desktop-and-android) on the actual desktop shell and real Android APK. Verify narrowly scoped microphone permission, stop/review/attach/play, and playback after sync in both directions. Use the existing Android microphone wiring on main; fix any desktop shell permission or secure-context gap found. No separate recorder or import counts as a pass.
+- [ ] Beta 8 priority: exercise [native Notes recording](https://github.com/apv022/sol-notes/blob/main/TASKS.md#beta-8-native-notes-voice-memos-on-desktop-and-android) on the actual desktop shell and real Android APK. Verify narrowly scoped microphone permission, stop/review/attach/play, and playback after sync in both directions. Use the existing Android microphone wiring on main; fix any desktop shell permission or secure-context gap found. No separate recorder or import counts as a pass.
 
 ## Verify on real devices
 
