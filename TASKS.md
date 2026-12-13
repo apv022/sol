@@ -9,21 +9,14 @@ separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each 
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
-## Beta 8 candidate checkpoint (2026-12-13)
+## Beta 8 release and device verification (2026-12-13)
 
-`8790d3c` is on origin/main. Local make check passed for that commit; GitHub Ubuntu then
-failed TestRestartKeepsIdentityCache (a removed device stayed removed, but the latest list
-sequence was not durable). The same CI run also failed macOS TestSolnetRemovedDevice while
-waiting for the siblings to establish reachability, before removal; Windows and vuln passed.
-The macOS failure remains open; do not classify it as fixed by the restart change.
-The follow-up commit snapshots the verified cache after callbacks
-settle at shutdown and keeps late callbacks from regressing a peer entry. Focused restart
-test passed 35 repetitions with -race; the out-of-order peer write test passed with -race.
-The debug APK and Linux binary are built from 8790d3c, before this local fix. They are not a
-signed in-place beta 7 upgrade candidate. Notes/Tasks phone-header switcher revisions are pinned below. Raygent legacy Android chat import and signed
-upgrade remain unverified. No releases or tags published.
+- [Sol beta 8](https://github.com/apv022/sol/releases/tag/v0.2.0-beta.8) shipped from `12b4963`; all four CI jobs passed and the published asset checksums were verified.
+- **Real Android upgrade: passed on APV's phone (user report).** APV installed the signed beta 8 APK over beta 7 and reported it worked without issues. This is one real-phone in-place upgrade; broader cross-device, VPN, picker and app-specific checks remain open. No new claim about legacy Raygent chat import.
+- Linux beta 7 → beta 8 passed on disposable paired nodes: identity, pairing and local files persisted, and a new file synced to the beta 7 peer without byte changes.
+- The earlier Ubuntu restart race was addressed by `40413d1`; the focused restart test passed 35 times under race. The exact release commit passed macOS CI as well.
 
-## Beta 8 ship plan
+## Beta 8 follow-up
 
 - [ ] Make the Sol app switcher reachable from every bundled app. Use the existing launcher in the sidebar where it fits and a visible header entry on small screens or in apps without a sidebar. Do not duplicate each app’s own navigation. Verify switching from Files, Notes, Tasks, and Calendar on desktop and Android, including Back and discovery of separately installed apps.
 
@@ -39,7 +32,6 @@ upgrade remain unverified. No releases or tags published.
   and open-list headers. Chromium checks at 320 and 360 px verify one switcher in both
   views (Notes 38 cases, Tasks 37). Native Android Back remains open across apps.
 
-- [ ] Ship as many ready features as practical in a signed beta. Before publishing, smoke-test install/upgrade from beta 7, startup, pairing/data retention, and basic sync. Do not ship known data-loss or access-control regressions. Keep unfinished or unsafe paths off, and list untested platforms and experimental features in the release notes.
 - [ ] After beta 8, use two or three more beta rounds for daily use on APV's devices, cross-network Solnet tests, and fixes before calling the release 1.0. Keep existing services available until their replacements pass.
 
 ## Next
