@@ -10,16 +10,38 @@ separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each 
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
-## Next: app updates and discovery, then beta.7
+## Next
 
-- **Updates and discovery through GitHub releases (waiting on APV's answer).** Proposed: each
-  Sol release carries a record signed by Sol's release channel key; nodes check GitHub at launch
-  and every 6 hours (an exception to rule 5 until an always-on anchor hosts the channel, with
-  GitHub kept as a mirror). Sol and its bundled apps update together: desktop auto with one-step
-  rollback, Android ask. Discovery: a signed app list in the same release, shown as Get apps.
+- **beta.7.** CHANGELOG section, desktop binaries, signed APK, sol-mobile subtree: the release
+  steps at the end of this file. Build and smoke-test the Android APK first: it has not been
+  built since the apps were extracted.
 - **Channels UI:** Get apps and Updates on the Apps page; Settings > Apps shows each app's
   channel, version, policy and Rollback (the actions and admin endpoints exist).
-- **beta.7:** after the above, a CHANGELOG section and the release steps at the end of this file.
+
+## Pinned: update channels per app (APV, 2026-12-12)
+
+Each app decides its own update channel: Raychat publishes its own, Raypass its own, and so on;
+Sol is one more publisher. Open: where a channel's records come from without an always-on node.
+APV leans to GitHub releases (record signed by the app's channel key, artifacts as release
+assets, which the record format already allows as mirrors); that means checking GitHub on a
+timer, an exception to rule 5, until a channel can be served from an anchor. Decide with APV
+before building. Bundled apps (Files, Notes, Tasks, Calendar, Raygent) update with Sol.
+
+## Solnet (design/SOLNET.md)
+
+Done: the opt-in personal directory (`sol.solnet.status|set|resolve`, Settings > Solnet):
+stable ULA addresses and `.sol` names for every listed device; routing reports
+`not_implemented`. Next, in order: (1) Linux TUN with only the personal route, gated on opt-in
+at both ends and current membership, every frame checked against its authenticated peer,
+tested in network namespaces; (2) traffic over existing Sol sessions plus an opt-in resolver,
+ssh/scp first; (3) hotspot NAT, sleep, relay and Tor fallback, Android VPN consent. Release gate
+for replacing Tailscale: real devices on separate networks with the manager off (issue 7).
+Context: APV has no anchor yet; `solarae` is a second laptop.
+
+## Test hygiene
+
+`ubudev` (localhost:7777 on APV's VM) is APV's live node, paired as a contact: never run tests
+against it. Use temp data dirs and `SOL_NO_BROWSER=1`.
 
 ## CI: intermittent failures
 

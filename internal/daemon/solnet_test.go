@@ -1,0 +1,71 @@
+package daemon
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+// TestSolnetDirectory: off by default, opt-in persists across a restart, the address and name
+// are stable and inside the person's /48, and resolve finds a device by name, address or ID.
+func TestSolnetDirectory(t *testing.T) {
+	d := testDaemon(t)
+	if st := d.solnetStatus(); st.Enabled || len(st.Devices) != 0 || st.Routing != "not_implemented" {
+		t.Fatalf("default status = %+v, want off and not routing", st)
+	}
+	if _, err := d.resolveSolnet("anything"); err == nil {
+		t.Fatal("resolve worked with Solnet off")
+	}
+	if res, err := d.setSolnet(true, true); err != nil || d.solnetStatus().Enabled {
+		t.Fatalf("dry run changed state: %v %v", res, err)
+	}
+	if _, err := d.setSolnet(true, false); err != nil {
+		t.Fatal(err)
+	}
+	st := d.solnetStatus()
+	if !st.Enabled || len(st.Devices) != 1 {
+		t.Fatalf("enabled status = %+v", st)
+	}
+	me := st.Devices[0]
+	prefix := netip.MustParsePrefix(st.Prefix)
+	addr := netip.MustParseAddr(me.Address)
+	if prefix.Bits() != 48 || !prefix.Contains(addr) || addr.As16()[0] != 0xfd || !me.This || !me.Online {
+		t.Fatalf("device %+v not a ULA in %s", me, st.Prefix)
+	}
+	if !strings.HasSuffix(me.Host, ".sol") || len(strings.TrimSuffix(me.Host, ".sol")) > 63 {
+		t.Fatalf("host %q", me.Host)
+	}
+	for _, q := range []string{me.Host, strings.ToUpper(me.Host) + ".", me.Address, me.ID} {
+		if got, err := d.resolveSolnet(q); err != nil || got.ID != me.ID {
+			t.Fatalf("resolve %q = %+v, %v", q, got, err)
+		}
+	}
+	if _, err := d.resolveSolnet("nobody.sol"); err == nil {
+		t.Fatal("resolved an unknown name")
+	}
+	dir := d.Dir()
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil || !cfg.Solnet {
+		t.Fatalf("opt-in not persisted: %+v %v", cfg.Solnet, err)
+	}
+}
+
+func TestSolnetHost(t *testing.T) {
+	suffix := []byte{0xab, 0xcd}
+	for name, want := range map[string]string{
+		"APV's Laptop": "apv-s-laptop-abcd.sol",
+		"  phone  ":    "phone-abcd.sol",
+		"日本":           "device-abcd.sol",
+		"":             "device-abcd.sol",
+	} {
+		if got := solnetHost(name, suffix); got != want {
+			t.Errorf("solnetHost(%q) = %q, want %q", name, got, want)
+		}
+	}
+	if got := solnetHost(strings.Repeat("a", 100), make([]byte, 8)); len(strings.TrimSuffix(got, ".sol")) > 63 {
+		t.Errorf("label too long: %q", got)
+	}
+}

@@ -110,7 +110,7 @@ unless `Sec-Fetch-Site` names another site; anything else needs `Origin` equal t
 session (PROTOCOL.md `POST /p/person-key`); the device must be online, else `unavailable` and the
 list is put back. `admin: false` re-signs the list without the flag and the device drops P when it
 adopts it; a device cannot demote itself (`bad_request`), and a lost or stolen admin device is cut
-off only by rotating P with the recovery words. Also `sol.devices.list` and `sol.devices.set`. `POST inbox/clear` removes every notice and answered approval except approved ones whose result
+off only by rotating P with the recovery words. Also `sol.devices.list` and `sol.devices.set`, and the Solnet directory `sol.solnet.status`, `sol.solnet.set` (on|off, this device) and `sol.solnet.resolve` (design/SOLNET.md). `POST inbox/clear` removes every notice and answered approval except approved ones whose result
 its requester has not collected yet (dismiss refuses those with `conflict`); `sol.inbox.clear`,
 `sol.inbox.dismiss`. Event data is the same object the matching GET returns (`{"id"|"name": …, "removed":
 true}` once gone; `session` adds `up`). Times are RFC 3339 strings everywhere (never unix numbers). Shapes the table leaves open, settled

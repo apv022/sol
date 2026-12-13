@@ -106,6 +106,8 @@ type Config struct {
 	// BLE: true lets the Android shell advertise, scan and link over Bluetooth LE with nearby
 	// kept devices (design/PROTOCOL.md §Nearby "Bluetooth LE"); absent means off.
 	BLE *bool `json:"ble,omitempty"`
+	// Solnet enables this device's personal Solnet directory.
+	Solnet bool `json:"solnet,omitempty"`
 }
 
 // InitOptions are the choices of a first run.

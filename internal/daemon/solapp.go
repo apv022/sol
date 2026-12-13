@@ -68,6 +68,15 @@ func solActions() ActionApp {
 			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object"}},
 		{Name: "sol.devices.list", Description: "List my devices: name, id, online, admin (holds the person key, can manage Sol), anchor, last seen",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "id", "online", "admin", "anchor", "last_seen"}},
+		{Name: "sol.solnet.status", Description: "Show the personal Solnet directory and its routing status on this device",
+			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}},
+		{Name: "sol.solnet.set", Description: "Turn the personal Solnet directory on or off on this device",
+			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents,
+			Input: &sol.Schema{Type: "object", Required: []string{"state"}, Properties: map[string]*sol.Schema{
+				"state": {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
+		{Name: "sol.solnet.resolve", Description: "Look up a listed Solnet device by its host name, address, or device ID",
+			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{
+				"device": {Type: "string"}}}},
 		// Destructive: an admin device can add and remove devices and sign for me, so an agent
 		// needs the person's approval to make one.
 		{Name: "sol.devices.set", Description: "Change one of my devices (by name or id): rename it, make it an anchor (on|off), or make it an admin that can manage Sol (on|off; it gets the person key over an end-to-end encrypted session, so it must be online). Run on an admin device",
@@ -252,6 +261,16 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		}
 	case "sol.devices.list":
 		res = d.Devices()
+	case "sol.solnet.status":
+		res = d.solnetStatus()
+	case "sol.solnet.set":
+		if res, err = d.setSolnet(args["state"] == "on", c.DryRun); err != nil {
+			return nil, true, err
+		}
+	case "sol.solnet.resolve":
+		if res, err = d.resolveSolnet(args["device"]); err != nil {
+			return nil, true, err
+		}
 	case "sol.devices.set":
 		id := args["device"]
 		var named []string

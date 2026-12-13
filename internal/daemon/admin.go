@@ -43,6 +43,7 @@ type Status struct {
 	Endpoints    []EndpointInfo   `json:"endpoints"`
 	Transports   []TransportState `json:"transports"`
 	PeerSessions []SessionInfo    `json:"peer_sessions"`
+	Solnet       solnetStatus     `json:"solnet"`
 	Sessions     []BrowserSession `json:"sessions"`
 	Storage      *Storage         `json:"storage,omitempty"`
 	PID          int              `json:"pid"`
@@ -128,7 +129,7 @@ func (d *Daemon) Status() Status {
 func (d *Daemon) status(browser string) Status {
 	st := Status{Version: Version, PID: os.Getpid(), API: d.apiURL, UI: d.UIURL(), Files: d.cfg.Files, Endpoints: []EndpointInfo{},
 		Upgrade:    d.upgradeInfo(),
-		Transports: d.Transports(), PeerSessions: []SessionInfo{}, Sessions: d.browser.list(browser)}
+		Transports: d.Transports(), PeerSessions: []SessionInfo{}, Sessions: d.browser.list(browser), Solnet: d.solnetStatus()}
 	st.Me.Person.ID, st.Me.Device.ID = d.me()
 	st.Me.Profile = d.Me()
 	if b, err := d.Keyring.Bundle(); err == nil {

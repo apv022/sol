@@ -85,6 +85,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     themeSettings: (s) => post('theme/settings', s),
     notifications: () => get('notifications'),
     setNotifications: (desktop) => post('notifications', { desktop }),
+    setSolnet: (enabled) => post('actions/call', { action: 'sol.solnet.set', args: { state: enabled ? 'on' : 'off' } }),
     backup: () => get('backup'),
     confirmBackup: () => post('backup/confirm'),
     agents: () => get('agents'),

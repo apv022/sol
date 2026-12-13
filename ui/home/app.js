@@ -52,7 +52,7 @@ async function load(key) {
   } catch (e) { if (e.status !== 401) console.warn('load', key, e.message); }
 }
 const loadAll = () => Promise.all(KEYS.map(load));
-const EVENT_KEYS = { status: ['status'], person: ['people'], device: ['devices'], session: ['status'], app: ['apps'], inbox: ['inbox'], service: ['services'], onion: ['onions'], tunnel: ['tunnels'], theme: ['theme', 'wallpapers'] };
+const EVENT_KEYS = { status: ['status'], person: ['people'], device: ['devices', 'status'], session: ['status'], app: ['apps'], inbox: ['inbox'], service: ['services'], onion: ['onions'], tunnel: ['tunnels'], theme: ['theme', 'wallpapers'] };
 
 // ---------- helpers ----------
 
@@ -476,6 +476,14 @@ const ACCENTS = ['#E8A100', '#FF6B4A', '#E0489B', '#8E5CF7', '#0A84FF', '#1FB5A0
 const seg = (key, opts, cur) => html`<div class="segmented" role="group">${opts.map(([v, l]) => html`<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`)}</div>`;
 const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], ['slate', 'Slate']];
 
+function solnetView(network) {
+  if (!network) return '';
+  return html`<section class="section"><h3 class="group-title">Solnet</h3><div class="list">
+    <div data-item><span class="grow">Personal network directory<span class="row-sub">Preview device names and addresses. Packet routing is still in development.</span></span><input type="checkbox" role="switch" data-solnet aria-label="Personal network directory" ${network.enabled ? raw('checked') : ''}></div>
+    ${network.enabled ? list(network.devices).map((d) => html`<div data-item><span class="grow"><span class="row-title">${d.name}</span><span class="row-sub wraps">${d.host} · ${d.address}</span></span></div>`) : ''}
+  </div></section>`;
+}
+
 function settingsView() {
   const s = settings(), st = state.status || {};
   const bk = state.backup || {};
@@ -508,6 +516,7 @@ function settingsView() {
     ${list(state.apps).some((a) => a.external) ? html`<section class="section"><h3 class="group-title">Connected apps</h3><div class="list">${list(state.apps).filter((a) => a.external).map((a) => html`<div data-item><span class="row-icon ext-icon">${appArt(a)}</span><span class="grow"><span class="row-title">${a.name || a.id}</span><span class="row-sub">${a.package || a.id} · ${list(a.scopes).join(', ') || 'no scopes'}</span></span><button type="button" class="danger" data-act="rm-ext-app" data-id="${a.id}" data-name="${a.name || a.id}">Remove</button></div>`)}</div>
       <p class="group-footer">Apps on this device that you allowed to use Sol. Removing one ends its access at once.</p></section>` : ''}
     <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
+    ${solnetView(st.solnet)}
     <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
     <section class="section"><h3 class="group-title">This device</h3><div class="list"><div data-item><span class="grow">Remove Sol from this device<span class="row-sub">${inApp ? 'Erases Sol and its files on this phone. You can then start new, add it to your Sol again, or restore from your backup words.' : 'Your identity is moved aside (not deleted) and the synced folder stays. You can then start new, add this computer to your Sol, or restore from your backup words.'}</span></span><button type="button" class="danger" data-act="reset">Remove…</button></div></div></section>
     <section class="section"><details class="adv"><summary class="group-title">Advanced</summary>
@@ -705,6 +714,13 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.notify !== undefined) act(async () => { state.notifications = await admin.setNotifications(t.checked); draw(); }, t.checked ? 'Notifications on' : 'Notifications off');
+  else if (t.dataset.solnet !== undefined) {
+    t.disabled = true;
+    act(async () => {
+      const network = await admin.setSolnet(t.checked);
+      state.status = { ...state.status, solnet: network };
+    }).then(draw);
+  }
   else if (t.dataset.toggle) setSetting({ [t.dataset.toggle]: t.checked ? 'on' : 'off' });
   else if (t.dataset.transport) act(async () => { await admin.setTransport(t.dataset.transport, t.checked); await load('status'); }, t.checked ? 'Turned on' : 'Turned off').then(() => draw());
   else if (t.dataset.wifidirect !== undefined) { try { window.SolAndroid.wifiDirect(t.checked); } catch (err) { fail(err); } }
