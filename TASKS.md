@@ -79,6 +79,10 @@ assertion or timeout alone.
 ML-DSA under `-race` slows every test that signs a lot; prefer waiting for a real condition
 over raising the 15 s `eventually`.
 
+## Raygent voice in the Sol bundle
+
+- [ ] Integrate [Raygent voice conversation parity](https://github.com/apv022/raygent/blob/master/TASKS.md#voice-conversation-parity) in the desktop shell and Android APK WebView once the app side is ready. Use a narrowly scoped microphone grant with an explicit start and visible mic state; revoke capture on End, exit or disconnect. Verify allow/deny, spoken turns and interruption, and a paired desktop run from a real phone. Do not count standalone Raygent or desktop browser tests as APK verification. No pin or release change until the candidate is tested.
+
 ## Verify on real devices
 
 - Android Notes voice memos: deny microphone access, then allow it, record, review,
