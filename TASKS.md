@@ -11,6 +11,8 @@ tests run with a temporary HOME.
 
 ## Beta 8 ship plan
 
+- [ ] Make the Sol app switcher reachable from every bundled app. Use the existing launcher in the sidebar where it fits and a visible header entry on small screens or in apps without a sidebar. Do not duplicate each app’s own navigation. Verify switching from Files, Notes, Tasks, and Calendar on desktop and Android, including Back and discovery of separately installed apps.
+
 - [ ] Ship as many ready features as practical in a signed beta. Before publishing, smoke-test install/upgrade from beta 7, startup, pairing/data retention, and basic sync. Do not ship known data-loss or access-control regressions. Keep unfinished or unsafe paths off, and list untested platforms and experimental features in the release notes.
 - [ ] After beta 8, use two or three more beta rounds for daily use on APV's devices, cross-network Solnet tests, and fixes before calling the release 1.0. Keep existing services available until their replacements pass.
 
@@ -49,7 +51,7 @@ Sol is one more publisher. Open: where a channel's records come from without an 
 APV leans to GitHub releases (record signed by the app's channel key, artifacts as release
 assets, which the record format already allows as mirrors); that means checking GitHub on a
 timer, an exception to rule 5, until a channel can be served from an anchor. Decide with APV
-before building. Bundled apps (Files, Notes, Tasks, Calendar, Raygent) update with Sol.
+before building. Bundled apps (Files, Notes, Tasks, Calendar) update with Sol. Raygent ships and updates separately.
 
 ## Solnet (design/SOLNET.md)
 
