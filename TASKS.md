@@ -1,57 +1,51 @@
-# Open work (handoff, 2026-12-06)
+# TASKS.md
 
-Where things stand. Start here, then [PQ_IDENTITY.md](PQ_IDENTITY.md) and PROTOCOL.md for the
-latest protocol. Released: **v0.2.0-beta.6** on apv022/sol and apv022/sol-mobile (2026-12-06,
-built from `df760ab`; `main` = `82251f4`, which reverts two later commits back to exactly that
-code, see §CI). beta.6 is a clean break: post-quantum keys (ML-DSA-87) and encryption (X25519 +
-ML-KEM-768), protocol v4, older nodes cannot connect.
+Open work for Sol. Canonical with AGENTS.md: read both first. Work on `main`, keep this list
+current in the same commit as the work, delete a task when it is done. Protocol background:
+[design/PQ_IDENTITY.md](design/PQ_IDENTITY.md) and [design/PROTOCOL.md](design/PROTOCOL.md).
 
-## CI: intermittent failures (fix these first)
+Released: **v0.2.0-beta.6** (2026-12-06; post-quantum, protocol v4). `main` since then
+(2026-12-12): Windows runs in WSL2 via Sol.exe; Files, Notes, Tasks, Calendar and Raygent are
+separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each other without
+an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
+tests run with a temporary HOME.
 
-`main` passes CI, but not every run: a rerun of the failed job usually passes. Each item below
-was seen on GitHub Actions on 2026-12-06. Find the root cause, fix, prove with
-`go test -race -count=50` (and `GOMAXPROCS=2`, the CI runners are small), never by relaxing an
-assertion or a timeout alone.
+## Next: app updates and discovery, then beta.7
 
-1. **`TestBLELink` (internal/e2e/ble_test.go:83), macOS and Windows: "timed out waiting for a
-   session over BLE".** Root cause found: `session.Manager.NoteBLE` drops a Bluetooth LE link
-   whose device has no keeper yet; a daemon that just started can learn of the link before its
-   keepers are up. ML-DSA signing at start-up is slow under `-race` (16 ms a signature on a
-   desktop, more on CI runners), which opened the window. The fix was written and then rolled
-   back at APV's request (only to get back to a known-green commit, not because it was wrong):
-   commit **`57b0778`** "Keep a Bluetooth LE link noted before its device's keeper starts"
-   (NoteBLE always records the hint for NearbyTTL; a keeper that starts later uses it; anonymous
-   contacts are still filtered out by `endpointsFor`; a test in internal/session/nearby_test.go).
-   Re-apply it with `git cherry-pick 57b0778` (it is in history, reverted by `82251f4`).
-   This is a real bug on phones too, not only a test problem.
-2. **"TempDir RemoveAll cleanup: ... directory not empty"** (TestConformance subtests,
-   TestPairPersistsPeers, TestPortSharing, TestEventsCommand), all OSes. Cause: `lastseen.json`
-   (internal/daemon/daemon.go `markSeen`/`saveLastSeen`, added in beta.6) is written after or
-   while a daemon closes. `df760ab` already stops writes once `d.ctx` is cancelled and saves once
-   in Close, but two races remain: (a) a `markSeen` that checked "not closing" just before
-   `Close` cancelled can still be writing when Close returns; (b) Close always writes, and
-   `sol stop` returns before a background daemon has exited. Commit **`cbec549`** (rolled back)
-   fixed (b) by saving in Close only when sessions ended while closing. The full fix: do the
-   closing check and the write under `seenMu` together, keep a dirty flag, and let Close take
-   `seenMu` for the final save, so no write can outlive Close. Cherry-pick `cbec549` and add that.
-3. **`TestFallbackAndReturn` (internal/session/paths_test.go), all OSes.** Older than beta.6.
-   Two symptoms: "timed out waiting for a session over tor" (no Tor session within 10 s after
-   direct is refused) and "path states: []" (the Tor session reports "best path" but the side
-   that dialed it has no failure record for direct). An earlier change only relaxed the reason
-   check; that is not a fix. Suspects: the session draining change (053c5a2: a replaced session
-   drains, `Retired()`, the keeper waits on it) changing which session is current or delaying the
-   redial; hedged dialing; the tie-break. Instrumentation from an earlier investigation is on
-   branch `wip/fallback-flake` (not for main).
-4. **`TestChannels` (internal/e2e/channels_test.go:252), Linux: "sol: not_found: no earlier
-   version of demo is kept".** Seen once on `82251f4`, passed on rerun. Not investigated: the
-   rollback finds no kept earlier version, so the update that should have kept one has probably
-   not finished (or happened twice) when the test rolls back.
+- **Updates and discovery through GitHub releases (waiting on APV's answer).** Proposed: each
+  Sol release carries a record signed by Sol's release channel key; nodes check GitHub at launch
+  and every 6 hours (an exception to rule 5 until an always-on anchor hosts the channel, with
+  GitHub kept as a mirror). Sol and its bundled apps update together: desktop auto with one-step
+  rollback, Android ask. Discovery: a signed app list in the same release, shown as Get apps.
+- **Channels UI:** Get apps and Updates on the Apps page; Settings > Apps shows each app's
+  channel, version, policy and Rollback (the actions and admin endpoints exist).
+- **beta.7:** after the above, a CHANGELOG section and the release steps at the end of this file.
 
-Also check while there: ML-DSA under `-race` makes every test that signs a lot slower; the 15 s
-`eventually` in internal/e2e may be tight on CI for other tests too. Prefer waiting for a real
-condition over raising timeouts.
+## CI: intermittent failures
 
-## Post-quantum follow-ups ([PQ_IDENTITY.md](PQ_IDENTITY.md))
+Prove a fix with `go test -race -count=50` (also `GOMAXPROCS=2`); never by relaxing an
+assertion or timeout alone.
+
+1. **`TestFallbackAndReturn` (internal/session/paths_test.go), all OSes.** "timed out waiting
+   for a session over tor" (no Tor session within 10 s after direct is refused) and "path states:
+   []" (the Tor session reports "best path" but the dialing side has no failure record for
+   direct). Suspects: session draining (053c5a2), hedged dialing, the tie-break.
+   Instrumentation from an earlier investigation is on branch `wip/fallback-flake`.
+2. **`TestChannels` (internal/e2e/channels_test.go), Linux: "no earlier version of demo is
+   kept".** Seen once. The rollback probably runs before the update that keeps a version
+   finished.
+3. ML-DSA under `-race` slows every test that signs a lot; prefer waiting for a real condition
+   over raising the 15 s `eventually`.
+
+## Verify on real devices
+
+- Sibling devices without the manager (fix/offline-siblings): three devices, manager off,
+  transfers both ways over a phone hotspot.
+- Bluetooth LE early link and Wi-Fi Direct: two Android 10+ phones.
+- The bundled default apps and Raygent on the Android build (APK not yet built since the
+  extraction).
+
+## Post-quantum follow-ups ([design/PQ_IDENTITY.md](design/PQ_IDENTITY.md))
 
 - **Upgrade on a real phone:** the in-place upgrade from an Ed25519-era data directory
   (internal/daemon/upgrade.go) is tested on desktop and in `TestUpgradeFromEd25519`, never on

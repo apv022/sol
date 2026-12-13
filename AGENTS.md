@@ -15,6 +15,8 @@ make build   # bin/sol
 make browser-test  # every */test/index.html in headless Firefox (~/.local/opt/firefox)
 ```
 
+Open work: [TASKS.md](TASKS.md).
+
 ## Rules
 
 1. **Purity.** The daemon does only what needs keys or the network, what two or more apps
@@ -48,3 +50,7 @@ make browser-test  # every */test/index.html in headless Firefox (~/.local/opt/f
     (synced feeds with CRDTs for notes, tasks and calendars; the synced folder for files and
     media), and it can always export and import a standard format (Markdown, `.ics`, the original
     files), so nothing is locked in.
+
+## Branches
+
+Default branch only (APV, 2026-12-12): no feature branches, worktrees or PRs. Pull, small green commit, push; revert on main if needed. Two files are canonical in every repo: AGENTS.md (rules; this file) and TASKS.md (open work, briefs, handoffs). Read both before starting; update TASKS.md in the same commit as the work.
