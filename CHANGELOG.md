@@ -28,7 +28,7 @@
   list a stable private IPv6 address and a `.sol` name (`sol.solnet.status`, `set`,
   `resolve`). Traffic isn't routed over it yet. design/SOLNET.md.
 - **Fixes.** A Bluetooth LE link that arrives just as Sol starts is kept instead of dropped.
-  Last-seen times are saved before Sol stops and never move backward. Built with Go 1.27.5 and
+  Last-seen times are saved before Sol stops and never move backward. Nothing writes to the data folder after Sol stops (a sync in flight could, and Tor could report ready after it was stopped). Built with Go 1.27.5 and
   golang.org/x/net 0.64.0 (security fixes in net/http, HTTP/2 and encoding/json).
 
 ## v0.2.0-beta.6 (beta)

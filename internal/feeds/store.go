@@ -96,6 +96,7 @@ type Store struct {
 
 	mu      sync.Mutex
 	closed  bool
+	writes  sync.WaitGroup // Appends and Accepts in progress: Close waits for them
 	feeds   map[string]*feed
 	devices map[string]bool     // owner|device pairs with a chain anywhere
 	dirty   map[string]struct{} // files written since the last Flush
@@ -388,6 +389,20 @@ func writeAt(path string, off int64, b []byte, sync bool) error {
 	return fh.Close()
 }
 
+// writing registers a write (Append, Accept) and returns its done func. It fails with ErrClosed
+// once Close has begun; Close waits for every registered write, so no file in the store changes
+// after Close returns (a write that took its feed just before Close used to land afterwards:
+// the signature is slow, and the daemon's data directory was then removed under it).
+func (s *Store) writing() (func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, ErrClosed
+	}
+	s.writes.Add(1)
+	return s.writes.Done, nil
+}
+
 // feed returns the in-memory feed for addr, creating it if create is set.
 func (s *Store) feed(addr string, create bool) (*feed, error) {
 	s.mu.Lock()
@@ -423,6 +438,11 @@ func (s *Store) Append(app, name string, body []byte) (Entry, error) {
 	if len(body) > MaxBodySize {
 		return Entry{}, fmt.Errorf("%w: body over 64 KiB: put it in a blob", ErrInvalid)
 	}
+	done, err := s.writing()
+	if err != nil {
+		return Entry{}, err
+	}
+	defer done()
 	addr := Address(identity.ID(me), app, name)
 	f, err := s.feed(addr, true)
 	if err != nil {
@@ -480,6 +500,11 @@ func (s *Store) Accept(w Wire) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
+	done, err := s.writing()
+	if err != nil {
+		return Entry{}, err
+	}
+	defer done()
 	f, err := s.feed(w.Feed, true)
 	if err != nil {
 		return Entry{}, err
@@ -707,10 +732,12 @@ func (s *Store) Flush() error {
 	return errors.Join(errs...)
 }
 
-// Close flushes and closes the store. Later calls fail with ErrClosed.
+// Close waits for writes in progress, then flushes and closes the store. Later calls fail with
+// ErrClosed.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
+	s.writes.Wait()
 	return s.Flush()
 }

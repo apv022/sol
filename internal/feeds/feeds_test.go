@@ -4,7 +4,10 @@ import (
 	"crypto"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -516,5 +519,53 @@ func TestViews(t *testing.T) {
 	ls2, err := NewShares(laptop, lc)
 	if err != nil || ls2.Incoming(bobID, "notes", "doc") != ModeWrite {
 		t.Fatal("incoming shares not persisted")
+	}
+}
+
+// TestCloseWaitsForWrites: Appends racing Close either finish before Close returns or fail with
+// ErrClosed; nothing in the store's directory changes after Close returns (the daemon's data
+// directory is removed or reused then: a late write made TempDir cleanup fail in CI).
+func TestCloseWaitsForWrites(t *testing.T) {
+	fx := newFixture(t)
+	dir := t.TempDir()
+	s := fx.open(fx.laptop, dir)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for n := 0; ; n++ {
+				if _, err := s.Append("notes", fmt.Sprintf("f%d", i), []byte(fmt.Sprintf(`{"n":%d}`, n))); err != nil {
+					if !errors.Is(err, ErrClosed) {
+						t.Errorf("append: %v", err)
+					}
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	time.Sleep(20 * time.Millisecond)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() map[string]int64 {
+		m := map[string]int64{}
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if fi, err := d.Info(); err == nil {
+					m[p] = fi.Size()
+				}
+			}
+			return nil
+		})
+		return m
+	}
+	before := snapshot()
+	wg.Wait()
+	if after := snapshot(); !maps.Equal(before, after) {
+		t.Fatalf("the store changed after Close returned: %d files before, %d after", len(before), len(after))
 	}
 }
