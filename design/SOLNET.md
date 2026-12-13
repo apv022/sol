@@ -45,7 +45,10 @@ signed list.
 - **What my devices reach.** `sol service` stays the one list of a device's exposed ports. An
   inbound Solnet connection to port P on my address is forwarded to `127.0.0.1:P` only while P
   is one of this device's services (never Sol's own ports), and removing or changing the service
-  cuts those connections. Turning Solnet on exposes nothing new; `sol service add ssh 22` makes
+  cuts those connections (the port's listener stays for the stack's life, because gVisor cannot
+rebind a port with connections still in TIME_WAIT: new connections to a removed service are
+accepted and closed at once; a port that never was a service gets a TCP reset). Turning Solnet
+on exposes nothing new; `sol service add ssh 22` makes
   `ssh laptop-xxxx.sol` work from my other devices. Contacts keep `sol tunnel`.
 - **Status and UI.** Routing reports `user` while the stack is up; Settings > Devices shows the
   mode, the proxy switch, a copyable ssh command per device and the shared services reachable

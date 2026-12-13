@@ -299,8 +299,13 @@ func TestSolnetUserMode(t *testing.T) {
 		t.Fatal("the connection survived removing the service")
 	}
 	open.Close()
-	if _, err := ncDial(b, host, echoPort); err == nil {
-		t.Fatal("connected to a removed service")
+	if gone, err := ncDial(b, host, echoPort); err == nil {
+		// The port's listener outlives the service (gVisor cannot rebind it while the cut
+		// connections linger), so a new connection is accepted and closed unanswered.
+		if !cut(gone) {
+			t.Fatal("a removed service still answered")
+		}
+		gone.Close()
 	}
 	if err := admin(t, c)("POST", "/admin/v1/services", sold.Service{Name: "echo", Port: echoPort}, nil); err != nil {
 		t.Fatal(err)

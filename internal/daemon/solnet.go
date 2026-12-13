@@ -286,7 +286,8 @@ type solnetNet struct {
 	routes atomic.Pointer[map[netip.Addr]string] // listed devices but this one: address -> device ID
 
 	mu        sync.Mutex
-	lns       map[int]net.Listener          // service port -> listener on my address
+	lns       map[int]net.Listener          // port -> listener on my address (kept once opened)
+	open      map[int]bool                  // ports that are services now (forwarded)
 	fwd       map[int]map[net.Conn]struct{} // service port -> forwarded connections
 	svcs      []solnetService               // the services the listeners are for
 	proxy     net.Listener                  // the SOCKS5 proxy (nil: off or failed)
@@ -353,7 +354,7 @@ func (d *Daemon) solnetApply() {
 	}
 	if d.sn == nil {
 		sn := &solnetNet{d: d, person: person, device: local, prefix: solnetPrefix(person),
-			lns: map[int]net.Listener{}, fwd: map[int]map[net.Conn]struct{}{}}
+			lns: map[int]net.Listener{}, open: map[int]bool{}, fwd: map[int]map[net.Conn]struct{}{}}
 		sn.addr = solnetAddr(sn.prefix, local)
 		sn.reroute(bundle)
 		st, err := solnet.New(solnet.Config{Addr: sn.addr, Prefix: netip.PrefixFrom(netip.AddrFrom16(sn.prefix), 48),
@@ -437,7 +438,7 @@ func (sn *solnetNet) close() {
 			c.Close()
 		}
 	}
-	sn.lns, sn.fwd = map[int]net.Listener{}, map[int]map[net.Conn]struct{}{}
+	sn.lns, sn.open, sn.fwd = map[int]net.Listener{}, map[int]bool{}, map[int]map[net.Conn]struct{}{}
 	sn.mu.Unlock()
 	sn.stack.Close()
 	sn.wg.Wait()
@@ -580,8 +581,12 @@ func (d *Daemon) solnetServicesChanged() {
 	}
 }
 
-// syncPorts listens on my address for exactly the ports of my services (never Sol's own) and
-// cuts the connections of ports that went away.
+// syncPorts makes exactly the ports of my services (never Sol's own) reachable on my address
+// and cuts the connections of ports that went away. A port's listener, once opened, stays for
+// the stack's life and is only closed to new connections (sn.open): gVisor cannot bind the port
+// again while the cut connections linger in TIME_WAIT, and wireguard-go's netstack offers no
+// address reuse, so closing it would leave a re-added service unreachable for a minute. A port
+// that was never a service has no listener and is refused with a reset.
 func (sn *solnetNet) syncPorts(svcs []Service) {
 	want := map[int]bool{}
 	var list []solnetService
@@ -598,10 +603,9 @@ func (sn *solnetNet) syncPorts(svcs []Service) {
 		return
 	}
 	sn.svcs = list
-	for port, ln := range sn.lns {
-		if !want[port] {
-			ln.Close()
-			delete(sn.lns, port)
+	for port := range sn.lns {
+		if !want[port] && sn.open[port] {
+			delete(sn.open, port)
 			for c := range sn.fwd[port] {
 				c.Close()
 			}
@@ -609,12 +613,14 @@ func (sn *solnetNet) syncPorts(svcs []Service) {
 		}
 	}
 	for port := range want {
+		sn.open[port] = true
 		if sn.lns[port] != nil {
 			continue
 		}
 		ln, err := sn.stack.Listen(uint16(port))
 		if err != nil {
 			sn.d.log.Warn("solnet: cannot listen for a service", "port", port, "err", err)
+			delete(sn.open, port)
 			continue
 		}
 		sn.lns[port] = ln
@@ -624,7 +630,7 @@ func (sn *solnetNet) syncPorts(svcs []Service) {
 }
 
 // serveService forwards each connection to port on my address to 127.0.0.1:port while the
-// port is still a service.
+// port is a service; otherwise the connection is closed at once.
 func (sn *solnetNet) serveService(port int, ln net.Listener) {
 	defer sn.wg.Done()
 	for {
@@ -635,14 +641,17 @@ func (sn *solnetNet) serveService(port int, ln net.Listener) {
 		sn.wg.Add(1)
 		go func() {
 			defer sn.wg.Done()
-			sn.forward(port, ln, c)
+			sn.forward(port, c)
 		}()
 	}
 }
 
-func (sn *solnetNet) forward(port int, ln net.Listener, c net.Conn) {
+func (sn *solnetNet) forward(port int, c net.Conn) {
 	defer c.Close()
-	if sn.d.ownPort(port) {
+	sn.mu.Lock()
+	open := sn.open[port]
+	sn.mu.Unlock()
+	if !open || sn.d.ownPort(port) {
 		return
 	}
 	var dl net.Dialer
@@ -654,7 +663,7 @@ func (sn *solnetNet) forward(port int, ln net.Listener, c net.Conn) {
 	}
 	defer local.Close()
 	sn.mu.Lock()
-	if sn.lns[port] != ln { // the service went away meanwhile
+	if !sn.open[port] { // the service went away meanwhile
 		sn.mu.Unlock()
 		return
 	}
