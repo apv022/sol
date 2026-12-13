@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0-beta.7 (beta)
 
 - **Windows runs Sol inside WSL2.** `sol-windows-amd64.exe` is now `Sol.exe`, a small launcher:
   it installs WSL if needed, sets up a private Alpine Linux for Sol, runs the same Linux build

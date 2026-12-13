@@ -4,17 +4,16 @@ Open work for Sol. Canonical with AGENTS.md: read both first. Work on `main`, ke
 current in the same commit as the work, delete a task when it is done. Protocol background:
 [design/PQ_IDENTITY.md](design/PQ_IDENTITY.md) and [design/PROTOCOL.md](design/PROTOCOL.md).
 
-Released: **v0.2.0-beta.6** (2026-12-06; post-quantum, protocol v4). `main` since then
-(2026-12-12): Windows runs in WSL2 via Sol.exe; Files, Notes, Tasks, Calendar and Raygent are
+Released: **v0.2.0-beta.7** (2026-12-12; CHANGELOG.md). Since beta.6: Windows runs in WSL2 via Sol.exe; Files, Notes, Tasks, Calendar and Raygent are
 separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each other without
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
 ## Next
 
-- **beta.7.** CHANGELOG section, desktop binaries, signed APK, sol-mobile subtree: the release
-  steps at the end of this file. Build and smoke-test the Android APK first: it has not been
-  built since the apps were extracted.
+- **Verify beta.7 on real phones:** the APK was smoke-tested only by running its x86_64 node
+  on desktop (all five bundled apps start); install it on the Pixel and check upgrade from
+  beta.6, the bundled apps and Raygent's demo mode.
 - **Channels UI:** Get apps and Updates on the Apps page; Settings > Apps shows each app's
   channel, version, policy and Rollback (the actions and admin endpoints exist).
 
