@@ -1,21 +1,21 @@
 module github.com/apv022/sol
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/apv022/raygent v0.1.0-beta.5.0.20261213024226-97707f5d13fa
-	github.com/apv022/sol-calendar v0.0.0-20261213024041-e4edca208a7a
-	github.com/apv022/sol-files v0.0.0-20261213024019-ba9e4d979ebf
-	github.com/apv022/sol-notes v0.0.0-20261213024026-f574446b3bfe
-	github.com/apv022/sol-tasks v0.0.0-20261213024145-2d5cac57598a
+	github.com/apv022/raygent v0.1.0-beta.5.0.20261213042312-e9b033b2995c
+	github.com/apv022/sol-calendar v0.0.0-20261213043020-d2c27c8de763
+	github.com/apv022/sol-files v0.0.0-20261213043014-bc75a04ce42f
+	github.com/apv022/sol-notes v0.0.0-20261213043016-8df0a7a34101
+	github.com/apv022/sol-tasks v0.0.0-20261213043018-1764e28ab775
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
 )
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/google/btree v1.1.2 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/time v0.7.0 // indirect
