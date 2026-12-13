@@ -125,6 +125,7 @@ func TestSolAppAgainstRealDaemon(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	run(t, bin, "service", "add", "--dir", a, "blog", "8080", "--http")
+	run(t, bin, "do", "--dir", a, "sol.solnet.set", "--state", "on")
 
 	login := run(t, bin, "open", "--print", "--dir", a)
 	if !strings.HasPrefix(login, "http://localhost:") {
@@ -223,6 +224,18 @@ func TestSolAppAgainstRealDaemon(t *testing.T) {
 				out := filepath.Join(dir, fmt.Sprintf("sol-app-%s-%s.png", sc.name, th))
 				c := ffRun("--screenshot", out, "--window-size", fmt.Sprintf("%d,%d", sc.w, sc.h), base+"/?shot=1&theme="+th)
 				if o, err := c.CombinedOutput(); err != nil {
+					t.Errorf("screenshot %s: %v\n%s", out, err, o)
+				}
+			}
+		}
+		// Devices with the Solnet directory on (the section under the device list).
+		for _, sc := range []struct {
+			name string
+			w, h int
+		}{{"desktop", 1280, 1000}, {"phone", 390, 1400}} {
+			for _, th := range []string{"light", "dark"} {
+				out := filepath.Join(dir, fmt.Sprintf("sol-devices-%s-%s.png", sc.name, th))
+				if o, err := ffRun("--screenshot", out, "--window-size", fmt.Sprintf("%d,%d", sc.w, sc.h), base+"/?shot=1&theme="+th+"#/devices").CombinedOutput(); err != nil {
 					t.Errorf("screenshot %s: %v\n%s", out, err, o)
 				}
 			}

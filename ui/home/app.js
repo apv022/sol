@@ -442,7 +442,8 @@ function devicesView() {
     <div class="list">${ds.map((d) => html`<button data-item data-chevron type="button" data-act="device" data-id="${d.id}"><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
       <span class="grow"><span class="row-title">${d.name}</span><span class="row-sub"><span class="${d.online ? 'dot-online' : 'dot-off'}"></span>${d.online ? 'Online' : `Last seen ${relTime(d.last_seen)}`}</span></span>
       ${d.this ? html`<span class="badge tint">This device</span>` : ''}${d.anchor ? html`<span class="badge">Anchor</span>` : ''}</button>`)}</div>
-    <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p></div>`;
+    <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
+    ${solnetView((state.status || {}).solnet)}</div>`;
 }
 
 function inboxItem(i, mini = false) {
@@ -476,12 +477,21 @@ const ACCENTS = ['#E8A100', '#FF6B4A', '#E0489B', '#8E5CF7', '#0A84FF', '#1FB5A0
 const seg = (key, opts, cur) => html`<div class="segmented" role="group">${opts.map(([v, l]) => html`<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`)}</div>`;
 const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], ['slate', 'Slate']];
 
+// Solnet (design/SOLNET.md): this device's opt-in personal network directory. A preview: names
+// and addresses are stable, but nothing is routed over them yet, and the page says so.
 function solnetView(network) {
   if (!network) return '';
-  return html`<section class="section"><h3 class="group-title">Solnet</h3><div class="list">
-    <div data-item><span class="grow">Personal network directory<span class="row-sub">Preview device names and addresses. Packet routing is still in development.</span></span><input type="checkbox" role="switch" data-solnet aria-label="Personal network directory" ${network.enabled ? raw('checked') : ''}></div>
-    ${network.enabled ? list(network.devices).map((d) => html`<div data-item><span class="grow"><span class="row-title">${d.name}</span><span class="row-sub wraps">${d.host} · ${d.address}</span></span></div>`) : ''}
-  </div></section>`;
+  const on = network.enabled, devs = list(network.devices);
+  const row = (d) => html`<div data-item><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
+    <span class="grow"><span class="row-title">${d.name}${d.this ? html` <span class="badge tint">This device</span>` : ''}</span>
+      <span class="row-sub wraps"><code>${d.host}</code></span>
+      <span class="row-sub wraps"><code>${d.address}</code> · <span class="${d.online ? 'dot-online' : 'dot-off'}"></span>${d.this ? 'Here' : d.online ? `Connected${d.path ? ` over ${d.path}` : ''}` : 'Not connected'}</span></span>
+    <button type="button" class="tinted" data-copy-solnet="${d.host}" aria-label="Copy ${d.host}">${ic('copy')}Copy name</button></div>`;
+  return html`<section class="section"><h3 class="group-title">Private network <span class="badge">Preview</span></h3><div class="list">
+    <div data-item><span class="grow">Solnet on this device<span class="row-sub">${on ? 'Your devices have stable private addresses and .sol names. Traffic is not routed over them yet.' : 'Give each of your devices a stable private address and a .sol name, like a home network that follows you. Only your own devices are included, never contacts.'}</span></span>
+      <input type="checkbox" role="switch" data-solnet aria-label="Solnet on this device" ${on ? raw('checked') : ''}></div>
+    ${on ? devs.map(row) : ''}</div>
+    ${on && network.prefix ? html`<p class="group-footer">Your network: <code>${network.prefix}</code>. Each device turns Solnet on for itself.</p>` : ''}</section>`;
 }
 
 function settingsView() {
@@ -516,7 +526,6 @@ function settingsView() {
     ${list(state.apps).some((a) => a.external) ? html`<section class="section"><h3 class="group-title">Connected apps</h3><div class="list">${list(state.apps).filter((a) => a.external).map((a) => html`<div data-item><span class="row-icon ext-icon">${appArt(a)}</span><span class="grow"><span class="row-title">${a.name || a.id}</span><span class="row-sub">${a.package || a.id} · ${list(a.scopes).join(', ') || 'no scopes'}</span></span><button type="button" class="danger" data-act="rm-ext-app" data-id="${a.id}" data-name="${a.name || a.id}">Remove</button></div>`)}</div>
       <p class="group-footer">Apps on this device that you allowed to use Sol. Removing one ends its access at once.</p></section>` : ''}
     <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
-    ${solnetView(st.solnet)}
     <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
     <section class="section"><h3 class="group-title">This device</h3><div class="list"><div data-item><span class="grow">Remove Sol from this device<span class="row-sub">${inApp ? 'Erases Sol and its files on this phone. You can then start new, add it to your Sol again, or restore from your backup words.' : 'Your identity is moved aside (not deleted) and the synced folder stays. You can then start new, add this computer to your Sol, or restore from your backup words.'}</span></span><button type="button" class="danger" data-act="reset">Remove…</button></div></div></section>
     <section class="section"><details class="adv"><summary class="group-title">Advanced</summary>
@@ -704,6 +713,8 @@ async function setSetting(patch) {
 }
 
 document.addEventListener('click', (e) => {
+  const c = e.target.closest('[data-copy-solnet]');
+  if (c) { copy(c.dataset.copySolnet); return; }
   const t = e.target.closest('[data-act],[data-set]');
   if (!t) return;
   if (t.dataset.set) { setSetting({ [t.dataset.set]: t.dataset.v }); return; }

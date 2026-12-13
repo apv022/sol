@@ -105,6 +105,16 @@ test('admin requests: method, path, cookie credentials, JSON body', async () => 
   assert.equal(s.calls[0].body, undefined);
 });
 
+test('admin requests: Solnet goes through the sol.solnet.set action', async () => {
+  const s = stub();
+  const a = createAdmin({ fetch: s.fetch });
+  await a.setSolnet(true);
+  await a.setSolnet(false);
+  assert.deepEqual(s.calls.map((c) => `${c.method} ${c.url}`), ['POST /admin/v1/actions/call', 'POST /admin/v1/actions/call']);
+  assert.deepEqual(s.calls[0].body, { action: 'sol.solnet.set', args: { state: 'on' } });
+  assert.deepEqual(s.calls[1].body, { action: 'sol.solnet.set', args: { state: 'off' } });
+});
+
 test('admin requests: transports and per-person privacy', async () => {
   const s = stub();
   const a = createAdmin({ fetch: s.fetch });

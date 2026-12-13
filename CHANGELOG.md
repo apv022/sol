@@ -11,6 +11,25 @@
   command. Not on Windows: Bluetooth nearby (WSL has none). The native Windows port is removed;
   apps on Windows run their Linux build. A native beta.6 Windows install is not carried over:
   set Sol up again (restore from your backup words). design/WINDOWS.md.
+- **Your devices reach each other without the manager.** Two devices that can't manage Sol used
+  to need the managing device online to find each other. Now each one passes on the signed
+  addresses it knows for your other listed devices, so they connect directly and reconnect
+  after a restart even with the manager switched off. A removed device can't be brought back
+  by a stale introduction.
+- **Raygent comes with Sol.** The personal agent is now one of the default apps, next to Files,
+  Notes, Tasks and Calendar. It starts in a demo mode until you give it a model
+  (`sol do raygent.setup`).
+- **Default apps live in their own repositories** (sol-files, sol-notes, sol-tasks,
+  sol-calendar, raygent), and Sol is built with a pinned version of each. Nothing changes for
+  you: same app IDs, data and actions. With them: Calendar works on a phone (move by week,
+  drag on a timed grid to create an event, right-click menus), Tasks' date tests run in the
+  browser suite.
+- **Solnet directory (preview, off by default).** Settings > Solnet gives every device on your
+  list a stable private IPv6 address and a `.sol` name (`sol.solnet.status`, `set`,
+  `resolve`). Traffic isn't routed over it yet. design/SOLNET.md.
+- **Fixes.** A Bluetooth LE link that arrives just as Sol starts is kept instead of dropped.
+  Last-seen times are saved before Sol stops and never move backward. Built with Go 1.27.5 and
+  golang.org/x/net 0.64.0 (security fixes in net/http, HTTP/2 and encoding/json).
 
 ## v0.2.0-beta.6 (beta)
 

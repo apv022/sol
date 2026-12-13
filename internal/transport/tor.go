@@ -593,6 +593,11 @@ func (t *Tor) noteBootstrap(line string, progress int, lastMove *time.Time) (sta
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.stopping {
+		// Stop has already reported StateStopped; a bootstrap line read in the meantime must not
+		// bring back Ready (WaitReady after Stop would then succeed).
+		return false
+	}
 	t.progress, t.summary, t.warning = progress, summary, warning
 	if progress >= 100 {
 		t.state, t.detail = StateReady, "connected to the Tor network"
@@ -949,15 +954,17 @@ func (t *Tor) Status() Status {
 // still retrying.
 func (t *Tor) WaitReady(ctx context.Context) error {
 	for {
-		st := t.Status()
-		if st.State == StateReady {
-			return nil
-		}
+		// Stopping first, read together with the state: a Stop that races a late bootstrap event
+		// must win.
 		t.mu.Lock()
 		stopped := t.stopping
 		t.mu.Unlock()
 		if stopped {
 			return errors.New("tor was stopped")
+		}
+		st := t.Status()
+		if st.State == StateReady {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
