@@ -97,10 +97,32 @@ func TestFallbackAndReturn(t *testing.T) {
 
 	for _, n := range []*pathNode{alice, bob} {
 		n.wg.Refuse(true)
+	}
+	// A reset wakes both keepers. Neither may redial a still-open direct path.
+	for _, n := range []*pathNode{alice, bob} {
 		n.wg.ResetAll()
 	}
 	var fb *Session
-	eventually(t, "a session over tor", func() bool {
+	// Simultaneous redials can briefly give each side its own outbound session.
+	// Wait for both Connect calls to finish and both peers to agree on the
+	// winning caller before attributing path failures or healing the proxies.
+	// Only that caller probes and clears its own backoff on recovery.
+	ad, bd := alice.kr.DevicePublic(), bob.kr.DevicePublic()
+	am, bm := alice.m.dialMutex(bd), bob.m.dialMutex(ad)
+	eventually(t, "an agreed session over tor", func() bool {
+		if !am.TryLock() {
+			return false
+		}
+		defer am.Unlock()
+		if !bm.TryLock() {
+			return false
+		}
+		defer bm.Unlock()
+		a, aok := alice.m.Session(bd)
+		b, bok := bob.m.Session(ad)
+		if !aok || !bok || !bytes.Equal(a.Caller(), b.Caller()) {
+			return false
+		}
 		fb, ok = dialedSession(alice, bob)
 		return ok && fb.Path().Transport == "tor"
 	})

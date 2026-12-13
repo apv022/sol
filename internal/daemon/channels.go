@@ -989,6 +989,10 @@ func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity
 // the newer one). The pinned seq stays: the release rolled back from is not installed again
 // automatically, only a newer one.
 func (cs *chanState) Rollback(app string, dry bool) (any, error) {
+	// Host.Install can expose the new app before apply publishes its previous
+	// directory and binding. Read both under the same lock, even for a dry run.
+	cs.installMu.Lock()
+	defer cs.installMu.Unlock()
 	b, ok := cs.binding(app)
 	prevDir := filepath.Join(cs.dir, "prev", app)
 	if !ok {
@@ -1000,8 +1004,6 @@ func (cs *chanState) Rollback(app string, dry bool) (any, error) {
 	if dry {
 		return map[string]any{"dry_run": true, "would_roll_back": app, "from": b.Version, "to": b.PrevVersion}, nil
 	}
-	cs.installMu.Lock()
-	defer cs.installMu.Unlock()
 	cur, ok := cs.d.Host.Dir(app)
 	if !ok {
 		return nil, sol.Errorf("not_found", "no app "+app)

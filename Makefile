@@ -37,7 +37,7 @@ browser-test:         ## browser JS suites in headless Firefox (no Node)
 	$(BROWSER_ENV) sh scripts/bundle-browser.sh
 
 ui-e2e:               ## the Sol app against two real daemons in headless Firefox (SOL_UI_SHOTS=dir saves screenshots)
-	SOL_UI_E2E=1 go test -count=1 -v ./test/uie2e
+	$(BROWSER_ENV) SOL_UI_E2E=1 go test -count=1 -v ./test/uie2e
 
 icons:                ## re-render the app icons (pass MANIFESTS="../sol-notes/app.json" for app icons, ui/home/icon-*.png) with headless Firefox
 	go run ./cmd/iconrender $(MANIFESTS)
