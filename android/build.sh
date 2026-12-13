@@ -61,12 +61,16 @@ rm -rf "$OUT/gen" "$OUT/classes" "$OUT/dex" "$OUT/lib" "$APK" && mkdir -p "$OUT/
 # trusted only because its fingerprint is pinned above.
 tor_for() {
   local arch; case $1 in arm64-v8a) arch=aarch64;; x86_64) arch=x86_64;; esac
+  # dist.torproject.org keeps only current releases; older ones move to the archive. Either way
+  # the bytes are trusted only after the signature checks below.
   local base=https://dist.torproject.org/torbrowser/$TOR_BROWSER f=tor-expert-bundle-android-$arch-$TOR_BROWSER.tar.gz
+  local old=https://archive.torproject.org/tor-package-archive/torbrowser/$TOR_BROWSER
   local dl=$TC/dl sums=sha256sums-signed-build.txt
   mkdir -p "$dl"
   for x in "$f" "$f.asc" "$sums" "$sums.asc"; do
     [ -s "$dl/$x" ] && continue
-    curl -fsSL -o "$dl/$x.part" "$base/$x" || { echo "cannot download $base/$x" >&2; exit 1; }
+    curl --proto '=https' -fsSL -o "$dl/$x.part" "$base/$x" || curl --proto '=https' -fsSL -o "$dl/$x.part" "$old/$x" ||
+      { echo "cannot download $x from $base or $old" >&2; exit 1; }
     mv "$dl/$x.part" "$dl/$x"
   done
   local gh; gh=$(mktemp -d); chmod 700 "$gh"

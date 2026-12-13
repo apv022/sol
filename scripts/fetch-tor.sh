@@ -28,6 +28,7 @@ TB_VERSION=16.0.1
 TOR_VERSION=0.4.9.16
 FPR=EF6E286DDA85EA2A4BA7DE684E2C6E8793298290
 BASE=https://dist.torproject.org/torbrowser/$TB_VERSION
+OLD=https://archive.torproject.org/tor-package-archive/torbrowser/$TB_VERSION # where dist moves older releases
 # expert bundle platform -> Go platform
 PLATFORMS="linux-x86_64:linux-amd64 linux-aarch64:linux-arm64 macos-x86_64:darwin-amd64 macos-aarch64:darwin-arm64"
 
@@ -41,7 +42,10 @@ trap 'rm -rf "$work"' EXIT INT TERM
 
 die() { echo "fetch-tor: $*" >&2; exit 1; }
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-fetch() { curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/dl/$1" "$BASE/$1" || die "download failed: $BASE/$1"; }
+fetch() {
+	curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/dl/$1" "$BASE/$1" ||
+		curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/dl/$1" "$OLD/$1" || die "download failed: $1 from $BASE or $OLD"
+}
 
 # verify FILE: FILE.asc must be a good signature whose primary key is $FPR.
 verify() {
