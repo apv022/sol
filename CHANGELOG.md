@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0-beta.8 (beta)
 
 - **Solnet carries traffic between your devices (user mode).** With Solnet on at both ends, your
   devices reach each other's shared services by `.sol` name or private address over the Sol
@@ -10,7 +10,18 @@
   git. Turning Solnet on exposes nothing new: other devices reach only the ports you share with
   `sol service` (`sol service add ssh 22`). Contacts never get Solnet. Every packet is checked
   against the device it came from; turning Solnet off or removing a device cuts its connections
-  at once. No system network interface or `.sol` resolver yet (design/SOLNET.md).
+  at once.
+- **Opt-in system routing.** Linux can route the private prefix and resolve `.sol` names through
+  split DNS. Android can route that prefix through a VPN after consent. Normal traffic does not
+  use the Solnet routes. Android emulator smoke passed; physical-device and cross-network
+  testing is still open. Keep your existing remote-access path while testing.
+- **Android Files:** list online-only files in the system picker and use the native share sheet
+  from Files. Notes, Tasks and Calendar include updated layouts and touch controls; the Sol
+  switcher is available from their phone headers. Home shows the total behind the inbox preview.
+- **Raygent is installed separately.** Sol no longer bundles it. Pair the separate Raygent app
+  with Sol to use it. Desktop data is retained in place. On Android, old bundled phone-local
+  chats remain in Sol's app data but are not yet visible in the separate APK. Do not uninstall
+  Sol or clear its data to move those chats.
 - New `sol nc <host> <port>`.
 
 ## v0.2.0-beta.7 (beta)

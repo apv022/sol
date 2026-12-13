@@ -16,12 +16,11 @@ failed TestRestartKeepsIdentityCache (a removed device stayed removed, but the l
 sequence was not durable). The same CI run also failed macOS TestSolnetRemovedDevice while
 waiting for the siblings to establish reachability, before removal; Windows and vuln passed.
 The macOS failure remains open; do not classify it as fixed by the restart change.
-Local, unpushed fix snapshots the verified cache after callbacks
+The follow-up commit snapshots the verified cache after callbacks
 settle at shutdown and keeps late callbacks from regressing a peer entry. Focused restart
 test passed 35 repetitions with -race; the out-of-order peer write test passed with -race.
 The debug APK and Linux binary are built from 8790d3c, before this local fix. They are not a
-signed in-place beta 7 upgrade candidate. Notes/Tasks have tested local phone-header
-switcher changes but are not yet pinned. Raygent legacy Android chat import and signed
+signed in-place beta 7 upgrade candidate. Notes/Tasks phone-header switcher revisions are pinned below. Raygent legacy Android chat import and signed
 upgrade remain unverified. No releases or tags published.
 
 ## Beta 8 ship plan
@@ -36,10 +35,9 @@ upgrade remain unverified. No releases or tags published.
   Chromium browser cases and five Android Java suites passed. Android Files closed the sheet
   with Back and listed and launched the synthetic external APK once. Native Back beyond Files
   remains open after a Notes emulator timeout.
-  **Handoff to sol-notes and sol-tasks.** Their phone editor and open-list views hide the sidebar
-  containing their only `<sol-nav>`. Add the same kit control to those views' active header at
-  phone width, preserve their own Back controls, and check one visible Sol entry at 320/360 px.
-  Files uses the shared kit header on phone. Calendar already mounts the control in its own header.
+  Notes `776b89a` and Tasks `1e2df5c` are pinned with a switcher in the phone editor
+  and open-list headers. Chromium checks at 320 and 360 px verify one switcher in both
+  views (Notes 38 cases, Tasks 37). Native Android Back remains open across apps.
 
 - [ ] Ship as many ready features as practical in a signed beta. Before publishing, smoke-test install/upgrade from beta 7, startup, pairing/data retention, and basic sync. Do not ship known data-loss or access-control regressions. Keep unfinished or unsafe paths off, and list untested platforms and experimental features in the release notes.
 - [ ] After beta 8, use two or three more beta rounds for daily use on APV's devices, cross-network Solnet tests, and fixes before calling the release 1.0. Keep existing services available until their replacements pass.

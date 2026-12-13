@@ -5,8 +5,8 @@ go 1.27.5
 require (
 	github.com/apv022/sol-calendar v0.0.0-20261213064118-635c4a23adba
 	github.com/apv022/sol-files v0.0.0-20261213204211-0f73c1a092c6
-	github.com/apv022/sol-notes v0.0.0-20261213182225-dc5005b4d027
-	github.com/apv022/sol-tasks v0.0.0-20261213164909-a623f75e6bc2
+	github.com/apv022/sol-notes v0.0.0-20261213233137-776b89a4f209
+	github.com/apv022/sol-tasks v0.0.0-20261213233150-1e2df5c2323b
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
 )
 
