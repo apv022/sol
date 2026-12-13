@@ -44,6 +44,15 @@ tests run with a temporary HOME.
   notification tray and Raychat. Home currently slices to three: find where two become visible.
   Test single dismiss, clear read, reopen and restart. Clear never answers a pending approval.
   Dismissing a banner is not deleting history or marking a chat read.
+
+  **Beta 8 dev, 2026-12-13.** Switcher commit `8c7bd3b`. With five synthetic notices and
+  one pending approval, desktop Home showed three preview rows and See all listed six. Home
+  now shows the total on See all when there are more than three items. Dismissing one notice
+  removed only that item. Clear left the approval unanswered through restart, and explicit Deny
+  answered it.
+  The Android notification service listed all six items. Dismiss and Clear removed the matching
+  tray entries and left the approval pending. make check, the real-daemon Firefox UI test and
+  the desktop interaction smoke passed.
 - **"LAST SEEN DONT WORK".** The shutdown write is fixed (beta.7); still compare
   sol.devices.list, contact status and the UI across disconnect, reconnect, overlapping paths,
   background shutdown and reboot. A last-seen time never moves backward or becomes "now" just

@@ -604,6 +604,7 @@ function homeView() {
   const ppl = list(state.people), online = ppl.filter(isOnline), ds = list(state.devices);
   const st = storageView(state.status?.storage);
   const items = list(state.inbox), apps = gridApps(state.apps);
+  const preview = items.slice(0, 3);
   return html`<div class="home">
     <header class="hero">${meAvatar() ? html`<sol-avatar class="hero-avatar" name="${meName() || '?'}" id="${meView(state.status).id}" size="56px" src="${meAvatar()}"></sol-avatar>` : ''}<h1 class="greet" id="greet">${greetingFor(meName(), now)}</h1><p class="date" id="date">${dateText(now)}</p></header>
     <div class="widgets">
@@ -614,7 +615,7 @@ function homeView() {
     </div>
     <div class="home-cols">
       <section aria-label="Apps">${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}</section>
-      <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">See all</a></h2>${items.length ? items.slice(0, 3).map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
+      <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">${items.length > preview.length ? `See all (${items.length})` : 'See all'}</a></h2>${preview.length ? preview.map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
     </div></div>`;
 }
 
@@ -842,6 +843,8 @@ async function selftest() {
       widgets: all('.widget').map((w) => ({ title: txt(w.querySelector('.widget-title')), value: txt(w.querySelector('.widget-value')), sub: txt(w.querySelector('.widget-sub')) })),
       apps: all('.app-grid .app').map((a) => txt(a)),
       rows: all('#main [data-item]').map(txt),
+      inboxLink: txt(main.querySelector('.inbox-card h2 a')),
+      inboxPreview: all('.inbox-card .mini .row-title').map(txt),
       me: txt(document.querySelector('#side .me')),
       avatar: document.querySelector('#side sol-avatar')?.getAttribute('name') || '',
       empty: txt(document.querySelector('.home-empty')),

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apv022/sol/sdk/go/sol"
 )
 
 func firefox(t *testing.T) string {
@@ -49,7 +51,7 @@ func run(t *testing.T, bin string, args ...string) string {
 func start(t *testing.T, bin, dir string) {
 	t.Helper()
 	cmd := exec.Command(bin, "run", "--dir", dir)
-	cmd.Env = append(os.Environ(), "SOL_UI_SELFTEST=1")
+	cmd.Env = append(os.Environ(), "SOL_UI_SELFTEST=1", "SOL_NOTIFY=off")
 	log, _ := os.Create(filepath.Join(dir, "daemon.log"))
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
@@ -85,6 +87,8 @@ type screen struct {
 	Title, Greet, Me, Avatar, Empty string
 	Widgets                         []struct{ Title, Value, Sub string }
 	Apps, Rows                      []string
+	InboxLink                       string
+	InboxPreview                    []string
 	Overflow                        bool
 }
 
@@ -110,6 +114,23 @@ func TestSolAppAgainstRealDaemon(t *testing.T) {
 	for _, p := range []struct{ dir, name, device string }{{a, "Alice", "laptop"}, {b, "Bob", "phone"}} {
 		run(t, bin, "init", "--dir", p.dir, "--name", p.name, "--device", p.device,
 			"--listen", "127.0.0.1:0", "--ui", "127.0.0.1:0", "--files", p.dir+"-files")
+	}
+	// Seed a disposable inbox before startup. Five notices make the Home preview truncate.
+	now := time.Now()
+	items := []sol.InboxItem{
+		{ID: "approval", Kind: "approval", App: "sol", Title: "Pending approval", Time: now,
+			Action: &sol.ActionCall{Action: "sol.status"}},
+	}
+	for i := 1; i <= 5; i++ {
+		items = append(items, sol.InboxItem{ID: fmt.Sprintf("notice-%d", i), Kind: "notice", App: "sol",
+			Title: fmt.Sprintf("Notice %d", i), Time: now.Add(time.Duration(i) * time.Second)})
+	}
+	fixture, err := json.Marshal(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a, "inbox.json"), fixture, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	start(t, bin, a)
 	start(t, bin, b)
@@ -161,6 +182,12 @@ func TestSolAppAgainstRealDaemon(t *testing.T) {
 	t.Logf("%s", raw)
 
 	home, people, devices, sharing := rep.Screens["home"], rep.Screens["people"], rep.Screens["devices"], rep.Screens["sharing"]
+	if len(home.InboxPreview) != 3 || home.InboxPreview[0] != "Notice 5" || home.InboxLink != "See all (6)" {
+		t.Errorf("Home inbox preview %v with link %q", home.InboxPreview, home.InboxLink)
+	}
+	if inbox := rep.Screens["inbox"]; len(inbox.Rows) != 6 || !anyHas(inbox.Rows, "Pending approval", "Approve", "Deny") {
+		t.Errorf("full Inbox rows %v", inbox.Rows)
+	}
 	if !strings.Contains(home.Greet, "Alice") {
 		t.Errorf("greeting %q has no name", home.Greet)
 	}
