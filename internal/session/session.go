@@ -401,14 +401,19 @@ func (m *Manager) Sessions() []*Session {
 // NoteEndpoints records a device's endpoint record (from a link, a bundle or
 // a push) if it is valid and newer than the one known.
 func (m *Manager) NoteEndpoints(rec identity.EndpointRecord) {
+	m.noteEndpoints(rec)
+}
+
+// noteEndpoints reports whether this record advanced the known sequence.
+func (m *Manager) noteEndpoints(rec identity.EndpointRecord) bool {
 	if rec.Verify() != nil {
-		return
+		return false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	dev := rec.Device.Ref()
 	if old, ok := m.endpoints[string(dev)]; ok && old.Seq >= rec.Seq {
-		return
+		return false
 	}
 	m.endpoints[string(dev)] = rec
 	var person identity.Ref
@@ -418,6 +423,7 @@ func (m *Manager) NoteEndpoints(rec identity.EndpointRecord) {
 	if person != nil {
 		m.goBGLocked(func() { m.syncPeer(person, dev) })
 	}
+	return true
 }
 
 // goBGLocked is goBG with m.mu held.

@@ -270,6 +270,7 @@ func TestJoinAndRemove(t *testing.T) {
 		t.Fatalf("second join: %v", err)
 	}
 
+	old := mustBundle(t, k2)
 	if _, err := alice.m.RemoveDevice(k2.DevicePublic()); err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +278,17 @@ func TestJoinAndRemove(t *testing.T) {
 	case <-s.Done():
 	case <-time.After(5 * time.Second):
 		t.Fatal("removed device's session stayed up")
+	}
+	// A sibling that missed the removal may introduce the old phone again.
+	// Its historical bundle is valid but must not recreate a keeper.
+	if err := alice.m.take(Peer{Relation: Self, Person: alice.kr.Person(), Device: alice.kr.DevicePublic()}, old); !errors.Is(err, identity.ErrRollback) {
+		t.Fatal(err)
+	}
+	alice.m.mu.Lock()
+	_, kept := alice.m.keepers[string(k2.DevicePublic())]
+	alice.m.mu.Unlock()
+	if kept {
+		t.Fatal("a relayed pre-removal bundle reinstated a keeper")
 	}
 	if _, err := phone.m.Connect(context.Background(), alice.kr.Person(), alice.kr.DevicePublic()); err == nil {
 		t.Fatal("removed device connected again")

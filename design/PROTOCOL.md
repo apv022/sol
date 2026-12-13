@@ -197,6 +197,14 @@ bundle) and that `sig_b` verifies; otherwise it closes.
   their next handshake. *(Built in C3b.)* Body: one or more `u32 len | bundle` records; each
   verifies on its own against its endpoint record's device. A peer may push its own person's
   bundles; only my own devices may push my person's, or relay a contact's.
+- **Sibling discovery.** A signed list proves membership but does not contain addresses.
+  When two of my devices connect, each sends the other the signed endpoint records it
+  knows for remaining listed siblings, packaged with the current signed device list.
+  It also introduces the connecting device to existing siblings. Direct endpoint changes
+  are forwarded once. Only current members are dialed. A stale introduction cannot undo
+  removal. The devices keep and persist these paths themselves, so a reachable sibling
+  can reconnect after the manager goes offline. This does not guarantee a route if every
+  known address changes while the devices are disconnected.
 - Contacts are replicated between my own devices through the internal feed `sol/contacts` (C4).
   Their **bundles are relayed** (C3b): whatever a device learns that is new about a contact (in a
   handshake or a push from them) it pushes to my other devices, and a device of mine that comes up
