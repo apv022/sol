@@ -56,10 +56,13 @@ refused, removal and off cut). Next, in order:
 (1) Linux system mode: TUN with only the /48 route (CAP_NET_ADMIN once), the same service gate
 in front of the host, tested in network namespaces; (2) opt-in `*.sol` resolver; (3) Android
 VpnService consent; (4) real devices on separate networks with the manager off (issue 7): the
-release gate for replacing Tailscale. Context: APV has no anchor yet; `solarae` is a second
-laptop.
+release gate for replacing Tailscale. In APV's latest Devices screen, Homelab is marked Anchor; the real-device gate still needs to be run.
 Open for APV: the proxy refuses everyone on macOS (no same-user check there yet; `sol nc`
 works); decide whether to add a socket-owner lookup for macOS or a proxy password.
+
+**Beta 8 release gate (APV): usable Solnet, not just the preview directory.**
+- [ ] Finish opt-in Linux system routing and `.sol` resolution plus the opt-in Android VPN flow described above. Verify normal SSH/Git clients can reach an explicitly published Sol service by name, without per-app proxy configuration in system mode. Keep the existing service access boundary.
+- [ ] On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
 ## Test hygiene
 
