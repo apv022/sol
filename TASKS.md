@@ -154,8 +154,14 @@ over raising the 15 s `eventually`.
 - **Virtual network (Tailscale-like):** Solnet user mode is built; system mode next (§Solnet).
 - **Agent:** design draft in design/apps/AGENT.md with four open questions for APV (name/repo, web
   tools in v1, default key scope, voice). Build only after APV answers.
-- **Music sharing app:** APV wants it next after the agent; not designed yet.
+- **Music sharing app:** APV wants it next after the agent. See the design checklist below.
 - **Profile:** the app API has no avatar field yet (note in API.md).
+
+## Peer-to-peer music app (after Raygent)
+
+- [ ] Build a separate Sol SDK app with a Go backend and small HTML/CSS/JS player. Add native audio controls for mobile background playback. Artists publish authorized recordings and metadata in a Sol feed and share it explicitly through existing Sol sharing. Keep the original FLAC or supported audio/video file immutable and content-addressed; no new peer transport or central upload service.
+- [ ] Use Sol blob Range reads for playback, seeking and resumable buffering. Preserve the lossless original over Tor. If the connection is too slow, offer “buffer first” or an optional separately published smaller listening copy with a clear quality label; do not silently transcode. Test an interrupted slow transfer and an offline source; consider artist-selected anchors for availability.
+- [ ] Separate playback cache from ownership: use a bounded local cache, offer “Keep offline” and “Save original to SolDrive,” and let stream-only mode evict unpinned cache after listening. Only app-owned temporary data may be evicted; never touch user library files or automatically re-share downloads. Explain that revoking sharing stops future fetches but cannot recall copies listeners saved.
 
 ## Raypass
 
