@@ -1,6 +1,6 @@
 // Browser tests for ui/kit modules (run: make browser-test).
 import { test, assert } from '../testing.js';
-import { setNav, contextMenu } from '../kit.js';
+import { setNav, contextMenu, followAppearance } from '../kit.js';
 import { qrMatrix, qrPath } from '../qr.js';
 import { appIconColors, MIN_CONTRAST } from '../appicon.js';
 
@@ -37,7 +37,7 @@ test('the app shell shows Home and the apps from /_sol/nav, and drops unsafe URL
     { id: 'notes', name: '<b>Notes</b>', icon: '', url: 'http://notes.localhost:7777/', current: false },
     { id: 'evil', name: 'Evil', icon: '', url: 'javascript:alert(1)', current: false }] }));
   const links = [...shell.querySelectorAll('.sol-group a')];
-  assert.deepEqual(links.map((a) => a.textContent), ['Home', 'Files', '<b>Notes</b>'], 'escaped names, no unsafe app');
+  assert.deepEqual(links.map((a) => a.textContent), ['Home', 'Files', '<b>Notes</b>', 'Appearance'], 'escaped names, no unsafe app');
   assert.equal(links[0].getAttribute('href'), 'http://localhost:7777/');
   assert.equal(links[1].getAttribute('aria-current'), 'true');
   assert.ok(shell.querySelector('.shell-bar sol-nav:not([hidden])'), 'the phone button is there');
@@ -109,4 +109,17 @@ test('long press opens one menu and does not swallow the next mouse click', asyn
   assert.equal(built, 2, 'right-click opens the menu');
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   unbind(); target.remove();
+});
+
+test('live appearance keeps the last accent and clears it on reset', () => {
+  const root = document.documentElement;
+  for (const scheme of ['dark','light']) {
+    followAppearance({ settings: { scheme, accent: '#3456ab' } });
+    assert.equal(root.dataset.theme, scheme);
+    assert.equal(root.style.getPropertyValue('--tint'), '#3456ab');
+  }
+  followAppearance(null);
+  assert.equal(JSON.parse(localStorage.getItem('sol-settings')).accent, '#3456ab');
+  followAppearance({ settings: { scheme: 'auto', accent: '' } });
+  assert.equal(root.style.getPropertyValue('--tint'), '');
 });

@@ -181,7 +181,7 @@ function openNav(anchor) {
   const { home } = navState;
   const apps = visibleNavApps();
   if (!phone()) {
-    showMenu([{ label: 'Home', icon: 'home', onSelect: () => location.assign(home) }, { separator: true },
+    showMenu([{ label: 'Home', icon: 'home', onSelect: () => location.assign(home) }, { label: 'Appearance', icon: 'settings', onSelect: () => location.assign(new URL('#/settings', home)) }, { separator: true },
       ...apps.map((a) => ({ label: a.name, icon: navGlyph(a), disabled: a.current, onSelect: () => goNav(a) }))], { anchor });
     return;
   }
@@ -199,7 +199,7 @@ function openNav(anchor) {
     });
     return a;
   };
-  list.append(row({ url: home, name: 'Home' }, 'home', null), ...apps.map((a) => row(a, navGlyph(a), navHue(a.id))));
+  list.append(row({ url: home, name: 'Home' }, 'home', null), ...apps.map((a) => row(a, navGlyph(a), navHue(a.id))), row({url: new URL('#/settings', home).href, name: 'Appearance'}, 'settings', null));
   d.append(list);
   d.addEventListener('close', () => d.remove());
   document.body.append(d);
@@ -237,7 +237,7 @@ function renderNavGroup(group) {
     const ic = el('sol-icon'); ic.setAttribute('name', glyph); a.append(ic, el('span', '', app.name));
     return a;
   };
-  group.append(item({ url: navState.home, name: 'Home' }, 'home'), ...visibleNavApps().map((a) => item(a, navGlyph(a))));
+  group.append(item({ url: navState.home, name: 'Home' }, 'home'), ...visibleNavApps().map((a) => item(a, navGlyph(a))), item({url: new URL('#/settings', navState.home).href, name: 'Appearance'}, 'settings'));
 }
 
 /**
@@ -627,5 +627,37 @@ try {
 try { const q = new URLSearchParams(location.search).get('theme'); if (q === 'light' || q === 'dark') document.documentElement.setAttribute('data-theme', q); } catch { /* not in a page */ }
 try { if (location.hostname.endsWith('.localhost')) document.documentElement.setAttribute('data-app', location.hostname.split('.')[0]); } catch { /* not in a page */ }
 if (!document.querySelector('meta[name="sol-theme"][content="off"]')) loadTheme();
+
+// One owner-only stream per UI. Keep the last good settings across disconnects.
+export function followAppearance(detail) {
+  if (!detail?.settings) return;
+  const settings = { ...detail.settings };
+  delete settings.wallpaper;
+  if (['light', 'dark'].includes(new URLSearchParams(location.search).get('theme'))) delete settings.scheme;
+  applySettings(settings);
+  const old = document.getElementById('sol-theme');
+  const next = el('link');
+  next.rel = 'stylesheet';
+  next.href = '/_sol/theme.css?v=' + Date.now();
+  for (const stale of document.querySelectorAll('link[data-appearance]')) stale.remove();
+  next.dataset.appearance = '';
+  next.onload = () => { if (!next.isConnected) return; old?.remove(); delete next.dataset.appearance; next.id = 'sol-theme'; };
+  next.onerror = () => {
+    if (!next.isConnected) return;
+    next.remove();
+    if (['sol', 'paper', 'terminal', 'graphite'].includes(detail.name)) {
+      if (old) old.href = '/kit/themes/' + detail.name + '.css';
+      else loadTheme('/kit/themes/' + detail.name + '.css');
+    }
+  };
+  document.head.append(next);
+}
+
+if (document.querySelector('sol-nav,sol-app-shell,meta[name="follow-sol"]') && globalThis.EventSource) {
+  const stream = new EventSource('/_sol/v1/events?theme=1');
+  stream.addEventListener('theme', (e) => {
+    try { followAppearance(JSON.parse(e.data)); } catch { /* retain last good settings */ }
+  });
+}
 
 export { SolNav, SolIcon, SolAvatar, SolAppIcon, SolRing, SolAppShell, SolList, SolDialog, SolSheet, SolToast };

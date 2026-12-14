@@ -134,19 +134,47 @@ func (d *Daemon) activeTheme() string {
 	return "sol"
 }
 
-// themeSettings reads the settings file, keeping only valid entries.
+// Portable settings are owner-synced by Files. Wallpaper references and the
+// legacy settings file are device-local. A manager seeds upgrades only once.
+func (d *Daemon) saveAppearance(settings map[string]string) error {
+	portable := map[string]string{}
+	for k, v := range settings {
+		if k != "wallpaper" && checkThemeSetting(k, v) == nil {
+			portable[k] = v
+		}
+	}
+	b, _ := json.Marshal(portable)
+	return d.writeSol("appearance.json", b)
+}
+
 func (d *Daemon) themeSettings() map[string]string {
+	local := d.readAppearance("theme-settings.json")
+	if shared := d.readAppearance("appearance.json"); shared != nil {
+		delete(shared, "wallpaper")
+		if v, ok := local["wallpaper"]; ok {
+			shared["wallpaper"] = v
+		}
+		return shared
+	}
+	if local == nil {
+		return map[string]string{}
+	}
+	return local
+}
+
+// readAppearance reads the settings file, keeping only valid entries.
+func (d *Daemon) readAppearance(file string) map[string]string {
 	out := map[string]string{}
 	if d.cfg.Files == "" {
 		return out
 	}
-	b, err := os.ReadFile(filepath.Join(d.solDir(), "theme-settings.json"))
+	b, err := os.ReadFile(filepath.Join(d.solDir(), file))
 	if err != nil {
-		return out
+		return nil
 	}
 	var m map[string]string
 	if json.Unmarshal(b, &m) != nil {
-		return out
+		return nil
 	}
 	for k, v := range m {
 		if checkThemeSetting(k, v) == nil {
@@ -224,6 +252,9 @@ func (d *Daemon) UpdateThemeSettings(settings map[string]string) (map[string]str
 	if err := d.writeSol("theme-settings.json", b); err != nil {
 		return nil, err
 	}
+	if err := d.saveAppearance(cur); err != nil {
+		return nil, err
+	}
 	d.pushTheme()
 	return cur, nil
 }
@@ -268,6 +299,13 @@ func (d *Daemon) watchThemes() {
 	if err := os.MkdirAll(filepath.Join(d.solDir(), "themes"), 0o755); err != nil {
 		d.log.Warn("theme folder", "err", err)
 		return
+	}
+	if d.Keyring.IsAdmin() && d.readAppearance("appearance.json") == nil {
+		if legacy := d.readAppearance("theme-settings.json"); legacy != nil {
+			if err := d.saveAppearance(legacy); err != nil {
+				d.log.Warn("appearance migration failed")
+			}
+		}
 	}
 	ch, stop, err := watchDirs(d.solDir(), filepath.Join(d.solDir(), "themes"))
 	if err != nil {

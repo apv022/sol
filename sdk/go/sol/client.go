@@ -362,6 +362,9 @@ func (c *Client) Dial(ctx context.Context, req DialRequest) (net.Conn, error) {
 // live when it does. After that the client reconnects with Last-Event-ID and backoff on its own.
 func (c *Client) Events(ctx context.Context, o EventOptions) (<-chan Event, error) {
 	q := url.Values{}
+	if o.ThemeOnly {
+		q.Set("theme", "1")
+	}
 	if len(o.Feeds) > 0 {
 		q.Set("feeds", strings.Join(o.Feeds, ","))
 	}

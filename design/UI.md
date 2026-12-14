@@ -163,7 +163,7 @@ your theme follows you to every device, and you can share a theme with a friend 
 folder or sending the file.
 
 **How it reaches apps:** the active theme's name is `SolDrive/.sol/theme`, the settings are
-`SolDrive/.sol/theme-settings.json` (`sol theme set`, `sol theme settings`). The daemon serves
+`SolDrive/.sol/appearance.json` for portable appearance and `SolDrive/.sol/theme-settings.json` for local wallpaper and legacy fallback (`sol theme set`, `sol theme settings`). The daemon serves
 the active theme at `/_sol/theme.css` on every app origin; `kit.css` loads it last. Changing the theme (or editing the file) pushes an event and every
 open app swaps the stylesheet live, with no reload.
 

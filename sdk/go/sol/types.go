@@ -90,6 +90,8 @@ type FeedInfo struct {
 
 // EventOptions selects what Events delivers.
 type EventOptions struct {
+	// ThemeOnly requests a current snapshot followed by appearance events only.
+	ThemeOnly bool
 	// Feeds are feed addresses to subscribe to. Empty means every readable feed of the app.
 	Feeds []string
 	// People subscribes to "person" events, Inbox to "inbox" events.

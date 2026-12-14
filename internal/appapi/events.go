@@ -250,6 +250,10 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
 	fmt.Fprint(w, ": ok\n\n")
+	themeOnly := v.Get("theme") == "1"
+	if themeOnly && s.cfg.Appearance != nil {
+		fmt.Fprintf(w, "event: theme\ndata: %s\n\n", s.cfg.Appearance())
+	}
 	_ = rc.Flush()
 	beat := time.NewTicker(Heartbeat)
 	defer beat.Stop()
@@ -257,7 +261,7 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 		batch, wake, closed := s.events.since(cur)
 		for _, ev := range batch {
 			cur = ev.n
-			if !s.visible(ev, f) {
+			if themeOnly && ev.kind != "theme" || !s.visible(ev, f) {
 				continue
 			}
 			if err := s.writeEvent(w, ev); err != nil {

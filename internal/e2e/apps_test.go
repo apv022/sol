@@ -255,3 +255,24 @@ func TestAppInstallRemove(t *testing.T) {
 		}
 	}
 }
+
+func TestPortableAppearance(t *testing.T) {
+	bi := builtins.All()
+	a := startNode(t, sold.InitOptions{Name: "Owner", Device: "manager"}, bi)
+	if err := a.SetTheme("graphite"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.UpdateThemeSettings(map[string]string{"scheme": "dark", "accent": "#357ABC", "wallpaper": "ember"}); err != nil {
+		t.Fatal(err)
+	}
+	b := joinNode(t, a, bi)
+	waitSession(t, a, b)
+	eventually(t, "phone inherits settings", func() bool {
+		s := b.Themes()
+		return s.Active == "graphite" && s.Settings["scheme"] == "dark" && s.Settings["accent"] == "#357ABC" && s.Settings["wallpaper"] != "ember"
+	})
+	if _, err := a.UpdateThemeSettings(map[string]string{"scheme": "light", "accent": ""}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "reset on both", func() bool { s := b.Themes(); return s.Settings["scheme"] == "light" && s.Settings["accent"] == "" })
+}

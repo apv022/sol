@@ -73,8 +73,10 @@ type Apps interface {
 
 // Config configures a Server.
 type Config struct {
-	Node Node
-	Apps Apps
+	// Appearance supplies current portable UI settings to an app stream.
+	Appearance func() []byte
+	Node       Node
+	Apps       Apps
 	// DataDir holds the inbox (inbox.json, 0600, written atomically).
 	DataDir string
 	// Admin serves /admin/ to callers holding the admin token (the CLI); nil refuses.
