@@ -62,7 +62,7 @@ type FolderAccess struct {
 	Mode string `json:"mode"`
 }
 
-var knownScopes = map[string]bool{"feeds": true, "blobs": true, "people": true, "dial": true, "actions": true, "inbox": true}
+var knownScopes = map[string]bool{"feeds": true, "blobs": true, "people": true, "dial": true, "actions": true, "inbox": true, "raypass-v1": true}
 
 // ParseManifest decodes and validates an app.json document.
 func ParseManifest(data []byte) (*Manifest, error) {
@@ -94,6 +94,9 @@ func (m *Manifest) Validate() error {
 		return fmt.Errorf("app.json: version and exec are required")
 	}
 	for _, s := range m.Scopes {
+		if s == "raypass-v1" && m.ID != "solcrypt" {
+			return fmt.Errorf("raypass-v1 is reserved for solcrypt")
+		}
 		if !knownScopes[s] {
 			return fmt.Errorf("app.json: unknown scope %q", s)
 		}

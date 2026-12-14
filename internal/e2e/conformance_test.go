@@ -262,3 +262,59 @@ func TestDeviceInbox(t *testing.T) {
 	})
 	check(id)
 }
+
+func TestVaultTransition(t *testing.T) {
+	d := startNode(t, sold.InitOptions{Name: "Owner", Device: "desktop"}, nil)
+	ctx := context.Background()
+	attach := func(id string, scopes ...string) sol.API {
+		tok, e := d.Host.Attach(&sol.Manifest{ID: id, Version: "1", Exec: id, Scopes: scopes}, "127.0.0.1:1")
+		if e != nil {
+			t.Fatal(e)
+		}
+		c, e := sol.New(d.APIURL(), tok)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return c
+	}
+	old := attach("raypass", "feeds")
+	first, e := old.Append(ctx, "keys", map[string]int{"v": 1})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := d.Host.Attach(&sol.Manifest{ID: "solcrypt", Version: "1", Exec: "solcrypt"}, ""); e == nil {
+		t.Fatal("two writers")
+	}
+	remove := func(id string) {
+		if e := d.Host.Remove(id); e != nil {
+			t.Fatal(e)
+		}
+	}
+	remove("raypass")
+	if _, e := old.Append(ctx, "keys", 1); e == nil {
+		t.Fatal("old token")
+	}
+	unscoped := attach("solcrypt", "feeds")
+	if _, e := unscoped.Append(ctx, "keys", 1); e == nil {
+		t.Fatal("unscoped")
+	}
+	remove("solcrypt")
+	a := attach("solcrypt", "feeds", "raypass-v1")
+	if _, e := a.Append(ctx, "other", 1); e == nil {
+		t.Fatal("other feed")
+	}
+	es, e := a.Read(ctx, first.Feed, 1, 10)
+	if e != nil || len(es) != 1 || es[0].Hash != first.Hash {
+		t.Fatal(es, e)
+	}
+	next, e := a.Append(ctx, "keys", map[string]int{"v": 2})
+	if e != nil || next.Prev != first.Hash {
+		t.Fatal(next, e)
+	}
+	remove("solcrypt")
+	back := attach("raypass", "feeds")
+	es, e = back.Read(ctx, first.Feed, 1, 10)
+	if e != nil || len(es) != 2 || es[1].Hash != next.Hash {
+		t.Fatal(es, e)
+	}
+}

@@ -168,6 +168,7 @@ public class ConnectActivity extends Activity {
     private String scopeWords(String s) {
         switch (s) {
             case "people": return getString(R.string.scope_people);
+            case "raypass-v1": return "Read and write your existing encrypted Raypass vault and keys";
             case "feeds": return getString(R.string.scope_feeds);
             case "blobs": return getString(R.string.scope_blobs);
             case "actions": return getString(R.string.scope_actions);

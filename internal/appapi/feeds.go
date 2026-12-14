@@ -12,6 +12,16 @@ import (
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
+// feedApp leaves the action principal untouched. Only the two private v1 feeds
+// retain their original address, including for fresh SolCrypt installations.
+func (q req) feedApp() string {
+	if q.app == "solcrypt" && q.has("raypass-v1") {
+		return "raypass"
+	}
+	return q.app
+}
+func vaultFeed(name string) bool { return name == "keys" || name == "vault" }
+
 // toSol converts a stored entry to the API shape (the JSON is the same; Sig is never exposed).
 func toSol(e feeds.Entry) sol.Entry {
 	return sol.Entry{Feed: e.Feed, Seq: e.Seq, Pos: e.Pos, Device: e.Device, Time: e.Time,
@@ -36,6 +46,10 @@ func (s *Server) mayRead(q req, addr string) bool {
 	owner, app, name, err := feeds.ParseAddress(addr)
 	if err != nil || app == feeds.InternalApp {
 		return false
+	}
+	if q.app == "solcrypt" {
+		me, _ := s.me()
+		return owner == me && q.feedApp() == "raypass" && app == "raypass" && vaultFeed(name)
 	}
 	if app != q.app && !slices.Contains(q.m.Reads, app) {
 		return false
@@ -69,7 +83,10 @@ func (s *Server) append(q req, w http.ResponseWriter, r *http.Request) (any, err
 	if len(b.Body) == 0 {
 		return nil, sol.Errorf("bad_request", "missing body")
 	}
-	e, err := s.n.Store.Append(q.app, name, b.Body)
+	if q.app == "solcrypt" && (q.feedApp() != "raypass" || !vaultFeed(name)) {
+		return nil, sol.Errorf("forbidden", "SolCrypt needs v1 vault access")
+	}
+	e, err := s.n.Store.Append(q.feedApp(), name, b.Body)
 	if err != nil {
 		return nil, feedErr(err)
 	}
@@ -109,7 +126,7 @@ func (s *Server) feedList(q req, w http.ResponseWriter, r *http.Request) (any, e
 	out := []sol.FeedInfo{}
 	for _, f := range s.n.Store.Feeds() {
 		o, app, _, err := feeds.ParseAddress(f.Feed)
-		if err != nil || app != q.app || (owner != "" && o != owner) || !s.mayRead(q, f.Feed) {
+		if err != nil || app != q.feedApp() || (owner != "" && o != owner) || !s.mayRead(q, f.Feed) {
 			continue
 		}
 		out = append(out, sol.FeedInfo{Feed: f.Feed, Pos: f.Pos})

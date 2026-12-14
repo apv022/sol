@@ -108,6 +108,7 @@ stay in Sol's "Shared with me", separate from chat history.
 
 ## SolCrypt app identity migration
 
+- Scoped raypass-v1 bridge, exclusive registration and rollback tested in TestVaultTransition. See design/API.md. Physical recovery, signer and reauthorization still gated.
 - [ ] Coordinate SolCrypt as an unbundled app with a new `solcrypt` ID and action namespace.
   The action manifest validates the app prefix and routing uses it. Signed feed ownership
   and appdata paths also use the ID. Design a narrow upgrade bridge or explicit owner-only

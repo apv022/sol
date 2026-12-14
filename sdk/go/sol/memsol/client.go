@@ -51,6 +51,9 @@ func (c *Client) WhoAmI(context.Context) (sol.WhoAmI, error) {
 	c.n.mu.Lock()
 	defer c.n.mu.Unlock()
 	scopes := []string{"feeds", "blobs", "people", "dial", "actions"}
+	if c.app == "solcrypt" {
+		scopes = append(scopes, "raypass-v1")
+	}
 	if r := c.person.apps[c.app]; r != nil && r.manifest != nil {
 		scopes = r.manifest.Scopes
 	}

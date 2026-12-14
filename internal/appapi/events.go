@@ -209,12 +209,12 @@ func (s *Server) visible(r rec, f sub) bool {
 	switch r.kind {
 	case sol.EventEntry:
 		a := r.entry.Feed
-		if len(f.feeds) > 0 && !f.feeds[a] || len(f.feeds) == 0 && r.app != f.q.app {
+		if len(f.feeds) > 0 && !f.feeds[a] || len(f.feeds) == 0 && r.app != f.q.feedApp() {
 			return false
 		}
 		return f.q.has("feeds") && s.mayRead(f.q, a)
 	case sol.EventFeed:
-		return f.q.has("feeds") && r.app == f.q.app
+		return f.q.app != "solcrypt" && f.q.has("feeds") && r.app == f.q.app
 	case sol.EventPerson:
 		return f.people
 	case sol.EventInbox:

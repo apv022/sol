@@ -147,6 +147,9 @@ func (h *Host) RegisterExternal(m *sol.Manifest, pkg, cert string, icon []byte) 
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.vaultConflict(m.ID) || (m.ID == "solcrypt" && pkg != "" && pkg != "app.solcrypt") {
+		return nil, "", sol.Errorf("conflict", "verify the SolCrypt package and remove the prior vault registration first")
+	}
 	if old := h.apps[m.ID]; old != nil {
 		if !isExternal(old.m.Exec) {
 			return nil, "", sol.Errorf("conflict", "an installed app already has the id "+m.ID)

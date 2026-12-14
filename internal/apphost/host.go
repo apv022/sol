@@ -584,6 +584,12 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// vaultConflict runs with h.mu held. The owner must retire the previous
+// registration before installing the other writer. Never move its token.
+func (h *Host) vaultConflict(id string) bool {
+	return id == "solcrypt" && h.apps["raypass"] != nil || id == "raypass" && h.apps["solcrypt"] != nil
+}
+
 // Install installs (or replaces) the app in dir: it validates app.json, copies the directory
 // to <apps>/<id>/ and starts the app if the host is running. A builtin's directory needs only
 // its app.json.
@@ -617,6 +623,11 @@ func (h *Host) Install(dir string) (*sol.Manifest, error) {
 		return nil, err
 	}
 	h.mu.Lock()
+	if h.vaultConflict(m.ID) {
+		h.mu.Unlock()
+		_ = os.RemoveAll(tmp)
+		return nil, sol.Errorf("conflict", "verify recovery and remove the prior vault registration first")
+	}
 	if old := h.apps[m.ID]; old != nil {
 		if old.attached {
 			h.mu.Unlock()
@@ -688,6 +699,9 @@ func (h *Host) Attach(m *sol.Manifest, addr string) (string, error) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.vaultConflict(m.ID) {
+		return "", sol.Errorf("conflict", "another vault is installed")
+	}
 	if old := h.apps[m.ID]; old != nil {
 		h.stopLocked(old)
 	}

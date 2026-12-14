@@ -449,3 +449,13 @@ website, a contact's app, another app) can drive an app.
 - No access to keys, ever. Apps ask the daemon to sign (entries, actions).
 - No merging, no schema for entry bodies: that is the app's job, helped by the SDK.
 - No polling endpoints.
+
+### SolCrypt v1 compatibility
+
+Only the solcrypt manifest may request raypass-v1 with feeds. Installing this package
+or approving Android Connect grants access to the owner's existing raypass/keys and
+raypass/vault encrypted feeds. It confers no contact, action, sharing or appdata rights.
+The new app never signs a second feed namespace. Remove the legacy registration only
+after checking an encrypted backup, recovery password and drained outboxes on every
+device. Keep the old installer, signer and local data. Roll back by stopping and
+removing the new registration and reauthorizing the old one. No grants transfer.

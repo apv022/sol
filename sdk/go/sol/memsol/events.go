@@ -89,7 +89,7 @@ func (c *Client) visible(l logged, o sol.EventOptions, subscribed map[string]boo
 	switch l.kind {
 	case sol.EventEntry:
 		a := l.entry.Feed
-		if l.app != c.app || (len(subscribed) > 0 && !subscribed[a]) || !c.n.readable(c.person.ID, a) {
+		if l.app != c.feedApp() || (len(subscribed) > 0 && !subscribed[a]) || !c.n.readable(c.person.ID, a) {
 			return sol.Event{}, false
 		}
 		e := *l.entry

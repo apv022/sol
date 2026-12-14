@@ -29,6 +29,14 @@ func (n *Network) readable(reader, addr string) bool {
 	return ok
 }
 
+// feedApp mirrors the explicitly scoped SolCrypt test principal.
+func (c *Client) feedApp() string {
+	if c.app == "solcrypt" {
+		return "raypass"
+	}
+	return c.app
+}
+
 // Append implements sol.API.
 func (c *Client) Append(_ context.Context, feed string, body any) (sol.Entry, error) {
 	if !sol.ValidFeedName(feed) {
@@ -44,7 +52,10 @@ func (c *Client) Append(_ context.Context, feed string, body any) (sol.Entry, er
 	n := c.n
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	addr := sol.Address(c.person.ID, c.app, feed)
+	if c.app == "solcrypt" && feed != "keys" && feed != "vault" {
+		return sol.Entry{}, sol.ErrForbidden
+	}
+	addr := sol.Address(c.person.ID, c.feedApp(), feed)
 	fs := n.feeds[addr]
 	if fs == nil {
 		fs = &feedState{last: map[string]sol.Entry{}}
@@ -67,17 +78,17 @@ func (c *Client) Append(_ context.Context, feed string, body any) (sol.Entry, er
 	if rel := n.refs.Add(e); len(rel) > 0 {
 		n.collect(c.person, rel)
 	}
-	n.append(logged{kind: sol.EventEntry, app: c.app, entry: &e})
+	n.append(logged{kind: sol.EventEntry, app: c.feedApp(), entry: &e})
 	return e, nil
 }
 
 // Read implements sol.API.
 func (c *Client) Read(_ context.Context, address string, from uint64, limit int) ([]sol.Entry, error) {
-	_, app, _, err := sol.ParseAddress(address)
+	owner, app, name, err := sol.ParseAddress(address)
 	if err != nil {
 		return nil, err
 	}
-	if app != c.app {
+	if app != c.feedApp() || c.app == "solcrypt" && (owner != c.person.ID || name != "keys" && name != "vault") {
 		return nil, sol.Errorf("forbidden", "an app reads only its own feeds")
 	}
 	if limit <= 0 {
@@ -108,7 +119,7 @@ func (c *Client) Feeds(_ context.Context, owner string) ([]sol.FeedInfo, error) 
 	out := []sol.FeedInfo{}
 	for addr, fs := range n.feeds {
 		o, app, _, _ := sol.ParseAddress(addr)
-		if app != c.app || (owner != "" && o != owner) || !n.readable(c.person.ID, addr) {
+		if app != c.feedApp() || (owner != "" && o != owner) || !n.readable(c.person.ID, addr) {
 			continue
 		}
 		out = append(out, sol.FeedInfo{Feed: addr, Pos: uint64(len(fs.entries))})
