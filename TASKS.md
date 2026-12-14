@@ -16,6 +16,17 @@ tests run with a temporary HOME.
 - Linux beta 7 → beta 8 passed on disposable paired nodes: identity, pairing and local files persisted, and a new file synced to the beta 7 peer without byte changes.
 - The earlier Ubuntu restart race was addressed by `40413d1`; the focused restart test passed 35 times under race. The exact release commit passed macOS CI as well.
 
+## Beta 9: peer presence without device disclosure
+
+- [ ] APV reports that a Sol peer can see each of APV's devices and its online status. Default
+  contact-visible presence to person-level online/offline only. Keep my own device roster
+  visible to me. Sharing device names and per-device presence with contacts must be an explicit
+  opt-in, clearly show who can see what, and be revocable. Audit what the peer API sends as well
+  as the UI; hiding the list doesn't protect metadata the client still receives. Preserve
+  authenticated routing and device/key verification without exposing user-facing device inventory
+  unnecessarily. Test with two distinct identities, existing contacts, reconnect/cache, and
+  revocation. Don't promise to erase details a peer already received.
+
 ## App roadmap: separate image viewer and gallery
 
 - [ ] Build the image viewer and gallery as its own Sol app, not a Files feature and not a
