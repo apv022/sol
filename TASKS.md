@@ -38,9 +38,9 @@ tests run with a temporary HOME.
 
 ## v0.3 follow-up: one Sol appearance across apps and devices
 
-APV's order: Claude implementation sweep, Codex takes over unfinished work if Claude hits
-its limit, APV + Codex verify workflows one by one, then Duet takes the visual polish pass.
-Do not start the theme sweep in parallel with the active implementation or workflow QA.
+APV's order: Claude handles the implementation sweep, Codex takes over unfinished work if
+Claude hits its limit, then APV and Codex verify workflows one by one. Theme polish remains
+in the backlog; no Duet assignment. Keep it separate from the active workflow sweep.
 
 - [ ] **Sol Home owns the shared appearance.** Reuse its existing theme/settings store,
   CSS and change events. Changing theme/palette, light/dark mode or accent in Sol Settings
