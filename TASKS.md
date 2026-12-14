@@ -300,6 +300,13 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
   anywhere yet: Android onRevoke (another VPN taking over), arm64 phone, macOS (not built).
 - [ ] **During the beta (APV):** On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
+## Android: Solnet VPN state and normal internet access (beta 9)
+
+- [ ] Physical-phone report (2026-12-14): turn Solnet and its VPN on, switch Solnet off (VPN stops), then turn Solnet back on. VPN toggle shows on, but the VPN is not running. With the VPN active, normal internet over Wi-Fi did not work; Android also showed Always-on VPN. Root cause not verified.
+- Show the actual VPN connection state, not just the saved preference. When Solnet is off, turn off and disable its app-routing control. Re-enabling Solnet must either genuinely reconnect if preference and consent allow it, or show Off with an explicit way to connect. Handle Android revoke, takeover by another VPN, and failed startup.
+- Keep Android app routing opt-in and split-routed. Check Android Always-on / Block connections without VPN and the DNS path separately, and do not present Always-on as required. On a physical phone, verify public DNS and HTTPS on Wi-Fi and cellular with routing on and off, and after a network change; verify a published .sol service works only when expected. No changes to service authorization.
+- Use distinct labels and short examples: Solnet is private networking between your own devices; Android app routing (VPN) lets ordinary apps reach .sol services without a proxy; Sol Tunnels share a specific service with a contact. Update the Android README's outdated VPN-permission wording and explain that normal internet is not sent through a Sol exit node.
+
 ## Beta 9: Solnet device status needs manual refresh
 
 **v0.3 sweep (2026-12-13, commit with this note):** not reproduced on the daemon side. New
