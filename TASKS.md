@@ -9,6 +9,19 @@ separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each 
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
+## Beta 9 candidate checks
+
+Sol 0.2.0-beta.9 uses Android code 20009 (previously hardcoded 1).
+For future stable builds supply SOL_VERSION_CODE with a larger value.
+Scratch Files head c1e0e0a supersedes 2455fef below. Other bundle heads unchanged.
+
+
+A full inbox containing only open approvals rejects device notices. Disk errors
+keep the previous history intact. Retry after capacity/storage is restored.
+No durable sender queue. The two-daemon Raygent + Files drill exercised duplicate
+delivery, a shared chat and a 3,629 byte HTML save reopened after removing Raygent.
+Before pinning, verify locked-phone tap, upgrades, recovery and signing continuity.
+
 ## Beta 8 release and device verification (2026-12-13)
 
 - [Sol beta 8](https://github.com/apv022/sol/releases/tag/v0.2.0-beta.8) shipped from `12b4963`; all four CI jobs passed and the published asset checksums were verified.

@@ -36,6 +36,12 @@ else
   ABIS=${ABIS:-"arm64-v8a x86_64"}
 fi
 VERSION_NAME=${SOL_VERSION:-0.1.0-dev}
+VERSION_CODE=${SOL_VERSION_CODE:-1}
+if [[ ${RELEASE:-} == 1 && $VERSION_NAME =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)-beta\.([0-9]+)$ && -z ${SOL_VERSION_CODE:-} ]]; then
+  beta=${BASH_REMATCH[4]}
+  (( beta >= 1 && beta <= 98 )) || { echo "invalid beta number" >&2; exit 1; }
+  VERSION_CODE=$((BASH_REMATCH[1]*1000000 + BASH_REMATCH[2]*10000 + BASH_REMATCH[3]*100 + beta))
+fi
 TOR_BROWSER=16.0.2   # dist.torproject.org/torbrowser/<this>/ has tor-expert-bundle-android-<arch>-<this>.tar.gz
 # The Tor Browser Developers signing key (support.torproject.org/tbb/how-to-verify-signature/).
 TOR_KEY=EF6E286DDA85EA2A4BA7DE684E2C6E8793298290
@@ -113,7 +119,7 @@ if [ -n "$RELEASE" ]; then
   grep -q 'debuggable="false"' "$MANIFEST" || { echo "could not make the manifest non-debuggable" >&2; exit 1; }
 fi
 "$bt/aapt2" link -o "$OUT/unsigned.apk" -I "$jar" --manifest "$MANIFEST" --java "$OUT/gen" \
-  --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK --version-name "$VERSION_NAME" --version-code 1 "$OUT/res.zip"
+  --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK --version-name "$VERSION_NAME" --version-code "$VERSION_CODE" "$OUT/res.zip"
 javac -Xlint:-options -source 11 -target 11 -classpath "$jar" -d "$OUT/classes" $(find app/src "$OUT/gen" -name '*.java')
 "$bt/d8" --lib "$jar" --min-api $MIN_SDK --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 

@@ -166,15 +166,25 @@ func (in *inbox) insert(it item, secretArgs json.RawMessage) (string, bool, erro
 	if secretArgs != nil {
 		in.secrets[it.ID] = secretArgs
 	}
+	var evicted string
 	if len(in.items) > maxInbox {
 		if i := slices.IndexFunc(in.items, func(x item) bool { return x.Kind == "notice" || x.Answer != "" }); i >= 0 {
-			in.dropLocked(in.items[i].ID)
+			evicted = in.items[i].ID
+			if it.Device != "" && evicted == it.ID {
+				in.items = before
+				delete(in.secrets, it.ID)
+				return "", false, sol.Errorf("unavailable", "inbox full of pending approvals")
+			}
 			in.items = slices.Delete(in.items, i, i+1)
 		}
 	}
 	err := in.saveLocked()
 	if err != nil && it.Device != "" {
 		in.items = before
+		delete(in.secrets, it.ID)
+		return "", false, err
+	} else if evicted != "" {
+		in.dropLocked(evicted)
 	}
 	return it.ID, true, err
 }

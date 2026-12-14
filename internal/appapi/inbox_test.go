@@ -163,3 +163,24 @@ func TestInboxResultTTL(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+func TestDeviceNoticeFull(t *testing.T) {
+	in := &inbox{items: make([]item, maxInbox)}
+	for i := range in.items {
+		in.items[i].Kind = "approval"
+	}
+	it := item{Kind: "notice", Device: "sender", Event: "once"}
+	if id, fresh, err := in.insert(it, nil); id != "" || fresh || err == nil || len(in.items) != maxInbox {
+		t.Fatal("acknowledged discarded notice", id, err)
+	}
+	in.items[0].Answer = "denied"
+	in.items[0].ID = "old"
+	in.path = t.TempDir()
+	if _, fresh, err := in.insert(it, nil); err == nil || fresh || in.items[0].ID != "old" {
+		t.Fatal("failed save changed history")
+	}
+	in.path = filepath.Join(t.TempDir(), "inbox.json")
+	if _, fresh, err := in.insert(it, nil); err != nil || !fresh || in.items[maxInbox-1].Event != "once" {
+		t.Fatal("retry failed", err)
+	}
+}
