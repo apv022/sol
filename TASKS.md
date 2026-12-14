@@ -13,6 +13,7 @@ tests run with a temporary HOME.
 
 - [Sol beta 8](https://github.com/apv022/sol/releases/tag/v0.2.0-beta.8) shipped from `12b4963`; all four CI jobs passed and the published asset checksums were verified.
 - **Real Android upgrade: passed on APV's phone (user report).** APV installed the signed beta 8 APK over beta 7 and reported it worked without issues. This is one real-phone in-place upgrade; broader cross-device, VPN, picker and app-specific checks remain open. No new claim about legacy Raygent chat import.
+- **Physical Solnet user-mode SSH passed (APV, 2026-12-13).** APV enabled Solnet on Homelab from an existing management session, then used `ssh -o ProxyCommand='sol nc %h %p'` with its `.sol` name from a laptop never enrolled in Tailnet. OpenSSH recognized the known server key, authenticated with the laptop’s existing key, reached the Ubuntu shell, and listed `SolDrive`. The Arch negative control refused unshared port 22. This proves the reported user-mode path and service gate, not separate networks, plain SSH via system routing, Android VPN, or reconnect.
 - Linux beta 7 → beta 8 passed on disposable paired nodes: identity, pairing and local files persisted, and a new file synced to the beta 7 peer without byte changes.
 - The earlier Ubuntu restart race was addressed by `40413d1`; the focused restart test passed 35 times under race. The exact release commit passed macOS CI as well.
 
