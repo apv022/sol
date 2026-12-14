@@ -138,6 +138,17 @@ stay in Sol's "Shared with me", separate from chat history.
   candidates (kit 8, Files 33 + 19, Notes 57, Tasks 41, Calendar 54). Next (APV): long-press a
   row in Files, Tasks and Notes on the phone: one menu, and the next tap works.
 
+- [ ] **Notice to one of my other devices (asked by Raygent, v0.3 sweep).** Today a notice
+  with `to` = "self" or my own id is filed on the posting device only; only a contact's id goes
+  over `/p/inbox` (internal/appapi/inbox.go `sendNotice`). The receiving side already accepts
+  notices from my own devices (`peerInbox`, `From` empty for Self). So a Raygent host cannot put
+  a notice on the phone that is locked. Proposal (design/API.md §8 first, then code): add
+  `device` to `InboxPost`; with `to` = self/me and `device` = one of my device ids, deliver
+  through `sessionTo(me, device)` (it already resolves my own devices); `unavailable` when that
+  device is offline (no queue in beta 9). Test: e2e laptop + phone of one person, the phone's
+  inbox gets the notice with empty `from`, and an unknown device is `not_found`. Not built
+  because it changes the SDK while Raygent's writer codes against it; agree it with APV first.
+
 ## Beta 8 follow-up
 
 - [ ] Make the Sol app switcher reachable from every bundled app. Use the existing launcher in the sidebar where it fits and a visible header entry on small screens or in apps without a sidebar. Do not duplicate each app’s own navigation. Verify switching from Files, Notes, Tasks, and Calendar on desktop and Android, including Back and discovery of separately installed apps.
