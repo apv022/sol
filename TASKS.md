@@ -16,6 +16,14 @@ tests run with a temporary HOME.
 - Linux beta 7 → beta 8 passed on disposable paired nodes: identity, pairing and local files persisted, and a new file synced to the beta 7 peer without byte changes.
 - The earlier Ubuntu restart race was addressed by `40413d1`; the focused restart test passed 35 times under race. The exact release commit passed macOS CI as well.
 
+## App roadmap: separate image viewer and gallery
+
+- [ ] Build the image viewer and gallery as its own Sol app, not a Files feature and not a
+  beta 9 release gate. Use existing Sol Drive images and permissions as the source; don't
+  require imports or a second library. Provide a gallery with lazy thumbnails, full-size image
+  viewing, next/previous and pinch/zoom, and on-demand opening of online-only images. Verify
+  desktop and phone workflows and provide a Files-to-gallery handoff if useful.
+
 ## Beta 9: mobile interaction pass across Sol apps
 
 - [ ] Check Sol Home and every bundled or standalone Sol app on a real Android phone.
