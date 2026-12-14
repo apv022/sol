@@ -154,10 +154,9 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
 
 ## Android: Share to another app
 
-**Physical Android beta 8: online-only listing passed (APV).** The phone showed the Sol files
-without downloading them all first. This confirms browse/list on a real phone. Opening one
-online-only file while its sibling stays remote, and handing a file to another app, remain
-separate physical-device checks.
+**Physical Android beta 8: online-only browse and open passed (APV).** The phone showed the Sol
+files without downloading them all first, and APV opened one. Whether other files stayed
+online-only after opening it and handing a file to another app are separate checks.
 
 Beta 8 bundle pins (2026-12-13): Files `0f73c1a`, Notes `dc5005b`, Tasks `a623f75`,
 Calendar `635c4a2`. All are the checked upstream heads. Calendar was already pinned. Notes includes
