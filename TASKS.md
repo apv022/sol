@@ -31,8 +31,9 @@ Physical checks remain open for locked-phone tap, upgrades, recovery and voice.
 - The earlier Ubuntu restart race was addressed by `40413d1`; the focused restart test passed 35 times under race. The exact release commit passed macOS CI as well.
 
 ## Beta 9 dependency freeze
+Linux CI exposed a startup gap after the first scan. Files now watches before scanning and consumes theme events. TestPortableAppearance passed 100 paired race runs.
 
-Pinned Files c1e0e0aac402, Notes f636205fe842, Tasks 80ceb5fa11a4 and Calendar 9e93144717d9.
+Pinned Files 048fe1708ed9, Notes f636205fe842, Tasks 80ceb5fa11a4 and Calendar 9e93144717d9.
 GOWORK=off, go mod verify. Sol Mobile derives only from the android subtree.
 Raygent, Raychat and SolCrypt remain separate. Check signed packages against previous APKs.
 
