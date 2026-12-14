@@ -20,14 +20,15 @@ tests run with a temporary HOME.
 ## v0.3 candidate integration (2026-12-13)
 
 Candidate app heads, all local and unpushed (pins can't move until APV authorizes the push):
-Files `fdd234f`, Notes `f636205`, Tasks `82b4fc5`, Calendar `9e93144`. With an out-of-tree
-`go.work` using ~/Sol and those four checkouts: `make check` green and `make browser-test` all
-pass (Home 37, kit 7, Calendar 54, Files 33 + 19, Notes 57, Tasks 41). An x86_64 debug APK built
+Files `2455fef`, Notes `f636205`, Tasks `80ceb5f`, Calendar `9e93144` (rerun on Sol `8ae724f`).
+With an out-of-tree `go.work` using ~/Sol and those four checkouts: `make check` green and
+`make browser-test` all pass (Home 37, kit 8, Calendar 54, Files 33 + 19, Notes 57, Tasks 41);
+`android/test/run.sh` ok. An x86_64 debug APK built
 from the same workspace (emulator only; a debug-signed APK can't update the release-signed Sol
 on a phone). Raygent, Raychat and Raypass stay separately distributed and are not pinned.
 - Next, after the push is authorized, in this order: push the four app repos, then in Sol
-  `go get github.com/apv022/sol-files@fdd234f github.com/apv022/sol-notes@f636205
-  github.com/apv022/sol-tasks@82b4fc5 github.com/apv022/sol-calendar@9e93144 && go mod tidy`,
+  `go get github.com/apv022/sol-files@2455fef github.com/apv022/sol-notes@f636205
+  github.com/apv022/sol-tasks@80ceb5f github.com/apv022/sol-calendar@9e93144 && go mod tidy`,
   rerun `make check` and `make browser-test` without go.work, commit, push Sol, watch CI.
 - Raychat's name/picture follow-up needs its Sol dependency bumped to a pushed Sol commit
   that has `profile_name`/`avatar` (raychat TASKS).
