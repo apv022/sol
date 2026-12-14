@@ -16,6 +16,22 @@ tests run with a temporary HOME.
 - Linux beta 7 → beta 8 passed on disposable paired nodes: identity, pairing and local files persisted, and a new file synced to the beta 7 peer without byte changes.
 - The earlier Ubuntu restart race was addressed by `40413d1`; the focused restart test passed 35 times under race. The exact release commit passed macOS CI as well.
 
+## Beta 9: mobile interaction pass across Sol apps
+
+- [ ] Check Sol Home and every bundled or standalone Sol app on a real Android phone.
+  Inventory where pinch, vertical scroll, swipe, long press, selection and drag/drop
+  actually make sense. Use the same expectations across apps, not compulsory gestures
+  or a new shared dependency. Keep the main actions direct, with accessible menu and
+  keyboard alternatives where needed.
+- [ ] Start with Calendar (three-to-seven-day pinch in Week; move/resize without a mode
+  button), Files (selection and drag/drop), Tasks (selection and reorder), and Notes
+  (list selection and editor ribbon). Check applicable gestures in Raygent, Raychat,
+  Raypass and Sol Home without adding drag/drop where there is nothing to reorder.
+- [ ] On the actual APKs verify smooth scrolling past interactive items, immediate drag
+  feedback, stable targets and pinch anchors, usable edge scroll, Android Back/cancel,
+  and no edits, opens or lost selections from a mistaken gesture. Check small widths,
+  portrait/landscape, and repeat after rotating. Keep accessibility zoom and alternatives.
+
 ## Beta 8 follow-up
 
 - [ ] Make the Sol app switcher reachable from every bundled app. Use the existing launcher in the sidebar where it fits and a visible header entry on small screens or in apps without a sidebar. Do not duplicate each app’s own navigation. Verify switching from Files, Notes, Tasks, and Calendar on desktop and Android, including Back and discovery of separately installed apps.
