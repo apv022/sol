@@ -117,6 +117,16 @@ func (n *Network) Person(id string) *Person {
 	return n.people[id]
 }
 
+// Rename changes the profile under the same lock as contact readers.
+func (p *Person) Rename(name string) {
+	p.n.mu.Lock()
+	defer p.n.mu.Unlock()
+	p.Name = name
+	for id := range p.contacts {
+		p.n.emitPerson(p.n.people[id], p)
+	}
+}
+
 // Pair makes a and b contacts of each other.
 func (n *Network) Pair(a, b *Person) {
 	n.mu.Lock()

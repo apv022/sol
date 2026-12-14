@@ -274,6 +274,7 @@ func (s *Server) Handler() http.Handler {
 	r("POST /v1/actions/call", "actions", s.callAction)
 	r("GET /v1/actions", "actions", s.actionList)
 	r("GET /v1/activity", "actions", s.activity)
+	r("POST /v1/inbox/device", "inbox", s.postInbox)
 	r("POST /v1/inbox", "inbox", s.postInbox)
 	r("GET /v1/inbox", "inbox", s.listInbox)
 	r("GET /v1/events", "", s.eventStream)

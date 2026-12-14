@@ -285,7 +285,14 @@ func (c *Client) Actions(ctx context.Context, app string) (a []ActionSpec, err e
 
 // PostInbox implements API.
 func (c *Client) PostInbox(ctx context.Context, post InboxPost) (r InboxResult, err error) {
-	err = c.do(ctx, "POST", "/v1/inbox", post, &r)
+	path := "/v1/inbox"
+	if post.Device != "" {
+		path += "/device"
+	}
+	err = c.do(ctx, "POST", path, post, &r)
+	if err == nil && post.Device != "" && (r.Device != post.Device || r.ID == "") {
+		err = Errorf("unavailable", "missing remote inbox receipt")
+	}
 	return
 }
 

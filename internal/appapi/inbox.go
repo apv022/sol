@@ -139,11 +139,29 @@ func (in *inbox) saveLocked() error {
 // post adds an item. secretArgs, if set, are the unredacted args of an approval whose stored
 // Action carries them redacted: they stay in memory until it is answered.
 func (in *inbox) post(it item, secretArgs json.RawMessage) (string, error) {
+	id, _, err := in.insert(it, secretArgs)
+	return id, err
+}
+func (in *inbox) insert(it item, secretArgs json.RawMessage) (string, bool, error) {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	it.ID, it.Time = "in-"+hex.EncodeToString(b), time.Now().UTC()
 	in.mu.Lock()
 	defer in.mu.Unlock()
+	if it.Event != "" {
+		for _, old := range in.items {
+			if old.App == it.App && old.Device == it.Device && old.Event == it.Event {
+				if old.Thread != it.Thread || old.Title != it.Title || old.Body != it.Body {
+					return "", false, sol.Errorf("bad_request", "event reused")
+				}
+				return old.ID, false, nil
+			}
+		}
+	}
+	before := in.items
+	if it.Device != "" {
+		in.items = slices.Clone(before)
+	}
 	in.items = append(in.items, it)
 	if secretArgs != nil {
 		in.secrets[it.ID] = secretArgs
@@ -154,7 +172,11 @@ func (in *inbox) post(it item, secretArgs json.RawMessage) (string, error) {
 			in.items = slices.Delete(in.items, i, i+1)
 		}
 	}
-	return it.ID, in.saveLocked()
+	err := in.saveLocked()
+	if err != nil && it.Device != "" {
+		in.items = before
+	}
+	return it.ID, true, err
 }
 
 // dropLocked forgets what memory holds for an item.
@@ -285,6 +307,17 @@ func (s *Server) postInbox(q req, w http.ResponseWriter, r *http.Request) (any, 
 	if b.Title == "" {
 		return nil, sol.Errorf("bad_request", "missing title")
 	}
+	if b.Device != "" || r.URL.Path == "/v1/inbox/device" {
+		me, dev := s.me()
+		if b.Device == "" || b.Device == dev || b.Kind != "notice" || b.Action != nil || (b.To != "self" && b.To != me) {
+			return nil, sol.Errorf("bad_request", "select another own device for a notice")
+		}
+		b.To = me
+		return s.sendNotice(r.Context(), q.app, b)
+	}
+	if b.Event != "" || b.Thread != "" {
+		return nil, sol.Errorf("bad_request", "missing target device")
+	}
 	if me, _ := s.me(); b.To != "" && b.To != "self" && b.To != me {
 		if b.Kind == "approval" {
 			return nil, sol.Errorf("bad_request", "approvals go to yourself")
@@ -356,6 +389,10 @@ func (s *Server) listInbox(q req, w http.ResponseWriter, r *http.Request) (any, 
 
 // peerNotice is the body of POST /p/inbox.
 type peerNotice struct {
+	Device string `json:"device,omitempty"`
+	Event  string `json:"event,omitempty"`
+	Thread string `json:"thread,omitempty"`
+
 	App   string `json:"app"`
 	Title string `json:"title"`
 	Body  string `json:"body,omitempty"`
@@ -363,12 +400,19 @@ type peerNotice struct {
 
 // sendNotice delivers a notice to a contact's device.
 func (s *Server) sendNotice(ctx context.Context, app string, b sol.InboxPost) (any, error) {
-	ss, err := s.sessionTo(b.To, "")
+	ss, err := s.sessionTo(b.To, b.Device)
 	if err != nil {
 		return nil, err
 	}
-	body, _ := json.Marshal(peerNotice{App: app, Title: b.Title, Body: b.Body})
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://peer/p/inbox", bytes.NewReader(body))
+	url := "http://peer/p/inbox"
+	if b.Device != "" {
+		if ss.Peer().Relation != session.Self {
+			return nil, sol.Errorf("forbidden", "own device required")
+		}
+		url += "/device"
+	}
+	body, _ := json.Marshal(peerNotice{Device: b.Device, Event: b.Event, Thread: b.Thread, App: app, Title: b.Title, Body: b.Body})
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +427,7 @@ func (s *Server) sendNotice(ctx context.Context, app string, b sol.InboxPost) (a
 		return nil, err
 	}
 	var res sol.InboxResult
-	if json.Unmarshal(out, &res) != nil || res.ID == "" {
+	if json.Unmarshal(out, &res) != nil || res.ID == "" || res.Device != b.Device {
 		return nil, sol.Errorf("internal", "bad reply from peer")
 	}
 	return res, nil
@@ -405,17 +449,28 @@ func (s *Server) peerInbox(w http.ResponseWriter, r *http.Request) {
 		sol.WriteError(w, sol.Errorf("bad_request", "bad notice"))
 		return
 	}
+	_, dev := s.me()
+	sender := ""
+	if b.Device != "" || b.Thread != "" || b.Event != "" || r.URL.Path == "/p/inbox/device" {
+		if p.Relation != session.Self || b.Device == "" || b.Device != dev || len(b.Event) > 128 || len(b.Thread) > 128 {
+			sol.WriteError(w, sol.Errorf("forbidden", "invalid device notice"))
+			return
+		}
+		sender = identity.ID(p.Device)
+	}
 	from := ""
 	if p.Relation != session.Self {
 		from = identity.ID(p.Person)
 	}
-	id, err := s.inbox.post(item{App: b.App, Kind: "notice", Title: b.Title, Body: b.Body, From: from}, nil)
+	id, fresh, err := s.inbox.insert(item{Device: sender, Thread: b.Thread, Event: b.Event, App: b.App, Kind: "notice", Title: b.Title, Body: b.Body, From: from}, nil)
 	if err != nil {
 		sol.WriteError(w, err)
 		return
 	}
-	s.inboxEvent(b.App, id)
-	sol.WriteJSON(w, http.StatusOK, sol.InboxResult{ID: id})
+	if fresh {
+		s.inboxEvent(b.App, id)
+	}
+	sol.WriteJSON(w, http.StatusOK, sol.InboxResult{ID: id, Device: b.Device})
 }
 
 // InboxItems returns every inbox item, newest first (for the CLI and the Sol app). It never

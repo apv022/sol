@@ -40,6 +40,7 @@
     <!-- Package visibility (Android 11+) for launcher apps only: the Apps grid opens a connected
          app (SolWeb Bridge.openApp) with getLaunchIntentForPackage, which needs to see it. -->
     <queries>
+        <package android:name="app.raygent" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

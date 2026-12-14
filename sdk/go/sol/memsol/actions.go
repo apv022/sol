@@ -19,19 +19,20 @@ import (
 
 // InboxItem is an inbox entry of a Person.
 type InboxItem struct {
-	ID       string
-	App      string
-	Kind     string
-	Title    string
-	Body     string
-	Answer   string // "", "approved" or "denied"
-	Agent    string // the agent whose call needed approval
-	Time     time.Time
-	Result   json.RawMessage // the approved action's output, until the requesting app lists it
-	Outcome  string          // "ok" or "error" once the approved action ran
-	Err      *sol.Error      // or its failure
-	action   *sol.ActionCall
-	requests *Client
+	target, sender, event, thread string
+	ID                            string
+	App                           string
+	Kind                          string
+	Title                         string
+	Body                          string
+	Answer                        string // "", "approved" or "denied"
+	Agent                         string // the agent whose call needed approval
+	Time                          time.Time
+	Result                        json.RawMessage // the approved action's output, until the requesting app lists it
+	Outcome                       string          // "ok" or "error" once the approved action ran
+	Err                           *sol.Error      // or its failure
+	action                        *sol.ActionCall
+	requests                      *Client
 }
 
 // Inbox lists the person's inbox items.
@@ -98,7 +99,7 @@ func (c *Client) Inbox(context.Context) ([]sol.InboxItem, error) {
 	out := []sol.InboxItem{}
 	for i := len(c.person.inbox) - 1; i >= 0; i-- {
 		it := c.person.inbox[i]
-		if it.App != c.app {
+		if it.App != c.app || it.target != "" && it.target != c.device.ID {
 			continue
 		}
 		var act *sol.ActionCall
@@ -113,7 +114,7 @@ func (c *Client) Inbox(context.Context) ([]sol.InboxItem, error) {
 		if act != nil && it.Answer != "" {
 			act.Args = nil
 		}
-		out = append(out, sol.InboxItem{ID: it.ID, App: it.App, Kind: it.Kind, Title: it.Title, Body: it.Body,
+		out = append(out, sol.InboxItem{Device: it.sender, Event: it.event, Thread: it.thread, ID: it.ID, App: it.App, Kind: it.Kind, Title: it.Title, Body: it.Body,
 			Time: it.Time, Answer: it.Answer, Action: act, Agent: it.Agent, Outcome: it.Outcome, Result: result, Error: it.Err})
 	}
 	return out, nil
@@ -131,6 +132,33 @@ func (c *Client) PostInbox(_ context.Context, post sol.InboxPost) (sol.InboxResu
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	to := c.person
+	if post.Device != "" {
+		if post.Kind != "notice" || post.Action != nil || post.Title == "" || (post.To != "self" && post.To != to.ID) || post.Device == c.device.ID {
+			return sol.InboxResult{}, sol.ErrBadRequest
+		}
+		for _, d := range to.Devices {
+			if post.Device != d.ID {
+				continue
+			}
+			if !to.online {
+				return sol.InboxResult{}, sol.ErrUnavailable
+			}
+			for _, old := range to.inbox {
+				if post.Event != "" && old.event == post.Event && old.App == c.app && old.sender == c.device.ID && old.target == d.ID {
+					if old.Title != post.Title || old.Body != post.Body || old.thread != post.Thread {
+						return sol.InboxResult{}, sol.ErrBadRequest
+					}
+					return sol.InboxResult{ID: old.ID, Device: d.ID}, nil
+				}
+			}
+			n.nextIn++
+			it := &InboxItem{ID: "in" + strconv.Itoa(n.nextIn), App: c.app, Kind: "notice", Title: post.Title, Body: post.Body, Time: n.Now().UTC(), requests: c, target: d.ID, sender: c.device.ID, event: post.Event, thread: post.Thread}
+			to.inbox = append(to.inbox, it)
+			n.append(logged{kind: sol.EventInbox, app: c.app, target: to.ID, recipient: d.ID, inbox: &sol.InboxEvent{ID: it.ID, Kind: it.Kind, Title: it.Title}})
+			return sol.InboxResult{ID: it.ID, Device: d.ID}, nil
+		}
+		return sol.InboxResult{}, sol.ErrNotFound
+	}
 	if post.To != "" && post.To != "self" {
 		to = n.people[post.To]
 		if to == nil || !n.paired(c.person.ID, to.ID) {

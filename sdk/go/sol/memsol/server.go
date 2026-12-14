@@ -94,13 +94,15 @@ func NewServer(n *Network) *Server {
 	r("GET /v1/actions", func(c *Client, w http.ResponseWriter, q *http.Request) (any, error) {
 		return c.Actions(q.Context(), q.URL.Query().Get("app"))
 	})
-	r("POST /v1/inbox", func(c *Client, w http.ResponseWriter, q *http.Request) (any, error) {
+	postInbox := func(c *Client, w http.ResponseWriter, q *http.Request) (any, error) {
 		var b sol.InboxPost
 		if err := decode(q, &b); err != nil {
 			return nil, err
 		}
 		return c.PostInbox(q.Context(), b)
-	})
+	}
+	r("POST /v1/inbox", postInbox)
+	r("POST /v1/inbox/device", postInbox)
 	r("GET /v1/inbox", func(c *Client, w http.ResponseWriter, q *http.Request) (any, error) {
 		return c.Inbox(q.Context())
 	})

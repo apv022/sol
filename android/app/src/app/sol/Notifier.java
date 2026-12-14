@@ -25,8 +25,7 @@ import java.util.Set;
 
 /**
  * Inbox items as Android notifications, made on the phone from what this phone's node says: no
- * push service of any kind (no Firebase, no Google Play services). Something that happened while
- * the phone was offline is notified once the node reconnects and syncs it.
+ * push service of any kind (no Firebase, no Google Play services). Only notices accepted by this node can be recovered after a stream gap.
  *
  * NodeService runs `libsol.so events --json` (the admin event stream) as a child while the node
  * serves, restarting it when it ends. An "inbox" event carries the item: an open one is notified
@@ -164,8 +163,8 @@ final class Notifier {
         String id = it.optString("id", "");
         if (id.isEmpty()) return;
         if (!isOpen(it)) { cancel(svc, id); return; }
+        if (!NoticePolicy.allowed(svc.getSystemService(NotificationManager.class).areNotificationsEnabled(), fromSync, age(it), MAX_AGE_MS)) return;
         if (!markNotified(id)) return;
-        if (fromSync && age(it) > MAX_AGE_MS) return; // old news, not worth a buzz now
         post(svc, it, null);
     }
 
@@ -209,6 +208,13 @@ final class Notifier {
                 ? new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_URL, SolWeb.HOME + "#/inbox")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 : AppActivity.intent(c, app, appName);
+        String thread = it.optString("thread", "");
+        if (NoticePolicy.chat(approval, app, it.optString("from", ""), it.optString("device", ""), thread)) {
+            Intent chat = new Intent().setClassName("app.raygent", "app.raygent.MainActivity")
+                    .setAction("app.raygent.CHAT." + id).putExtra("chat", thread)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (chat.resolveActivity(c.getPackageManager()) != null) open = chat;
+        }
         int code = id.hashCode();
         Notification.Builder b = new Notification.Builder(c, channel)
                 .setSmallIcon(R.drawable.ic_notification)

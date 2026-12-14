@@ -452,6 +452,7 @@ func (s *Server) PeerHandler() http.Handler {
 	mx := http.NewServeMux()
 	mx.HandleFunc("POST /p/actions/{name}", s.peerAction)
 	mx.HandleFunc("POST /p/dial", s.peerDial)
+	mx.HandleFunc("POST /p/inbox/device", s.peerInbox)
 	mx.HandleFunc("POST /p/inbox", s.peerInbox)
 	mx.HandleFunc(PeerUIPath+"{app}/{path...}", s.peerUI)
 	return mx

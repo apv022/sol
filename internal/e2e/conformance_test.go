@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -190,4 +191,74 @@ func realWorld(t *testing.T) *soltest.World {
 func TestConformance(t *testing.T) {
 	soltest.Timeout = 20 * time.Second
 	soltest.Run(t, realWorld)
+}
+
+func TestDeviceInbox(t *testing.T) {
+	w := realWorld(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	phone, _ := w.A2.WhoAmI(ctx)
+	other, _ := w.B.WhoAmI(ctx)
+	events, err := w.A2.Events(ctx, sol.EventOptions{Inbox: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := sol.InboxPost{Kind: "notice", To: "self", Title: "Finished", Device: phone.Device.ID, Thread: "chat-1", Event: "task-1"}
+	for _, bad := range []string{"unknown", other.Device.ID} {
+		q := p
+		q.Device = bad
+		if _, err := w.A.PostInbox(ctx, q); !errors.Is(err, sol.ErrNotFound) {
+			t.Fatal(err)
+		}
+	}
+	q := p
+	q.To = w.BobID
+	if _, err := w.A.PostInbox(ctx, q); !errors.Is(err, sol.ErrBadRequest) {
+		t.Fatal(err)
+	}
+	send := func() string {
+		t.Helper()
+		r, err := w.A.PostInbox(ctx, p)
+		if err != nil || r.Device != p.Device {
+			t.Fatal(r, err)
+		}
+		return r.ID
+	}
+	check := func(id string) {
+		t.Helper()
+		select {
+		case e := <-events:
+			if e.Inbox == nil || e.Inbox.ID != id {
+				t.Fatal(e)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	id := send()
+	check(id)
+	if send() != id {
+		t.Fatal("duplicate")
+	}
+	if a, e := w.A.Inbox(ctx); e != nil || len(a) != 0 {
+		t.Fatal(a, e)
+	}
+	if a, e := w.A2.Inbox(ctx); e != nil || len(a) != 1 || a[0].From != "" || a[0].Thread != p.Thread {
+		t.Fatal(a, e)
+	}
+	w.SetDeviceOnline(w.A2, false)
+	p.Event = "task-2"
+	if _, err := w.A.PostInbox(ctx, p); !errors.Is(err, sol.ErrUnavailable) {
+		t.Fatal(err)
+	}
+	w.SetDeviceOnline(w.A2, true)
+	eventually(t, "phone reconnect", func() bool {
+		r, err := w.A.PostInbox(ctx, p)
+		if err != nil {
+			return false
+		}
+		id = r.ID
+		return true
+	})
+	check(id)
 }

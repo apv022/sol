@@ -306,6 +306,15 @@ on its socket at `path`, with caller headers.
 ## 8. Inbox: notices and approvals
 
 ### `POST /v1/inbox`
+
+With inbox scope, set device to one other paired device ID and to to "self" or your
+person ID for a notice without an action. The SDK posts to /v1/inbox/device so older
+daemons fail closed. Optional thread is an opaque chat ID. Supply a fresh event ID
+per occurrence and reuse it on retry. Deduplication lasts while the receiver keeps
+the item and is scoped by app and sending device. Unknown device returns not_found,
+offline returns unavailable. No queue. A matching device and item ID acknowledge
+remote storage only. A lost response is uncertain. Contacts cannot specify routes.
+Without device the original semantics apply.
 ```json
 {"kind": "notice", "title": "Album added", "body": "…", "to": "self"}
 {"kind": "approval", "title": "Delete 3 files?", "action": {"action": "files.delete", "args": {…}}}

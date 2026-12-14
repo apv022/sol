@@ -212,6 +212,9 @@ type DialRequest struct {
 
 // InboxPost is the body of POST /v1/inbox.
 type InboxPost struct {
+	Device string      `json:"device,omitempty"`
+	Event  string      `json:"event,omitempty"`
+	Thread string      `json:"thread,omitempty"`
 	Kind   string      `json:"kind"` // "notice" or "approval"
 	Title  string      `json:"title"`
 	Body   string      `json:"body,omitempty"`
@@ -223,13 +226,16 @@ type InboxPost struct {
 // and, once an approved action ran, its outcome (API.md section 8 says what is kept, and for
 // how long).
 type InboxItem struct {
-	ID    string    `json:"id"`
-	App   string    `json:"app"`
-	Kind  string    `json:"kind"` // "notice" or "approval"
-	Title string    `json:"title"`
-	Body  string    `json:"body,omitempty"`
-	From  string    `json:"from,omitempty"` // a contact's person ID; empty for my own apps
-	Time  time.Time `json:"time"`
+	Device string    `json:"device,omitempty"`
+	Event  string    `json:"event,omitempty"`
+	Thread string    `json:"thread,omitempty"`
+	ID     string    `json:"id"`
+	App    string    `json:"app"`
+	Kind   string    `json:"kind"` // "notice" or "approval"
+	Title  string    `json:"title"`
+	Body   string    `json:"body,omitempty"`
+	From   string    `json:"from,omitempty"` // a contact's person ID; empty for my own apps
+	Time   time.Time `json:"time"`
 	// Answer is "approved", "denied", "expired" (the daemon restarted before an approval with
 	// secret args was answered) or empty while open.
 	Answer string `json:"answer,omitempty"`
@@ -252,7 +258,8 @@ type InboxItem struct {
 
 // InboxResult is the reply of POST /v1/inbox.
 type InboxResult struct {
-	ID string `json:"id"`
+	Device string `json:"device,omitempty"`
+	ID     string `json:"id"`
 }
 
 // ActivityEntry is one row of the signed activity log (GET /v1/activity).

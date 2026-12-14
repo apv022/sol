@@ -10,13 +10,14 @@ import (
 // logged is one record of the network-wide event log. The event id is its 1-based index, so
 // Last-Event-ID resume is a cursor into the log.
 type logged struct {
-	kind   string
-	app    string // only the app's own subscribers see it
-	target string // person for feed/person/inbox events
-	entry  *sol.Entry
-	feed   *sol.FeedChange
-	person *sol.Contact
-	inbox  *sol.InboxEvent
+	kind      string
+	app       string // only the app's own subscribers see it
+	recipient string
+	target    string // person for feed/person/inbox events
+	entry     *sol.Entry
+	feed      *sol.FeedChange
+	person    *sol.Contact
+	inbox     *sol.InboxEvent
 }
 
 // append adds to the log and wakes subscribers. n.mu held.
@@ -106,7 +107,7 @@ func (c *Client) visible(l logged, o sol.EventOptions, subscribed map[string]boo
 		p := *l.person
 		return sol.Event{Type: sol.EventPerson, Person: &p}, true
 	case sol.EventInbox:
-		if !o.Inbox || l.app != c.app || l.target != c.person.ID {
+		if l.recipient != "" && l.recipient != c.device.ID || !o.Inbox || l.app != c.app || l.target != c.person.ID {
 			return sol.Event{}, false
 		}
 		i := *l.inbox
