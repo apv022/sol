@@ -135,6 +135,13 @@ func (s *server) status() m {
 		"peer_sessions": []m{{"id": "s1", "peer": "Bob \u00b7 Bob's phone", "relation": "contact", "since": ago(20 * time.Minute)}},
 		"sessions":      []m{{"id": "b1", "client": "Firefox on Linux", "created": ago(24 * time.Hour), "last_used": now(), "expires": ago(-29 * 24 * time.Hour), "current": true}, {"id": "b2", "client": "Chrome on Android", "created": ago(9 * 24 * time.Hour), "last_used": ago(48 * time.Hour), "expires": ago(-21 * 24 * time.Hour)}},
 		"storage":       m{"used": 2_400_000_000, "free": 49_800_000_000, "total": 64_000_000_000, "measured": true},
+		// Solnet with a long host name, so narrow screens show how the Devices page wraps.
+		"solnet": m{"enabled": true, "routing": "user", "proxy": "127.0.0.1:1055", "proxy_port": 1055, "prefix": "fd5c:7a1e:93b0::/48",
+			"devices": []m{
+				{"id": "alice-laptop", "name": "Alice's laptop", "host": "alices-laptop-uwqkkjg2.sol", "address": "fd5c:7a1e:93b0:0:8a1f:3c2e:9d4b:1a07", "this": true, "reachable": true},
+				{"id": "alice-homelab", "name": "Alice's very long homelab server name", "host": "alices-very-long-homelab-server-name-7xgh4el5.sol", "address": "fd5c:7a1e:93b0:0:41c9:e2d7:5b18:6f30", "online": true, "reachable": false},
+			},
+			"services": []m{{"name": "ssh", "port": 22}}},
 	}
 }
 

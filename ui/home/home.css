@@ -186,6 +186,9 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
 .rule { border: 0; border-top: var(--hairline) solid var(--separator); width: 100%; margin: var(--space-2) 0; }
 .dlg-actions.spread { justify-content: space-between; }
 .wraps { white-space: normal; }
+/* Long .sol names, addresses and commands break instead of widening the panel (phones, large text). */
+.wraps code { overflow-wrap: anywhere; }
+.list > [data-item].solnet-dev > .grow { flex: 1 1 12rem; min-width: 0; }
 select.fit { width: auto; }
 [data-shot] *, [data-shot] *::before, [data-shot] *::after { animation: none !important; }
 

@@ -511,8 +511,8 @@ function solnetView(network) {
     : d.online ? 'Connected, but Solnet is off there' : 'Not connected';
   const row = (d) => {
     const cmd = solnetCommands(d.host, network.proxy);
-    return html`<div data-item><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
-    <span class="grow"><span class="row-title">${d.name}${d.this ? html` <span class="badge tint">This device</span>` : ''}</span>
+    return html`<div data-item class="wrap solnet-dev"><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
+    <span class="grow"><span class="row-title wraps">${d.name}${d.this ? html` <span class="badge tint">This device</span>` : ''}</span>
       <span class="row-sub wraps"><code>${d.host}</code></span>
       <span class="row-sub wraps"><code>${d.address}</code> · <span class="${d.reachable ? 'dot-online' : 'dot-off'}"></span>${reach(d)}</span>
       ${d.this ? '' : html`<span class="row-sub wraps"><code>${cmd.ssh}</code></span>`}</span>
@@ -524,7 +524,7 @@ function solnetView(network) {
     : network.proxy_error ? `Not running: ${network.proxy_error}.` : proxyOn ? `Port ${network.proxy_port}, starts with Solnet.`
     : 'A SOCKS5 proxy on this computer for programs that support one (browsers, curl, git). ssh needs no proxy: use sol nc.';
   return html`<section class="section"><h3 class="group-title">Private network <span class="badge">Preview</span></h3><div class="list">
-    <div data-item><span class="grow">Solnet on this device<span class="row-sub">${on ? routing || 'Your devices have stable private addresses and .sol names.' : 'A private network between your own devices, like a home network that follows you, with a stable address and .sol name for each. Never contacts. Turning it on shares nothing new.'}</span></span>
+    <div data-item><span class="grow">Solnet on this device<span class="row-sub wraps">${on ? routing || 'Your devices have stable private addresses and .sol names.' : 'A private network between your own devices, like a home network that follows you, with a stable address and .sol name for each. Never contacts. Turning it on shares nothing new.'}</span></span>
       <input type="checkbox" role="switch" data-solnet aria-label="Solnet on this device" ${on ? raw('checked') : ''}></div>
     ${on ? html`<div data-item><span class="grow">Proxy<span class="row-sub wraps">${proxySub}</span></span>
       <input type="checkbox" role="switch" data-solnet-proxy aria-label="Solnet proxy" ${proxyOn ? raw('checked') : ''}></div>` : ''}

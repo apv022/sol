@@ -6,13 +6,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -418,4 +422,91 @@ func TestSolnetContactRefused(t *testing.T) {
 	if p := netip.MustParseAddr(aliceAddr); !p.Is6() {
 		t.Fatal("not IPv6")
 	}
+}
+
+// statusEvents follows d's admin event stream and sends on ch each status event's Solnet
+// devices, until the test ends. It is what the Devices page sees without asking.
+func statusEvents(t *testing.T, d *sold.Daemon) <-chan netStatus {
+	t.Helper()
+	u, err1 := os.ReadFile(filepath.Join(d.Dir(), "api.url"))
+	tok, err2 := os.ReadFile(filepath.Join(d.Dir(), "admin.token"))
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	base, hc := strings.TrimSpace(string(u)), http.DefaultClient
+	if sock, ok := strings.CutPrefix(base, "unix://"); ok { // the admin API on its unix socket
+		hc = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		}}}
+		base = "http://sol"
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", base+"/admin/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
+	resp, err := hc.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("events: %v %v", resp, err)
+	}
+	ch := make(chan netStatus, 256)
+	go func() {
+		defer resp.Body.Close()
+		sc := bufio.NewScanner(resp.Body)
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		kind := ""
+		for sc.Scan() {
+			line := sc.Text()
+			switch {
+			case strings.HasPrefix(line, "event: "):
+				kind = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "data: ") && kind == "status":
+				var st struct {
+					Solnet netStatus `json:"solnet"`
+				}
+				if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &st) == nil {
+					select {
+					case ch <- st.Solnet:
+					default:
+					}
+				}
+			}
+		}
+	}()
+	return ch
+}
+
+// TestSolnetDevicesStatusIsPushed: while a Devices page is open (the admin event stream), a
+// sibling turning Solnet on, off and on again shows up as pushed status events, with no
+// refresh: the last pushed status always agrees with sol.solnet.status.
+func TestSolnetDevicesStatusIsPushed(t *testing.T) {
+	a := startNode(t, sold.InitOptions{Name: "Alice", Device: "manager"}, nil)
+	b := joinNode(t, a, nil)
+	eventually(t, "both lists have two devices", func() bool { return len(a.Devices()) == 2 && len(b.Devices()) == 2 })
+	solnetCall(t, a, "sol.solnet.set", map[string]any{"state": "on"})
+	ch := statusEvents(t, a)
+	pushed := func(what string, want bool) {
+		t.Helper()
+		deadline := time.After(15 * time.Second)
+		for {
+			select {
+			case st := <-ch:
+				for _, d := range st.Devices {
+					if d.ID == b.DeviceID() && d.Reachable == want {
+						if got := reachable(t, a, b.DeviceID()); got != want {
+							t.Fatalf("%s: pushed %v but sol.solnet.status says %v", what, want, got)
+						}
+						return
+					}
+				}
+			case <-deadline:
+				t.Fatalf("%s: no pushed status with reachable=%v", what, want)
+			}
+		}
+	}
+	solnetCall(t, b, "sol.solnet.set", map[string]any{"state": "on"})
+	pushed("sibling turned Solnet on", true)
+	solnetCall(t, b, "sol.solnet.set", map[string]any{"state": "off"})
+	pushed("sibling turned Solnet off", false)
+	solnetCall(t, b, "sol.solnet.set", map[string]any{"state": "on"})
+	pushed("sibling turned Solnet on again", true)
 }

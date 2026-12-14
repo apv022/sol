@@ -218,14 +218,17 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
 
 ## Beta 9: Solnet device status needs manual refresh
 
-- [ ] APV's beta 8 Solarae desktop Devices page needed multiple refreshes to reflect current
-  Solnet reachability. The final view agreed with CLI: Arch was reachable and an SSH attempt
-  correctly returned “port 22 is not a shared service there” (negative control, no SSH service);
-  Homelab was connected to Sol but not reachable over Solnet. Neither result proves a working
-  SSH login or a firewall issue. Reproduce a paired device enabling/disabling Solnet and
-  reconnecting while Devices stays open. Compare `sol do sol.solnet.status` with the UI,
-  distinguish base connection from live Solnet reachability, and refresh in place without
-  reload or stale out-of-order results. Keep the local switch clearly scoped to this device.
+**v0.3 sweep (2026-12-13, commit with this note):** not reproduced on the daemon side. New
+`TestSolnetDevicesStatusIsPushed` follows the admin event stream (what the Devices page
+listens to) while a sibling turns Solnet on, off and on: each transition arrives as a pushed
+`status` event that agrees with `sol.solnet.status` (20/20 with -race, GOMAXPROCS=2). Home
+refetches status on every `status` event (EVENT_KEYS), newest load wins. So the refresh APV
+needed is not explained by missing pushes between two current nodes.
+- Still possible, unverified: a beta 7/8 peer (Homelab) with different stream behaviour, the
+  desktop page's event stream silently dead (no reconnect visible), or Homelab really had
+  Solnet off. Next (APV): with Devices open on the laptop, toggle Solnet on Homelab via
+  `sol do sol.solnet.set --state off|on` and watch the row; if it lags, open the browser
+  console and check whether `/admin/v1/events` is still connected.
 
 ## Beta 8: final physical smoke results
 
@@ -233,10 +236,12 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
   on a VPN, sufficient for this beta. This does not verify plain SSH with system routing,
   Android VPN routing or automated reconnect/failover. APV also reports Raychat receiving with
   the phone asleep, Raypass vault recovery, and Notes syncing in both directions.
-- [ ] **Beta 9: mobile Solnet settings text is clipped.** APV reports text collapses to one
-  cut-off line on the phone. Reproduce in the real APK at narrow width and larger Android text
-  sizes. Let descriptions and status text wrap without clipping, keep the toggles reachable,
-  and check that long hostnames do not expand the panel.
+- **Beta 9: mobile Solnet settings text was clipped. Fixed (commit with this note).** The
+  "Solnet on this device" description was the one row without `wraps`; device rows now reflow
+  their Copy buttons, names wrap, and long `.sol` names and addresses break inside `<code>`.
+  home-dev now serves a Solnet status with a long host name; headless Firefox screenshots at
+  320 and 360 px show every text wrapped and every switch on screen. Next (APV): check the real
+  APK at the largest Android font size.
 - Wi-Fi Direct and BLE physical smoke checks are still pending. Treat them as local transport
   checks; if the status doesn't prove which transport carried the transfer, record the path
   as unverified rather than treating an ordinary LAN sync as a pass.
