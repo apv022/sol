@@ -42,6 +42,7 @@ func (s *Server) Contact(id string) (sol.Contact, bool) {
 	}
 	c := sol.Contact{ID: id, Name: name, Petname: pet, Renamed: pet != petname(name, id), Devices: []sol.Device{},
 		SharesWithMe: []string{}, IShare: []string{}}
+	s.profileOf(id, &c)
 	if s.n.Cache != nil {
 		if _, dl, ok := s.n.Cache.Latest(pub); ok {
 			// A contact who did not show me their devices sent the contact form of their list
@@ -129,4 +130,50 @@ func (s *Server) PersonChanged(id string) {
 	if c, ok := s.Contact(id); ok {
 		s.events.add(rec{kind: sol.EventPerson, person: &c})
 	}
+}
+
+// profileOf fills the profile name and picture hash of person id into c.
+func (s *Server) profileOf(id string, c *sol.Contact) {
+	if s.cfg.Profile == nil {
+		return
+	}
+	c.ProfileName, c.Avatar = s.cfg.Profile(id)
+}
+
+// MeChanged pushes a "person" event for me (my profile's name or picture changed). Its ID is
+// mine, so an app that shows me can tell it from a contact's and use its names.
+func (s *Server) MeChanged() {
+	me, _ := s.me()
+	if me == "" {
+		return
+	}
+	c := sol.Contact{ID: me, Devices: []sol.Device{}, SharesWithMe: []string{}, IShare: []string{}}
+	if b, err := s.n.Keyring.Bundle(); err == nil {
+		c.Name = b.Person.Name
+	}
+	s.profileOf(me, &c)
+	s.events.add(rec{kind: sol.EventPerson, person: &c})
+}
+
+// avatar serves GET /v1/avatars/{hash}: a picture this device holds (mine or a contact's),
+// with its real type and nosniff, to apps with the people scope.
+func (s *Server) avatar(q req, w http.ResponseWriter, r *http.Request) (any, error) {
+	h := r.PathValue("hash")
+	if !strings.HasPrefix(h, "sha256:") {
+		h = "sha256:" + h
+	}
+	var b []byte
+	var t string
+	ok := false
+	if s.cfg.Avatar != nil {
+		b, t, ok = s.cfg.Avatar(h)
+	}
+	if !ok {
+		return nil, sol.Errorf("not_found", "no such picture")
+	}
+	w.Header().Set("Content-Type", t)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	_, _ = w.Write(b)
+	return nil, done
 }

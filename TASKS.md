@@ -59,6 +59,19 @@ tomorrow in the evening in the Americas (sol-tasks `2859593` also stopped trusti
   Tasks after 5 p.m. local, add to Today: one task, under Today, same on the laptop.
   A zone change applies after Sol restarts.
 
+## Beta 9: profile names and pictures in the app API (for Raychat and every app)
+
+**Built 2026-12-13 (commit with this note, after `154048f`).** APV's ap→apv rename and new
+picture were invisible to apps: the app API only had the certificate name. Now `GET /v1/people`
+and `GET /v1/whoami` carry `profile_name` and `avatar` (hash), `GET /v1/avatars/{hash}` (people
+scope) serves the bytes, my own profile change is a `person` event with my id, and the SDK's
+`Contact.DisplayName()` prefers the profile name (so Files, Tasks and Calendar show it too once
+pinned). design/API.md updated.
+- Checks: `make check` green; TestProfileSync (Bob's app API sees "Ada Lovelace" and the hash)
+  and TestExternalApp (whoami, avatar 200 with exact bytes, unknown hash 404).
+- Next: Raychat wires `Config.Avatar` to `/v1/avatars/` (raychat TASKS); then APV renames on one
+  device and checks Raychat on the other without a restart.
+
 ## App roadmap: separate image viewer and gallery
 
 - [ ] Build the image viewer and gallery as its own Sol app, not a Files feature and not a

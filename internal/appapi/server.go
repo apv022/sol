@@ -88,6 +88,11 @@ type Config struct {
 	Tap func(kind, id string)
 	// Petname, if set, returns the local petname I gave a contact ("" for the default).
 	Petname func(id string) string
+	// Profile, if set, returns the name a person's profile chose (me or a contact) and their
+	// picture's hash if this device holds it.
+	Profile func(id string) (profileName, avatar string)
+	// Avatar, if set, returns a picture this device holds (mine or a contact's) by hash.
+	Avatar func(hash string) (b []byte, mediaType string, ok bool)
 	// Builtin, if set, is a pseudo-app whose actions the daemon runs itself (Sol's own
 	// "sol.*" actions). Its calls get the same approval policy, Inbox approvals and activity log
 	// as an installed app's.
@@ -253,6 +258,7 @@ func (s *Server) Handler() http.Handler {
 	r := func(pattern, scope string, h handler) { mx.HandleFunc(pattern, s.wrap(scope, h)) }
 	r("GET /v1/whoami", "", s.whoami)
 	r("GET /v1/people", "people", s.people)
+	r("GET /v1/avatars/{hash}", "people", s.avatar)
 	r("GET /v1/devices", "people", s.devices)
 	r("POST /v1/feeds/{rest...}", "feeds", s.append)
 	r("GET /v1/feeds/{rest...}", "feeds", s.read)
@@ -352,6 +358,9 @@ func (s *Server) whoami(q req, w http.ResponseWriter, r *http.Request) (any, err
 	out.Person.ID = me
 	if b, err := s.n.Keyring.Bundle(); err == nil {
 		out.Person.Name = b.Person.Name
+		if s.cfg.Profile != nil && me != "" {
+			out.Person.ProfileName, out.Person.Avatar = s.cfg.Profile(me)
+		}
 		if d, ok := b.Devices.Find(s.n.Keyring.DevicePublic()); ok {
 			out.Device.Name, out.Device.Anchor = d.Name, d.Anchor()
 		}

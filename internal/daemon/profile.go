@@ -142,6 +142,9 @@ func (d *Daemon) changeProfile(ctx context.Context, c session.ProfileChange) (Me
 func (d *Daemon) profileChanged(person identity.Ref) {
 	if pk := d.Keyring.Person(); pk != nil && string(pk) == string(person) {
 		go d.emitStatus()
+		if d.API != nil {
+			d.API.MeChanged()
+		}
 		return
 	}
 	if d.API != nil {
@@ -215,4 +218,20 @@ func avatarArg(args map[string]string) ([]byte, error) {
 		return b, nil
 	}
 	return nil, sol.Errorf("bad_request", "give data (base64) or path (an image file)")
+}
+
+// appProfile is appapi.Config.Profile: the name the profile of me or a contact chose and the
+// hash of their picture if this device holds it (petnames reach apps as Contact.Petname).
+func (d *Daemon) appProfile(id string) (name, avatar string) {
+	pub, err := identity.ParseID(id)
+	if err != nil {
+		return "", ""
+	}
+	if p, ok := d.Sessions.Profile(pub); ok {
+		name = p.Name
+		if p.Avatar != "" && d.Sessions.HasAvatar(p.Avatar) {
+			avatar = p.Avatar
+		}
+	}
+	return name, avatar
 }

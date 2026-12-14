@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/apv022/sol/internal/identity"
 	"image"
 	"image/png"
 	"io"
@@ -82,6 +83,25 @@ func TestExternalApp(t *testing.T) {
 	}
 	if code, _ := extGet(t, "GET", got.API+"/v1/people", got.Token, ""); code != 200 {
 		t.Fatalf("people %d", code)
+	}
+	// My profile name and picture reach apps: whoami names them and the picture is served by
+	// hash with the people scope; a hash this device does not hold is not found.
+	pic := append([]byte{0xff, 0xd8, 0xff, 0xe0}, []byte("synthetic jpeg")...)
+	if _, err := d.SetName(ctx, "Ada Lovelace"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SetAvatar(ctx, pic); err != nil {
+		t.Fatal(err)
+	}
+	hash := identity.AvatarHash(pic)
+	if code, body := extGet(t, "GET", got.API+"/v1/whoami", got.Token, ""); code != 200 || !strings.Contains(body, `"profile_name":"Ada Lovelace"`) || !strings.Contains(body, hash) {
+		t.Fatalf("whoami after the profile change %d %s", code, body)
+	}
+	if code, body := extGet(t, "GET", got.API+"/v1/avatars/"+strings.TrimPrefix(hash, "sha256:"), got.Token, ""); code != 200 || body != string(pic) {
+		t.Fatalf("avatar %d %q", code, body)
+	}
+	if code, _ := extGet(t, "GET", got.API+"/v1/avatars/"+strings.Repeat("0", 64), got.Token, ""); code != http.StatusNotFound {
+		t.Fatalf("unknown avatar: %d", code)
 	}
 	if code, _ := extGet(t, "GET", got.API+"/v1/feeds", got.Token, ""); code != http.StatusForbidden {
 		t.Fatalf("feeds without the scope: %d", code)

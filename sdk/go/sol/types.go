@@ -12,6 +12,10 @@ import (
 type PersonInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// ProfileName is the name my profile chose (show it when set, else Name). Avatar is my
+	// picture's hash ("sha256:…", GET /v1/avatars/{hash}); empty when I have none.
+	ProfileName string `json:"profile_name,omitempty"`
+	Avatar      string `json:"avatar,omitempty"`
 }
 
 // Device is one device of a person.
@@ -44,6 +48,11 @@ type Contact struct {
 	// is the default address label (lowercase, DNS-safe) derived from Name. Show DisplayName.
 	Renamed bool `json:"renamed,omitempty"`
 	Online  bool `json:"online"`
+	// ProfileName is the name their profile chose (signed by them; DisplayName prefers it to
+	// Name). Avatar is their picture's hash ("sha256:…") once this device holds it
+	// (GET /v1/avatars/{hash}, people scope); empty otherwise.
+	ProfileName string `json:"profile_name,omitempty"`
+	Avatar      string `json:"avatar,omitempty"`
 	// DevicesShown is true when the contact chose to show me their devices. Otherwise Devices
 	// carry only ID and Anchor (for per-device keys), never a name or per-device Online: show
 	// the person's Online only.
@@ -285,12 +294,22 @@ func ParseAddress(addr string) (person, app, feed string, err error) {
 	return p[0], p[1], p[2], nil
 }
 
-// DisplayName is the name UIs show for a contact: the petname I gave them, else their own name,
-// else the address label.
+// DisplayName is the name UIs show for me: my profile's name, else my certificate's.
+func (p PersonInfo) DisplayName() string {
+	if p.ProfileName != "" {
+		return p.ProfileName
+	}
+	return p.Name
+}
+
+// DisplayName is the name UIs show for a contact: the petname I gave them, else the name their
+// profile chose, else the name in their certificate, else the address label.
 func (c Contact) DisplayName() string {
 	switch {
 	case c.Renamed && c.Petname != "":
 		return c.Petname
+	case c.ProfileName != "":
+		return c.ProfileName
 	case c.Name != "":
 		return c.Name
 	}

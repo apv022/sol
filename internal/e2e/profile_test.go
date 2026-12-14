@@ -127,6 +127,11 @@ func TestProfileSync(t *testing.T) {
 		_, _, av := shownTo(bob, me)
 		return av != "" && bob.Sessions.HasAvatar(hash) && phone.Me().Avatar != "" && phone.Sessions.HasAvatar(hash)
 	})
+	// Apps see the same through the app API: the profile name (DisplayName prefers it to the
+	// certificate's) and the picture's hash, and my own whoami says the same on the phone.
+	if c, ok := bob.API.Contact(me); !ok || c.ProfileName != "Ada Lovelace" || c.DisplayName() != "Ada Lovelace" || c.Avatar != hash {
+		t.Fatalf("app API contact: %+v", c)
+	}
 	if b, typ, ok := bob.Sessions.Avatar(hash); !ok || typ != "image/jpeg" || string(b) != string(pic) {
 		t.Fatalf("Bob's copy: %v %s", ok, typ)
 	}
