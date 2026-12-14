@@ -125,6 +125,15 @@ stay in Sol's "Shared with me", separate from chat history.
   and no edits, opens or lost selections from a mistaken gesture. Check small widths,
   portrait/landscape, and repeat after rotating. Keep accessibility zoom and alternatives.
 
+- **Kit long press fixed for every app (v0.3 sweep, commit with this note).** `contextMenu`
+  kept `fired` after a touch long-press with no click, so the next mouse click was swallowed
+  (Files' open note), and on Android the platform's own `contextmenu` and the 500 ms timer could
+  both open the menu. Now any pointerdown resets it and a contextmenu during a held touch (within
+  1.5 s) only stands in for the timer. Test: ui/kit "long press opens one menu and does not
+  swallow the next mouse click". `make browser-test` all pass, also against the v0.3 app
+  candidates (kit 8, Files 33 + 19, Notes 57, Tasks 41, Calendar 54). Next (APV): long-press a
+  row in Files, Tasks and Notes on the phone: one menu, and the next tap works.
+
 ## Beta 8 follow-up
 
 - [ ] Make the Sol app switcher reachable from every bundled app. Use the existing launcher in the sidebar where it fits and a visible header entry on small screens or in apps without a sidebar. Do not duplicate each app’s own navigation. Verify switching from Files, Notes, Tasks, and Calendar on desktop and Android, including Back and discovery of separately installed apps.

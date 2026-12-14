@@ -1,6 +1,6 @@
 // Browser tests for ui/kit modules (run: make browser-test).
 import { test, assert } from '../testing.js';
-import { setNav } from '../kit.js';
+import { setNav, contextMenu } from '../kit.js';
 import { qrMatrix, qrPath } from '../qr.js';
 import { appIconColors, MIN_CONTRAST } from '../appicon.js';
 
@@ -81,4 +81,32 @@ test('app icon gradients keep a white glyph readable at every hue', () => {
     assert.ok(whiteOn(a) >= MIN_CONTRAST - 0.1, `hue ${h}: white on ${a} is ${whiteOn(a).toFixed(2)}:1`);
     assert.ok(whiteOn(b) > whiteOn(a), `hue ${h}: the dark stop is darker`);
   }
+});
+
+// Long press on touch (ui/kit contextMenu): one menu even when the platform also raises
+// contextmenu, and a mouse click after a long press that had no click is not swallowed.
+test('long press opens one menu and does not swallow the next mouse click', async () => {
+  const target = document.createElement('button');
+  document.body.append(target);
+  let built = 0, clicks = 0;
+  const unbind = contextMenu(target, () => { built++; return [{ label: 'Rename', run() {} }]; });
+  target.addEventListener('click', () => clicks++);
+  const ev = (type, init) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10, ...init }));
+  ev('pointerdown', { pointerType: 'touch' });
+  await new Promise((r) => setTimeout(r, 550));
+  target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+  ev('pointerup', { pointerType: 'touch' });
+  assert.equal(built, 1, 'the timer and the platform contextmenu opened one menu');
+  document.querySelectorAll('[role=menu]').forEach((m) => m.closest('dialog, .layer, [popover]')?.remove?.());
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  // No click followed the long press. Now a mouse click: it must reach the target.
+  ev('pointerdown', { pointerType: 'mouse' });
+  ev('pointerup', { pointerType: 'mouse' });
+  target.click();
+  assert.equal(clicks, 1, 'the mouse click after a long press reached the target');
+  // Right-click with a mouse still opens the menu.
+  target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+  assert.equal(built, 2, 'right-click opens the menu');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  unbind(); target.remove();
 });

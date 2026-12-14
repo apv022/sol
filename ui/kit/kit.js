@@ -527,26 +527,37 @@ export function showMenu(items, pos) {
  */
 export function contextMenu(target, build) {
   const open = (x, y, ev) => { const items = build(ev); if (items && items.length) showMenu(items, { x, y }); };
-  const onCtx = (e) => { e.preventDefault(); open(e.clientX, e.clientY, e); };
-  let timer = 0, sx = 0, sy = 0, fired = false;
+  let timer = 0, sx = 0, sy = 0, fired = false, touchAt = 0;
+  // A touch long-press can raise the platform's own contextmenu (Android WebView) as well as
+  // the timer below: whichever comes first opens the menu, the other is ignored. Only a finger
+  // still down within the long-press window counts as that touch.
+  const pressing = () => touchAt && performance.now() - touchAt < 1500;
+  const onCtx = (e) => {
+    e.preventDefault();
+    if (pressing()) { clearTimeout(timer); if (fired) return; fired = true; }
+    open(e.clientX, e.clientY, e);
+  };
   const down = (e) => {
-    if (e.pointerType === 'mouse') return;
-    sx = e.clientX; sy = e.clientY; fired = false;
+    fired = false; // a long-press with no click after it must not swallow the next click (mouse too)
+    touchAt = e.pointerType === 'mouse' ? 0 : performance.now();
+    if (!touchAt) return;
+    sx = e.clientX; sy = e.clientY;
     timer = setTimeout(() => { fired = true; open(sx, sy, e); }, 500);
   };
   const cancel = () => clearTimeout(timer);
+  const up = () => { clearTimeout(timer); touchAt = 0; };
   const move = (e) => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) cancel(); };
   const click = (e) => { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; } };
   target.addEventListener('contextmenu', onCtx);
   target.addEventListener('pointerdown', down);
   target.addEventListener('pointermove', move);
-  target.addEventListener('pointerup', cancel);
+  target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', cancel);
   target.addEventListener('click', click, true);
   return () => {
     cancel();
     target.removeEventListener('contextmenu', onCtx); target.removeEventListener('pointerdown', down); target.removeEventListener('pointermove', move);
-    target.removeEventListener('pointerup', cancel); target.removeEventListener('pointercancel', cancel); target.removeEventListener('click', click, true);
+    target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', cancel); target.removeEventListener('click', click, true);
   };
 }
 
