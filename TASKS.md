@@ -36,6 +36,30 @@ tests run with a temporary HOME.
   viewing, next/previous and pinch/zoom, and on-demand opening of online-only images. Verify
   desktop and phone workflows and provide a Files-to-gallery handoff if useful.
 
+## v0.3 follow-up: one Sol appearance across apps and devices
+
+APV's order: Claude implementation sweep, Codex takes over unfinished work if Claude hits
+its limit, APV + Codex verify workflows one by one, then Duet takes the visual polish pass.
+Do not start the theme sweep in parallel with the active implementation or workflow QA.
+
+- [ ] **Sol Home owns the shared appearance.** Reuse its existing theme/settings store,
+  CSS and change events. Changing theme/palette, light/dark mode or accent in Sol Settings
+  must visibly update Home and bundled Files, Notes, Tasks and Calendar without a reload or
+  duplicate palette settings. Make Appearance discoverable in each app; default to following
+  Sol, with an intentional override and a clear Reset/Follow Sol if offered. Extend that
+  contract to separately installed Raygent, Raychat and Raypass through supported Sol
+  integration; don't vendor those apps or grant them broad admin access.
+- [ ] **Same default on my laptops and phone.** Use the manager's current theme as the default
+  for new or paired devices, and sync the owner-scoped portable appearance settings through
+  Sol rather than creating a second profile. Verify what the existing synced theme storage
+  already handles before replacing it. Changes should converge on paired devices; preserve
+  scoped local overrides and the last good theme offline without needing the manager to stay
+  online. Never send private appearance settings to contacts by default.
+- [ ] Test a non-default accent and an explicit light/dark selection from the manager on
+  two laptops plus the actual mobile APK. Check live propagation in Home and the four
+  bundled apps, pairing, restart/reconnect, reset and narrow screens. Record separately
+  which standalone apps support the same contract. Keep readable contrast and focus states.
+
 ## Beta 9: mobile interaction pass across Sol apps
 
 - [ ] Check Sol Home and every bundled or standalone Sol app on a real Android phone.
