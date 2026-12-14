@@ -285,6 +285,11 @@ public class NodeService extends Service {
         if (tor.exists()) pb.environment().put("SOL_TOR_BIN", tor.getAbsolutePath());
         // The node accepts the Wi-Fi Direct switch only under this shell, which drives the radio.
         pb.environment().put("SOL_ANDROID_SHELL", "1");
+        // Go leaves time.Local at UTC on Android unless TZ names a zone, so dates the node
+        // computes ("today" in Tasks, recurrences, agendas) would follow UTC, not the phone.
+        // A zone change takes effect when the node restarts.
+        String tz = java.util.TimeZone.getDefault().getID();
+        if (tz != null && !tz.isEmpty()) pb.environment().put("TZ", tz);
     }
 
     /** The notification text for the node's current state. */

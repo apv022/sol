@@ -3,6 +3,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Requested by Notes only when recording a voice memo. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Chromium's WebView needs this to start getUserMedia audio capture; without it Notes'
+         Record fails with NotReadableError ("Could not start audio source") even with the
+         microphone allowed. Normal permission: granted at install, no prompt. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

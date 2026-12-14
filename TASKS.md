@@ -44,6 +44,21 @@ API or the app API).
   GOMAXPROCS=2): `TestNearbyFindsStaleDevices` "stale devices met without beacons". Suspected
   cause: a restarted test daemon reusing an ephemeral port another device still has on record.
 
+## Beta 9: Android shell fixes for Notes recording and local dates (v0.3 sweep)
+
+**Built 2026-12-13 (commit with this note, after `e90d58e`).** (1) The manifest now declares
+`MODIFY_AUDIO_SETTINGS`: Chromium's WebView needs it to start getUserMedia audio, and without it
+capture fails with NotReadableError even when the microphone is allowed, which Notes reported as
+"in use by another app" (sol-notes `6486a03` now names that error honestly). Most likely cause of
+APV's report; not proven on the phone. (2) The node gets `TZ` from the phone's default zone and
+the binary embeds tzdata: Go kept `time.Local` at UTC on Android, so the host's "today" was
+tomorrow in the evening in the Americas (sol-tasks `2859593` also stopped trusting the host's day).
+- Checks: `make check` green; `android/test/run.sh` 5 suites ok; debug APK build: see below.
+- Next (APV, phone): install a debug candidate, fresh launch, Notes → Record: expect a recording;
+  during a phone call expect "Couldn't start the microphone"; after the call, retry works. In
+  Tasks after 5 p.m. local, add to Today: one task, under Today, same on the laptop.
+  A zone change applies after Sol restarts.
+
 ## App roadmap: separate image viewer and gallery
 
 - [ ] Build the image viewer and gallery as its own Sol app, not a Files feature and not a
