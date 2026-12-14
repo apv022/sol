@@ -28,6 +28,18 @@ tests run with a temporary HOME.
   unnecessarily. Test with two distinct identities, existing contacts, reconnect/cache, and
   revocation. Don't promise to erase details a peer already received.
 
+## SolCrypt app identity migration
+
+- [ ] Coordinate SolCrypt as an unbundled app with a new `solcrypt` ID and action namespace.
+  The action manifest validates the app prefix and routing uses it. Signed feed ownership
+  and appdata paths also use the ID. Design a narrow upgrade bridge or explicit owner-only
+  migration; do not rename signed feeds, allow arbitrary cross-app writes, copy existing
+  approvals to unrelated principals, or infer access from display name. Preserve the old
+  recovery path and require a deliberate, verified cutover before stopping the old writer.
+  Test both app versions, one visible launcher entry, exact permission/approval behavior,
+  transfer retry, existing encrypted data, rollback and new Android package reauthorization.
+  Audit actual runtime consumers and update only affected integration tests and docs.
+
 ## App roadmap: separate image viewer and gallery
 
 - [ ] Build the image viewer and gallery as its own Sol app, not a Files feature and not a
