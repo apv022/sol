@@ -106,6 +106,18 @@ stay in Sol's "Shared with me", separate from chat history.
 - Next (APV): on desktop and phone, Person page → Message with Raychat closed and open; expect
   that person's existing conversation each time.
 
+## SolCrypt app identity migration
+
+- [ ] Coordinate SolCrypt as an unbundled app with a new `solcrypt` ID and action namespace.
+  The action manifest validates the app prefix and routing uses it. Signed feed ownership
+  and appdata paths also use the ID. Design a narrow upgrade bridge or explicit owner-only
+  migration; do not rename signed feeds, allow arbitrary cross-app writes, copy existing
+  approvals to unrelated principals, or infer access from display name. Preserve the old
+  recovery path and require a deliberate, verified cutover before stopping the old writer.
+  Test both app versions, one visible launcher entry, exact permission/approval behavior,
+  transfer retry, existing encrypted data, rollback and new Android package reauthorization.
+  Audit actual runtime consumers and update only affected integration tests and docs.
+
 ## App roadmap: separate image viewer and gallery
 
 - [ ] Build the image viewer and gallery as its own Sol app, not a Files feature and not a
@@ -113,6 +125,30 @@ stay in Sol's "Shared with me", separate from chat history.
   require imports or a second library. Provide a gallery with lazy thumbnails, full-size image
   viewing, next/previous and pinch/zoom, and on-demand opening of online-only images. Verify
   desktop and phone workflows and provide a Files-to-gallery handoff if useful.
+
+## v0.3 follow-up: one Sol appearance across apps and devices
+
+APV's order: Claude handles the implementation sweep, Codex takes over unfinished work if
+Claude hits its limit, then APV and Codex verify workflows one by one. Theme polish remains
+in the backlog; no Duet assignment. Keep it separate from the active workflow sweep.
+
+- [ ] **Sol Home owns the shared appearance.** Reuse its existing theme/settings store,
+  CSS and change events. Changing theme/palette, light/dark mode or accent in Sol Settings
+  must visibly update Home and bundled Files, Notes, Tasks and Calendar without a reload or
+  duplicate palette settings. Make Appearance discoverable in each app; default to following
+  Sol, with an intentional override and a clear Reset/Follow Sol if offered. Extend that
+  contract to separately installed Raygent, Raychat and Raypass through supported Sol
+  integration; don't vendor those apps or grant them broad admin access.
+- [ ] **Same default on my laptops and phone.** Use the manager's current theme as the default
+  for new or paired devices, and sync the owner-scoped portable appearance settings through
+  Sol rather than creating a second profile. Verify what the existing synced theme storage
+  already handles before replacing it. Changes should converge on paired devices; preserve
+  scoped local overrides and the last good theme offline without needing the manager to stay
+  online. Never send private appearance settings to contacts by default.
+- [ ] Test a non-default accent and an explicit light/dark selection from the manager on
+  two laptops plus the actual mobile APK. Check live propagation in Home and the four
+  bundled apps, pairing, restart/reconnect, reset and narrow screens. Record separately
+  which standalone apps support the same contract. Keep readable contrast and focus states.
 
 ## Beta 9: mobile interaction pass across Sol apps
 
