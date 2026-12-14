@@ -52,6 +52,10 @@ API or the app API).
   until the next re-sign: upgrade both sides); names a contact already holds from before beta 9
   stay in their copy until the first re-sign, which happens on the admin device's first start of
   this build. A contact still sees the number of device keys and which ones answer.
+- memsol mirrors it (commit with this note): a contact's devices carry no name or per-device
+  online unless `Person.ShowDevices`. Tests of Files, Notes, Tasks, Calendar, Raychat and
+  Raypass all pass against it through an out-of-tree go.work (Raygent not run: its tree was
+  mid-edit by its writer).
 - Next (APV, two identities on real devices): upgrade both, open the contact's Person page on
   the other side: "Online" only, no Devices section; flip Show my devices on and off and watch
   their page follow; restart and reconnect.

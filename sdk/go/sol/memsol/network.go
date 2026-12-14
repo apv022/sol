@@ -44,12 +44,16 @@ type Person struct {
 	n        *Network
 	ID, Name string
 	Devices  []*Device
-	online   bool
-	contacts map[string]bool
-	apps     map[string]*appReg
-	inbox    []*InboxItem
-	activity []sol.ActivityEntry
-	pinned   map[string]bool
+	// ShowDevices makes this person's device names and per-device presence visible to their
+	// contacts, as Sol's opt-in does (design/PROTOCOL.md §Device privacy). Off by default:
+	// contacts see only the person's Online and bare device ids.
+	ShowDevices bool
+	online      bool
+	contacts    map[string]bool
+	apps        map[string]*appReg
+	inbox       []*InboxItem
+	activity    []sol.ActivityEntry
+	pinned      map[string]bool
 }
 
 // Device is one device of a Person.
@@ -203,9 +207,13 @@ func (p *Person) device(id string) *Device {
 
 func (p *Person) contactView(of *Person, viewer *Person) sol.Contact {
 	c := sol.Contact{ID: of.ID, Name: of.Name, Petname: strings.ToLower(of.Name), Online: of.online,
-		Devices: []sol.Device{}, SharesWithMe: []string{}, IShare: []string{}}
+		Devices: []sol.Device{}, SharesWithMe: []string{}, IShare: []string{}, DevicesShown: of.ShowDevices}
 	for _, d := range of.Devices {
-		c.Devices = append(c.Devices, sol.Device{ID: d.ID, Name: d.Name, Online: of.online, Anchor: d.Anchor})
+		dev := sol.Device{ID: d.ID, Anchor: d.Anchor}
+		if of.ShowDevices {
+			dev.Name, dev.Online = d.Name, of.online
+		}
+		c.Devices = append(c.Devices, dev)
 	}
 	n := viewer.n
 	for addr, m := range n.shares {
