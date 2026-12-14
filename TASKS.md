@@ -20,7 +20,7 @@ A full inbox containing only open approvals rejects device notices. Disk errors
 keep the previous history intact. Retry after capacity/storage is restored.
 No durable sender queue. The two-daemon Raygent + Files drill exercised duplicate
 delivery, a shared chat and a 3,629 byte HTML save reopened after removing Raygent.
-Before pinning, verify locked-phone tap, upgrades, recovery and signing continuity.
+Physical checks remain open for locked-phone tap, upgrades, recovery and voice.
 
 ## Beta 8 release and device verification (2026-12-13)
 
@@ -30,7 +30,13 @@ Before pinning, verify locked-phone tap, upgrades, recovery and signing continui
 - Linux beta 7 → beta 8 passed on disposable paired nodes: identity, pairing and local files persisted, and a new file synced to the beta 7 peer without byte changes.
 - The earlier Ubuntu restart race was addressed by `40413d1`; the focused restart test passed 35 times under race. The exact release commit passed macOS CI as well.
 
-## v0.3 candidate integration (2026-12-13)
+## Beta 9 dependency freeze
+
+Pinned Files c1e0e0aac402, Notes f636205fe842, Tasks 80ceb5fa11a4 and Calendar 9e93144717d9.
+GOWORK=off, go mod verify. Sol Mobile derives only from the android subtree.
+Raygent, Raychat and SolCrypt remain separate. Check signed packages against previous APKs.
+
+## v0.3 candidate integration (historical) (2026-12-13)
 
 Candidate app heads, all local and unpushed (pins can't move until APV authorizes the push):
 Files `2455fef`, Notes `f636205`, Tasks `80ceb5f`, Calendar `9e93144` (rerun on Sol `8ae724f`).

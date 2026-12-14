@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.0-beta.9 (beta)
+
+- Choose a paired device on your own identity for notices. Offline delivery fails explicitly. There is no durable retry queue.
+- Home shares appearance with bundled apps and seeds paired devices. Contact device names stay private by default.
+- Updated Files, Notes, Tasks and Calendar include the mobile interaction fixes. Person pages can open Raychat.
+- SolCrypt can request explicit access to the original encrypted vault feeds. Back up and test recovery before switching. Keep the old app and its data.
+- Real phone upgrade, lock-screen routing, vault cutover, microphone and voice remain unverified for this beta.
+
 ## v0.2.0-beta.8 (beta)
 
 - **Solnet carries traffic between your devices (user mode).** With Solnet on at both ends, your
