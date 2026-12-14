@@ -72,6 +72,20 @@ pinned). design/API.md updated.
 - Next: Raychat wires `Config.Avatar` to `/v1/avatars/` (raychat TASKS); then APV renames on one
   device and checks Raychat on the other without a restart.
 
+## Beta 9: Message from a Person page opens Raychat at that person
+
+**Built 2026-12-13 (commit with this note).** The Person page shows Message when Raychat is
+installed: on desktop it links to `<raychat URL>#<person id>` (Raychat `84309e4` opens that
+conversation on load and on hashchange); in the Android shell it calls the new bridge
+`SolAndroid.openAppFor(appId, personId)`, which starts the connected app's launcher activity
+with the string extra `peer` (Raychat's MainActivity already reads it). The package still comes
+from the node's app list, and the person id must be lowercase base32. The peer's shared items
+stay in Sol's "Shared with me", separate from chat history.
+- Checks: `make browser-test` 8 suites pass (Home 37); `android/test/run.sh` 5 suites ok;
+  x86_64 debug APK builds. Not run on a device.
+- Next (APV): on desktop and phone, Person page → Message with Raychat closed and open; expect
+  that person's existing conversation each time.
+
 ## App roadmap: separate image viewer and gallery
 
 - [ ] Build the image viewer and gallery as its own Sol app, not a Files feature and not a

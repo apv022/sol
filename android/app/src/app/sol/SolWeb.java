@@ -766,7 +766,18 @@ final class SolWeb {
         @android.webkit.JavascriptInterface
         public boolean openApp(String appId) {
             if (!local() || !Shortcuts.validId(appId)) return false;
-            new Thread(() -> launchExternal(appId), "sol-open-app").start();
+            new Thread(() -> launchExternal(appId, null), "sol-open-app").start();
+            return true;
+        }
+
+        /**
+         * openApp at a person: the app gets their Sol person id as the string extra "peer"
+         * (Raychat opens that conversation). Only the id travels, checked for its shape.
+         */
+        @android.webkit.JavascriptInterface
+        public boolean openAppFor(String appId, String personId) {
+            if (!local() || !Shortcuts.validId(appId) || !validPerson(personId)) return false;
+            new Thread(() -> launchExternal(appId, personId), "sol-open-app").start();
             return true;
         }
 
@@ -779,8 +790,16 @@ final class SolWeb {
 
     // ---- connected apps ----
 
-    /** Launches external app appId: its package from the node's app list, then its launcher activity. */
-    private void launchExternal(String appId) {
+    /** A Sol person id as apps get it: lowercase base32 (identity.ID), bounded. */
+    static boolean validPerson(String id) {
+        return id != null && id.matches("[a-z2-7]{16,128}");
+    }
+
+    /**
+     * Launches external app appId: its package from the node's app list, then its launcher
+     * activity, with peer (a person id) as the "peer" extra when given.
+     */
+    private void launchExternal(String appId, String peer) {
         String pkg = null;
         String[] r = NodeService.cli(act, "apps", "--json");
         if ("0".equals(r[0])) {
@@ -801,6 +820,7 @@ final class SolWeb {
                 Toast.makeText(act, p == null ? "That app is not connected to Sol" : "That app is not installed on this phone", Toast.LENGTH_LONG).show();
                 return;
             }
+            if (peer != null) in.putExtra("peer", peer).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             try { act.startActivity(in.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
             catch (android.content.ActivityNotFoundException e) {
                 Toast.makeText(act, "That app is not installed on this phone", Toast.LENGTH_LONG).show();

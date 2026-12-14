@@ -448,7 +448,7 @@ function messageLink(p) {
   if (!rc) return '';
   const kind = appOpenKind(rc);
   if (kind === 'web') return html`<a class="btn primary" href="${rc.url}#${encodeURIComponent(p.id)}">${ic('send')}Message</a>`;
-  if (kind === 'native') return html`<button type="button" class="primary" data-act="open-native" data-id="raychat">${ic('send')}Message</button>`;
+  if (kind === 'native') return html`<button type="button" class="primary" data-act="open-native" data-id="raychat" data-peer="${p.id}">${ic('send')}Message</button>`;
   return '';
 }
 
@@ -749,9 +749,12 @@ function setShowDevices(input) {
 }
 
 /** Opens a connected Android app through the shell, which checks the id against the node's apps. */
-function openNative(id) {
+function openNative(id, peer) {
   let ok = false;
-  try { ok = !!window.SolAndroid?.openApp?.(id); } catch { /* not in the Android app */ }
+  try {
+    // A person (Message on a Person page) opens the app at them, on shells that can.
+    ok = peer && window.SolAndroid?.openAppFor ? !!window.SolAndroid.openAppFor(id, peer) : !!window.SolAndroid?.openApp?.(id);
+  } catch { /* not in the Android app */ }
   if (!ok) toast('Could not open the app', { kind: 'error' });
 }
 
@@ -774,7 +777,7 @@ document.addEventListener('click', (e) => {
   if (!t) return;
   if (t.dataset.set) { setSetting({ [t.dataset.set]: t.dataset.v }); return; }
   if (t.dataset.act === 'pin-app') { window.SolAndroid?.addToHomeScreen?.(t.dataset.id, t.dataset.name); return; }
-  if (t.dataset.act === 'open-native') { e.preventDefault(); openNative(t.dataset.id); return; }
+  if (t.dataset.act === 'open-native') { e.preventDefault(); openNative(t.dataset.id, t.dataset.peer); return; }
   ACTIONS[t.dataset.act]?.(t);
 });
 document.addEventListener('change', (e) => {
