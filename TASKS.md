@@ -183,6 +183,20 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
   distinguish base connection from live Solnet reachability, and refresh in place without
   reload or stale out-of-order results. Keep the local switch clearly scoped to this device.
 
+## Beta 8: final physical smoke results
+
+- APV reports SSH to Homelab over the Solnet user-mode path also worked while the client was
+  on a VPN, sufficient for this beta. This does not verify plain SSH with system routing,
+  Android VPN routing or automated reconnect/failover. APV also reports Raychat receiving with
+  the phone asleep, Raypass vault recovery, and Notes syncing in both directions.
+- [ ] **Beta 9: mobile Solnet settings text is clipped.** APV reports text collapses to one
+  cut-off line on the phone. Reproduce in the real APK at narrow width and larger Android text
+  sizes. Let descriptions and status text wrap without clipping, keep the toggles reachable,
+  and check that long hostnames do not expand the panel.
+- Wi-Fi Direct and BLE physical smoke checks are still pending. Treat them as local transport
+  checks; if the status doesn't prove which transport carried the transfer, record the path
+  as unverified rather than treating an ordinary LAN sync as a pass.
+
 ## Android: Share to another app
 
 **Physical Android beta 8: online-only browse and open passed (APV).** The phone showed the Sol
