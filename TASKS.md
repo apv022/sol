@@ -171,6 +171,17 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
   anywhere yet: Android onRevoke (another VPN taking over), arm64 phone, macOS (not built).
 - [ ] **During the beta (APV):** On the actual desktop build and Android APK, use paired devices on separate networks with the manager off. Verify private naming, SSH and a small Git fetch against a disposable repo, reconnect, and no access after a service is revoked or Solnet is switched off. Verify Android consent and that turning Solnet off restores normal networking. A directory screenshot or one successful ping is not a passing result. Keep Tailscale available until this passes.
 
+## Beta 9: Solnet device status needs manual refresh
+
+- [ ] APV's beta 8 Solarae desktop Devices page needed multiple refreshes to reflect current
+  Solnet reachability. The final view agreed with CLI: Arch was reachable and an SSH attempt
+  correctly returned “port 22 is not a shared service there” (negative control, no SSH service);
+  Homelab was connected to Sol but not reachable over Solnet. Neither result proves a working
+  SSH login or a firewall issue. Reproduce a paired device enabling/disabling Solnet and
+  reconnecting while Devices stays open. Compare `sol do sol.solnet.status` with the UI,
+  distinguish base connection from live Solnet reachability, and refresh in place without
+  reload or stale out-of-order results. Keep the local switch clearly scoped to this device.
+
 ## Android: Share to another app
 
 **Physical Android beta 8: online-only browse and open passed (APV).** The phone showed the Sol
