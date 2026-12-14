@@ -19,14 +19,30 @@ tests run with a temporary HOME.
 
 ## Beta 9: peer presence without device disclosure
 
-- [ ] APV reports that a Sol peer can see each of APV's devices and its online status. Default
-  contact-visible presence to person-level online/offline only. Keep my own device roster
-  visible to me. Sharing device names and per-device presence with contacts must be an explicit
-  opt-in, clearly show who can see what, and be revocable. Audit what the peer API sends as well
-  as the UI; hiding the list doesn't protect metadata the client still receives. Preserve
-  authenticated routing and device/key verification without exposing user-facing device inventory
-  unnecessarily. Test with two distinct identities, existing contacts, reconnect/cache, and
-  revocation. Don't promise to erase details a peer already received.
+**Built (v0.3 sweep, 2026-12-13; commit with this note, on top of `551e908`).** The leak was
+protocol-level: the P-signed device list, names included, went to every contact in each bundle.
+Now (design/PROTOCOL.md §Device privacy) admin devices also sign a contact form of every list
+(no names, no added times) in `contact-devices.list`; contacts get it by default, my own
+devices the full list; devices without P receive it over the sibling-only `POST /p/devlist`.
+Showing devices is per contact (`show_devices` in the contacts feed, Person page switch,
+`sol.people.set --devices shown|hidden`, PATCH people); any change re-signs at a new seq on an
+admin device. Receivers keep either form of one seq instead of refusing a conflict, and show a
+contact without names as one person (`devices_shown: false`, no per-device online in the admin
+API or the app API).
+- Checks: `make check` green; new `internal/identity/redact_test.go` and
+  `internal/e2e/device_privacy_test.go` (two persons, laptop + phone without P: Bob holds no
+  names by default from either device, sees them after Show, loses them after Hide from the
+  phone). `checkBundle` in e2e_test.go now expects the contact form between people.
+- Not covered: a beta 8 contact receiving both forms of one seq (it refuses that as a conflict
+  until the next re-sign: upgrade both sides); names a contact already holds from before beta 9
+  stay in their copy until the first re-sign, which happens on the admin device's first start of
+  this build. A contact still sees the number of device keys and which ones answer.
+- Next (APV, two identities on real devices): upgrade both, open the contact's Person page on
+  the other side: "Online" only, no Devices section; flip Show my devices on and off and watch
+  their page follow; restart and reconnect.
+- Seen once under full `make check` load, not reproduced in 20 targeted runs (also
+  GOMAXPROCS=2): `TestNearbyFindsStaleDevices` "stale devices met without beacons". Suspected
+  cause: a restarted test daemon reusing an ephemeral port another device still has on record.
 
 ## App roadmap: separate image viewer and gallery
 

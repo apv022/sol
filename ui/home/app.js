@@ -7,7 +7,7 @@ import { applySettings, toast } from '/kit/kit.js';
 import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
 import { createAdmin } from '/admin.js';
-import { gridApps, appArt, appTile, sideApp } from '/grid.js';
+import { gridApps, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
 import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
@@ -403,8 +403,10 @@ function resetDialog() {
 
 function personRow(p) {
   const on = isOnline(p), n = onlineDevices(p);
+  // Per-device presence only when they chose to show me their devices (PROTOCOL.md §Device privacy).
+  const online = p.devices_shown && n ? `Online on ${n} device${n === 1 ? '' : 's'}` : 'Online';
   return html`<a data-item data-chevron href="#/people/${encodeURIComponent(p.id)}"><sol-avatar name="${nameOf(p)}" id="${p.id}" src="${p.avatar || ''}" ${on ? raw('online') : ''}></sol-avatar>
-    <span class="grow"><span class="row-title">${nameOf(p)}</span><span class="row-sub">${on ? `Online on ${n} device${n === 1 ? '' : 's'}` : (p.last_seen ? `Last seen ${relTime(p.last_seen)}` : 'Offline')}${p.anonymous ? ' · Anonymous' : ''}</span></span></a>`;
+    <span class="grow"><span class="row-title">${nameOf(p)}</span><span class="row-sub">${on ? online : (p.last_seen ? `Last seen ${relTime(p.last_seen)}` : 'Offline')}${p.anonymous ? ' · Anonymous' : ''}</span></span></a>`;
 }
 
 function pageHead(title, actions = '', back = '') {
@@ -429,11 +431,25 @@ function personView(id) {
   return html`<div class="page">${pageHead('', '', '#/people')}
     <div class="person-head"><sol-avatar name="${nameOf(p)}" id="${p.id}" size="84px" src="${p.avatar || ''}" ${on ? raw('online') : ''}></sol-avatar><h1>${nameOf(p)}</h1>
       <span class="muted">${p.name_source === 'petname' || (!p.name_source && p.renamed) ? `${p.profile_name || p.name} · ` : ''}<span class="${on ? 'dot-online' : 'dot-off'}"></span>${on ? 'Online' : `Last seen ${relTime(p.last_seen)}`}</span>
-      <div class="person-actions"><button type="button" data-act="rename-person" data-id="${p.id}">${ic('edit')}Rename</button><button type="button" class="danger" data-act="unpair" data-id="${p.id}">Unpair</button></div></div>
-    <section class="section"><h3 class="group-title">Privacy</h3><div class="list"><div data-item><span class="grow">Anonymous<span class="row-sub">${p.anonymous ? 'Tor only, both ways: they only know your onion address' : 'Off: the fastest path (WireGuard, then direct, Tor last)'}</span></span><input type="checkbox" role="switch" data-anon="${p.id}" aria-label="Anonymous" ${p.anonymous ? raw('checked') : ''}></div></div></section>
-    <section class="section"><h3 class="group-title">Devices</h3><div class="list">${list(p.devices).map((d) => html`<div data-item><span class="row-icon">${ic('device')}</span><span class="grow"><span class="row-title">${d.name}</span><span class="row-sub">${d.online ? 'Online' : 'Offline'}</span></span>${d.anchor ? html`<span class="badge tint">Anchor</span>` : ''}</div>`)}</div></section>
+      <div class="person-actions">${messageLink(p)}<button type="button" data-act="rename-person" data-id="${p.id}">${ic('edit')}Rename</button><button type="button" class="danger" data-act="unpair" data-id="${p.id}">Unpair</button></div></div>
+    <section class="section"><h3 class="group-title">Privacy</h3><div class="list"><div data-item><span class="grow">Anonymous<span class="row-sub">${p.anonymous ? 'Tor only, both ways: they only know your onion address' : 'Off: the fastest path (WireGuard, then direct, Tor last)'}</span></span><input type="checkbox" role="switch" data-anon="${p.id}" aria-label="Anonymous" ${p.anonymous ? raw('checked') : ''}></div>
+      <div data-item class="wrap"><span class="grow">Show my devices<span class="row-sub wraps">${p.show_devices ? `${nameOf(p)} sees your device names and which of them are online` : `Off: ${nameOf(p)} sees only whether you are online, not which devices you have`}</span></span><input type="checkbox" role="switch" data-showdev="${p.id}" aria-label="Show my devices" ${p.show_devices ? raw('checked') : ''}></div></div></section>
+    ${p.devices_shown ? html`<section class="section"><h3 class="group-title">Their devices</h3><div class="list">${list(p.devices).map((d) => html`<div data-item><span class="row-icon">${ic('device')}</span><span class="grow"><span class="row-title">${d.name}</span><span class="row-sub">${d.online ? 'Online' : 'Offline'}</span></span>${d.anchor ? html`<span class="badge tint">Anchor</span>` : ''}</div>`)}</div></section>` : ''}
     <section class="section"><h3 class="group-title">Shared with me</h3>${list(p.shares_with_me).length ? html`<div class="list">${p.shares_with_me.map(shareRow)}</div>` : html`<div class="list"><div data-item class="muted">Nothing yet</div></div>`}</section>
     <section class="section"><h3 class="group-title">I share with them</h3>${list(p.i_share).length ? html`<div class="list">${p.i_share.map(shareRow)}</div>` : html`<div class="list"><div data-item class="muted">Nothing yet</div></div>`}</section></div>`;
+}
+
+/**
+ * "Message" on a person page: Raychat's conversation with them, when Raychat is installed here.
+ * The web app opens it by hash (#<person id>); the Android app opens Raychat itself.
+ */
+function messageLink(p) {
+  const rc = list(state.apps).find((a) => a && a.id === 'raychat');
+  if (!rc) return '';
+  const kind = appOpenKind(rc);
+  if (kind === 'web') return html`<a class="btn primary" href="${rc.url}#${encodeURIComponent(p.id)}">${ic('send')}Message</a>`;
+  if (kind === 'native') return html`<button type="button" class="primary" data-act="open-native" data-id="raychat">${ic('send')}Message</button>`;
+  return '';
 }
 
 function devicesView() {
@@ -723,6 +739,15 @@ function setAnonymous(input) {
     run: async () => { input.checked = true; await run(); toast(`${nameOf(p)} is anonymous`); } });
 }
 
+/** The person page's Show my devices switch (PROTOCOL.md §Device privacy). */
+function setShowDevices(input) {
+  const p = personOf(input.dataset.showdev);
+  if (!p) return;
+  const on = input.checked;
+  act(async () => { await admin.setShowDevices(p.id, on); await load('people'); },
+    on ? `${nameOf(p)} can see your devices` : `${nameOf(p)} sees only you from now on`).then(() => draw());
+}
+
 /** Opens a connected Android app through the shell, which checks the id against the node's apps. */
 function openNative(id) {
   let ok = false;
@@ -783,6 +808,7 @@ document.addEventListener('change', (e) => {
   else if (t.dataset.wifidirect !== undefined) { try { window.SolAndroid.wifiDirect(t.checked); } catch (err) { fail(err); } }
   else if (t.dataset.ble !== undefined) { try { window.SolAndroid.ble(t.checked); } catch (err) { fail(err); } }
   else if (t.dataset.anon) setAnonymous(t);
+  else if (t.dataset.showdev) setShowDevices(t);
   else if (t.dataset.select === 'font') setSetting({ font: t.value });
   else if (t.dataset.select === 'theme') act(async () => { await admin.setTheme(t.value); swapThemeCss(); }, 'Theme changed');
   else if (t.dataset.accentPicker !== undefined) setSetting({ accent: t.value });

@@ -147,6 +147,10 @@ type contactRecord struct {
 	Removed bool   `json:"removed,omitempty"`
 	// Anonymous: Tor only, both ways (PROTOCOL.md §Anonymous contacts). Absent means a buddy.
 	Anonymous bool `json:"anonymous,omitempty"`
+	// ShowDevices: this contact gets my full device list (device names, and so which of my
+	// devices are online). Absent means they see only me (PROTOCOL.md §Device privacy). A Sol
+	// that does not know the field drops it when it rewrites the record: that hides again.
+	ShowDevices bool `json:"show_devices,omitempty"`
 }
 
 // Contacts is my contacts list, kept in my internal contacts feed so every
@@ -173,7 +177,8 @@ func (c *Contacts) AddContact(person identity.Ref, name string) error {
 	if ok && !r.Removed && r.Name == name {
 		return nil
 	}
-	return c.l.put(contactRecord{Person: identity.ID(person), Name: name, Anonymous: ok && !r.Removed && r.Anonymous})
+	keep := ok && !r.Removed
+	return c.l.put(contactRecord{Person: identity.ID(person), Name: name, Anonymous: keep && r.Anonymous, ShowDevices: keep && r.ShowDevices})
 }
 
 // AddAnonymousContact adds person as an anonymous contact (an anonymous invite was redeemed).
@@ -197,6 +202,25 @@ func (c *Contacts) SetAnonymous(person identity.Ref, anonymous bool) error {
 		return nil
 	}
 	r.Anonymous = anonymous
+	return c.l.put(r)
+}
+
+// ShowsDevices reports whether I chose to show my devices to person.
+func (c *Contacts) ShowsDevices(person identity.Ref) bool {
+	r, ok := c.l.get(identity.ID(person))
+	return ok && !r.Removed && r.ShowDevices
+}
+
+// SetShowsDevices shows my devices to a contact, or (false) hides them again.
+func (c *Contacts) SetShowsDevices(person identity.Ref, show bool) error {
+	r, ok := c.l.get(identity.ID(person))
+	if !ok || r.Removed {
+		return errors.New("feeds: not a contact")
+	}
+	if r.ShowDevices == show {
+		return nil
+	}
+	r.ShowDevices = show
 	return c.l.put(r)
 }
 

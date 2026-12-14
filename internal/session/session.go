@@ -895,6 +895,7 @@ func (m *Manager) unregister(s *Session) {
 func (m *Manager) handler() http.Handler {
 	mx := http.NewServeMux()
 	mx.HandleFunc("POST "+BundlePath, m.servePush)
+	mx.HandleFunc("POST "+DevListPath, m.serveDevList)
 	mx.HandleFunc("GET "+ProfilePath, m.serveProfile)
 	mx.HandleFunc("POST "+ProfilePath, m.servePushProfile)
 	mx.HandleFunc("POST "+ProfileEditPath, m.serveEdit)

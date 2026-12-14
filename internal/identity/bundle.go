@@ -235,6 +235,11 @@ func compareIdentity(cur *cached, b Bundle) (newer bool, err error) {
 		return true, nil
 	}
 	if !bytes.Equal(b.Devices.Marshal(), cur.dl.Marshal()) {
+		// The full and the contact form of one list (redact.go), or two admin devices' contact
+		// forms of it: the same devices, so nothing to choose. Keep what is held.
+		if SameMembers(b.Devices, cur.dl) {
+			return false, nil
+		}
 		return false, fmt.Errorf("device list: %w", ErrConflict)
 	}
 	return false, nil

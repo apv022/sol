@@ -64,7 +64,11 @@ type PersonInfo struct {
 	// device started recording); while Online it is now.
 	LastSeen time.Time `json:"last_seen,omitzero"`
 	// Anonymous: reached over Tor only, both ways; they only ever learn my onion addresses.
-	Anonymous    bool         `json:"anonymous"`
+	Anonymous bool `json:"anonymous"`
+	// DevicesShown: they show me their devices (names and which are online); otherwise Devices
+	// carry no names and no per-device Online. ShowDevices: I show them mine.
+	DevicesShown bool         `json:"devices_shown"`
+	ShowDevices  bool         `json:"show_devices"`
 	Devices      []sol.Device `json:"devices"`
 	SharesWithMe []ShareRef   `json:"shares_with_me"`
 	IShare       []ShareRef   `json:"i_share"`
@@ -118,7 +122,7 @@ func (d *Daemon) person(id string) (PersonInfo, bool) {
 	if !ok {
 		return PersonInfo{}, false
 	}
-	pi := PersonInfo{ID: c.ID, Name: c.Name, Petname: c.Petname, Online: c.Online, Devices: c.Devices,
+	pi := PersonInfo{ID: c.ID, Name: c.Name, Petname: c.Petname, Online: c.Online, Devices: c.Devices, DevicesShown: c.DevicesShown,
 		SharesWithMe: []ShareRef{}, IShare: []ShareRef{}}
 	pi.Renamed = d.pets.get(id) != ""
 	d.mu.Lock()
@@ -130,6 +134,7 @@ func (d *Daemon) person(id string) (PersonInfo, bool) {
 	pi.DisplayName, pi.NameSource, pi.ProfileName, pi.Avatar = d.shownName(id, c.Name, c.Petname, pi.Renamed)
 	if pub, err := identity.ParseID(c.ID); err == nil {
 		pi.Anonymous = d.Contacts.Anonymous(pub)
+		pi.ShowDevices = d.Contacts.ShowsDevices(pub)
 	}
 	group := func(keys []string, url bool) []ShareRef {
 		apps := map[string][]string{}

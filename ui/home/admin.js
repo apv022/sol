@@ -54,6 +54,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     renamePerson: (id, petname) => req('PATCH', `people/${enc(id)}`, { petname }),
     /** Anonymous: Tor only both ways, they only learn my onion; false makes them a buddy. */
     setAnonymous: (id, anonymous) => req('PATCH', `people/${enc(id)}`, { anonymous }),
+    setShowDevices: (id, show) => req('PATCH', `people/${enc(id)}`, { show_devices: show }),
     unpair: (id) => req('DELETE', `people/${enc(id)}`),
     devices: () => get('devices'),
     updateDevice: (id, patch) => req('PATCH', `devices/${enc(id)}`, patch),

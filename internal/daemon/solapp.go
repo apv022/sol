@@ -58,10 +58,11 @@ func solActions() ActionApp {
 		// clearnet (tests, LAN experiments) can be turned off, never on from here.
 		{Name: "sol.transports.disable", Description: "Turn a transport off; the last one stays on", Effect: sol.EffectWrite,
 			Input: name(append(slices.Clone(KnownTransports), "clearnet"))},
-		{Name: "sol.people.set", Description: "Make a contact anonymous (Tor only both ways; they only learn your onion) or a buddy (every transport)",
-			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"person", "privacy"}, Properties: map[string]*sol.Schema{
+		{Name: "sol.people.set", Description: "Make a contact anonymous (Tor only both ways; they only learn your onion) or a buddy (every transport), and show or hide your devices (names and which are online) from them; by default they see only you",
+			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"person"}, Properties: map[string]*sol.Schema{
 				"person":  {Type: "string"},
-				"privacy": {Type: "string", Enum: enumOf([]string{"anonymous", "buddy"})}}}},
+				"privacy": {Type: "string", Enum: enumOf([]string{"anonymous", "buddy"})},
+				"devices": {Type: "string", Enum: enumOf([]string{"shown", "hidden"})}}}},
 		{Name: "sol.inbox.dismiss", Description: "Remove a notice, or an approval already answered, from the Inbox on this device (an open approval is approved or denied instead)",
 			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*sol.Schema{"id": {Type: "string"}}}},
 		{Name: "sol.inbox.clear", Description: "Remove every notice and answered approval from the Inbox on this device; open approvals, and approved ones whose result the asker has not collected yet, stay",
@@ -232,18 +233,39 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		}
 	case "sol.people.set":
 		id := d.resolvePerson(args["person"])
-		anon := args["privacy"] == "anonymous"
+		privacy, devices := args["privacy"], args["devices"]
+		if privacy == "" && devices == "" {
+			return nil, true, sol.Errorf("bad_request", "nothing to change: give privacy (anonymous, buddy) or devices (shown, hidden)")
+		}
+		anon, show := privacy == "anonymous", devices == "shown"
 		switch {
 		case c.DryRun:
-			out := map[string]any{"dry_run": true, "person": id, "anonymous": anon}
-			if anon {
-				out["warning"] = AnonymousWarning
+			out := map[string]any{"dry_run": true, "person": id}
+			if privacy != "" {
+				out["anonymous"] = anon
+				if anon {
+					out["warning"] = AnonymousWarning
+				}
+			}
+			if devices != "" {
+				out["show_devices"] = show
+				if show {
+					out["note"] = ShowDevicesNote
+				}
 			}
 			res = out
 		default:
-			p, err := d.SetAnonymous(id, anon)
-			if err != nil {
-				return nil, true, err
+			var p PersonInfo
+			var err error
+			if privacy != "" {
+				if p, err = d.SetAnonymous(id, anon); err != nil {
+					return nil, true, err
+				}
+			}
+			if devices != "" {
+				if p, err = d.SetShowDevices(id, show); err != nil {
+					return nil, true, err
+				}
 			}
 			res = p
 		}

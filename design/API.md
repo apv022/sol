@@ -111,11 +111,15 @@ Apps decide by these headers, never by anything in the request body.
 
 ### `GET /v1/people`
 ```json
-[{"id": "…", "name": "John", "petname": "john", "online": true,
-  "devices": [{"id": "…", "name": "john-pc", "online": true, "anchor": true}],
+[{"id": "…", "name": "John", "petname": "john", "online": true, "devices_shown": false,
+  "devices": [{"id": "…", "name": "", "online": false, "anchor": true}],
   "shares_with_me": ["music/library"], "i_share": ["files/shared"]}]
 ```
 `GET /v1/devices` lists my own devices in the same device shape.
+
+A contact's devices carry a name and their own `online` only when that contact chose to show me
+their devices (`devices_shown`, PROTOCOL.md §Device privacy). Otherwise show the person's
+`online` alone; the device ids are there for per-device keys, not for display.
 
 Pairing, removing people and naming them are done by the person in the Sol app (admin API), not
 by apps. Apps see the result.

@@ -64,7 +64,16 @@ func (m *Manager) BundleChanged() {
 // announcer pushes this device's bundle to every live session whenever it changes.
 func (m *Manager) announcer() {
 	defer m.wg.Done()
-	last, _ := m.myBundle()
+	// What contacts get changes too when only the contact form of my list arrives (from an
+	// admin device of mine), so both forms decide whether there is news.
+	state := func() ([]byte, error) {
+		b, err := m.myBundle()
+		if cl, ok := m.kr.ContactList(); ok && err == nil {
+			b = append(append([]byte(nil), b...), cl.Marshal()...)
+		}
+		return b, err
+	}
+	last, _ := state()
 	for {
 		select {
 		case <-m.ctx.Done():
@@ -72,11 +81,12 @@ func (m *Manager) announcer() {
 		case <-m.announce:
 		}
 		m.resignProfile() // a rotated P: my profile counts again once re-signed
-		b, err := m.myBundle()
+		b, err := state()
 		if err != nil || bytes.Equal(b, last) {
 			continue
 		}
 		last = b
+		m.pushContactList(m.Sessions()) // siblings first, so they can answer contacts in kind
 		m.pushMine(m.Sessions())
 	}
 }
@@ -142,6 +152,7 @@ func (m *Manager) relayAll(s *Session) {
 	if _, ok := mine.Devices.Find(s.peer.Device); !ok {
 		return
 	}
+	m.pushContactList([]*Session{s})
 	for _, d := range mine.Devices.Devices {
 		dev := d.Ref()
 		if dev.Equal(m.kr.DevicePublic()) {

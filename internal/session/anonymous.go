@@ -47,18 +47,6 @@ func (m *Manager) Anonymous(person identity.Ref) bool {
 	return ok && ac.Anonymous(person)
 }
 
-// bundleFor returns the wire form of this device's bundle as person may see it.
-func (m *Manager) bundleFor(person identity.Ref) ([]byte, error) {
-	if len(person) > 0 && m.Anonymous(person) {
-		b, err := m.kr.AnonymousBundle()
-		if err != nil {
-			return nil, err
-		}
-		return b.Marshal(), nil
-	}
-	return m.myBundle()
-}
-
 // onlyAnonymous drops every endpoint of rec that is not on an anonymous transport.
 func onlyAnonymous(rec identity.EndpointRecord) identity.EndpointRecord {
 	rec.Endpoints = identity.OnlyAnonymous(rec.Endpoints)

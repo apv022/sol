@@ -44,10 +44,18 @@ func (s *Server) Contact(id string) (sol.Contact, bool) {
 		SharesWithMe: []string{}, IShare: []string{}}
 	if s.n.Cache != nil {
 		if _, dl, ok := s.n.Cache.Latest(pub); ok {
+			// A contact who did not show me their devices sent the contact form of their list
+			// (no names): then presence is the person's only, and devices are bare keys that
+			// apps need for per-device crypto (PROTOCOL.md §Device privacy).
+			c.DevicesShown = !dl.IsRedacted()
 			for _, d := range dl.Devices {
 				on := s.online(d.Ref())
 				c.Online = c.Online || on
-				c.Devices = append(c.Devices, sol.Device{ID: identity.ID(d.Ref()), Name: d.Name, Online: on, Anchor: d.Anchor()})
+				dev := sol.Device{ID: identity.ID(d.Ref()), Anchor: d.Anchor()}
+				if c.DevicesShown {
+					dev.Name, dev.Online = d.Name, on
+				}
+				c.Devices = append(c.Devices, dev)
 			}
 		}
 	}

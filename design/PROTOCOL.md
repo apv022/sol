@@ -757,6 +757,39 @@ receives over (fake) Tor and asserts no non-onion address of any of my devices i
 and after my addresses change, and that its direct dial is refused; `TestAnonymousBothWays`
 checks the same in both directions for the inviter and the redeemer.
 
+## Device privacy (beta 9)
+
+A contact needs my device keys and pair keys (to verify and reach each device) and the anchor
+flag, not my device inventory. Every admin device therefore signs two forms of each device list
+at the same seq: the full list (names, added times), kept in the keyring and sent only to my own
+devices, and the **contact form** (`DeviceList.Redacted`: no names, `added` 0), stored in
+`contact-devices.list` beside the keyring so a downgrade to an older Sol still reads its keyring.
+Every bundle a contact receives (handshake, `GET`/`POST /p/bundle`, anonymous contacts too) uses
+the contact form unless I chose to show my devices to that contact (`show_devices` in my
+contacts feed; `sol.people.set --devices shown|hidden`, PATCH `/admin/v1/people/{id}`).
+
+- A device without P cannot sign the contact form. My devices hand it to each other with
+  `POST /p/devlist` (body: the signed list), accepted only from a device of mine, after every
+  change and when a sibling session comes up. Until it has the form for its current seq, such a
+  device sends the full list (contacts must still verify it); an older Sol answers 404 and keeps
+  sending the full list.
+- Two forms of one seq differ only in names and times. A receiver holding one keeps it when the
+  other arrives (`SameMembers`) instead of refusing a conflict. So that a change of
+  `show_devices` reaches a contact, an admin device re-signs the list at a new seq when it
+  applies the change (`ResignDevices`); a change made on a device without P waits for an admin
+  device of mine to see the replicated contacts feed.
+- The receiving side shows a contact whose list carries no names as one person: online or last
+  seen, never per-device names or per-device online (`devices_shown: false` in the admin and app
+  APIs, with devices reduced to `id` and `anchor`, which apps need for per-device keys).
+- Limits, stated in the UI: what a contact already received (names in an older list from before
+  beta 9, or while devices were shown) can't be taken back. A contact still learns how many
+  devices I have and, from which device keys answer, which are reachable; a modified client can
+  observe that. Solnet uses my own full list only.
+- Tests: `internal/identity/redact_test.go` (both forms, persistence, sibling adoption, re-sign,
+  cache keeps either form) and `internal/e2e/device_privacy_test.go` (two persons, three devices:
+  Bob holds no names by default from either of Ada's devices, sees them after Ada shows them, and
+  loses them after Ada hides them again from her phone, which has no P).
+
 ## Versioning
 
 The first 8 bytes of both hellos never change. Any change to what follows is a new version number;

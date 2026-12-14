@@ -51,6 +51,7 @@ type Keyring struct {
 	mu  sync.Mutex
 	dir string
 	st  state
+	cl  *DeviceList // the contact form of the device list (redact.go); nil until signed or adopted
 }
 
 // state is the on-disk content. Methods build a new state, persist it, and
@@ -139,6 +140,7 @@ func (k *Keyring) commit(s state) error {
 		return fmt.Errorf("writing keyring: %w", err)
 	}
 	k.st = s
+	k.signContactLocked()
 	return nil
 }
 
@@ -299,6 +301,8 @@ func Open(dir string) (*Keyring, error) {
 	if k.st, err = parseState(b); err != nil {
 		return nil, err
 	}
+	k.loadContactList()
+	k.signContactLocked() // an admin device upgraded from before the contact form signs one now
 	return k, nil
 }
 

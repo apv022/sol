@@ -395,14 +395,20 @@ func (d *Daemon) adminHandler() http.Handler {
 	j("GET /admin/v1/people", "", func(r *http.Request) (any, error) { return d.People(), nil })
 	j("PATCH /admin/v1/people/{id}", "people.update", func(r *http.Request) (any, error) {
 		var b struct {
-			Petname   *string `json:"petname"`
-			Anonymous *bool   `json:"anonymous"`
+			Petname     *string `json:"petname"`
+			Anonymous   *bool   `json:"anonymous"`
+			ShowDevices *bool   `json:"show_devices"`
 		}
 		if err := body(r, &b); err != nil {
 			return nil, err
 		}
-		if b.Petname == nil && b.Anonymous == nil {
-			return nil, sol.Errorf("bad_request", "nothing to change (petname, anonymous)")
+		if b.Petname == nil && b.Anonymous == nil && b.ShowDevices == nil {
+			return nil, sol.Errorf("bad_request", "nothing to change (petname, anonymous, show_devices)")
+		}
+		if b.ShowDevices != nil {
+			if _, err := d.SetShowDevices(r.PathValue("id"), *b.ShowDevices); err != nil {
+				return nil, err
+			}
 		}
 		if b.Anonymous != nil {
 			if _, err := d.SetAnonymous(r.PathValue("id"), *b.Anonymous); err != nil {

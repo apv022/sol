@@ -387,6 +387,7 @@ type Daemon struct {
 	privMu sync.Mutex      // serializes privacyChanged
 	known  map[string]bool // contacts at the last privacy check
 	anon   map[string]bool // of those, the anonymous ones
+	shown  map[string]bool // of those, the ones I show my devices to
 
 	tokens     *pairing.Tokens
 	accessKick chan struct{} // wakes watchAccess (toraccess.go)

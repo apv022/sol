@@ -246,7 +246,15 @@ func checkBundle(t *testing.T, s *session.Session, other *daemon) {
 	if err != nil {
 		t.Fatalf("GET /p/bundle: %v", err)
 	}
+	// My own devices get the full bundle; a contact the contact form of the device list
+	// (PROTOCOL.md §Device privacy).
 	want, _ := other.kr.Bundle()
+	if s.Peer().Relation != session.Self {
+		want, _, _ = other.kr.ContactBundle(false, false)
+		if !b.Devices.IsRedacted() {
+			t.Fatal("a contact got device names")
+		}
+	}
 	if !bytes.Equal(b.Marshal(), want.Marshal()) {
 		t.Fatal("GET /p/bundle returned a bundle other than the peer's current one")
 	}

@@ -42,8 +42,12 @@ type Contact struct {
 	Petname string `json:"petname"`
 	// Renamed is true when the person gave this contact a petname themselves; otherwise Petname
 	// is the default address label (lowercase, DNS-safe) derived from Name. Show DisplayName.
-	Renamed      bool     `json:"renamed,omitempty"`
-	Online       bool     `json:"online"`
+	Renamed bool `json:"renamed,omitempty"`
+	Online  bool `json:"online"`
+	// DevicesShown is true when the contact chose to show me their devices. Otherwise Devices
+	// carry only ID and Anchor (for per-device keys), never a name or per-device Online: show
+	// the person's Online only.
+	DevicesShown bool     `json:"devices_shown"`
 	Devices      []Device `json:"devices"`
 	SharesWithMe []string `json:"shares_with_me"`
 	IShare       []string `json:"i_share"`

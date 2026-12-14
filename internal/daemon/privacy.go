@@ -37,11 +37,12 @@ func (d *Daemon) SetAnonymous(id string, anonymous bool) (PersonInfo, error) {
 func (d *Daemon) notePrivacy() {
 	d.privMu.Lock()
 	defer d.privMu.Unlock()
-	d.known, d.anon = map[string]bool{}, map[string]bool{}
+	d.known, d.anon, d.shown = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, id := range d.Contacts.List() {
 		d.known[id] = true
-		if pub, err := identity.ParseID(id); err == nil && d.Contacts.Anonymous(pub) {
-			d.anon[id] = true
+		if pub, err := identity.ParseID(id); err == nil {
+			d.anon[id] = d.Contacts.Anonymous(pub)
+			d.shown[id] = d.Contacts.ShowsDevices(pub)
 		}
 	}
 }
@@ -53,24 +54,32 @@ func (d *Daemon) notePrivacy() {
 func (d *Daemon) privacyChanged() {
 	d.privMu.Lock()
 	defer d.privMu.Unlock()
-	known, anon := map[string]bool{}, map[string]bool{}
+	known, anon, shown := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var changed []identity.Ref
+	reshow := 0
 	for _, id := range d.Contacts.List() {
 		pub, err := identity.ParseID(id)
 		if err != nil {
 			continue
 		}
 		known[id] = true
-		a := d.Contacts.Anonymous(pub)
-		if a {
-			anon[id] = true
-		}
+		a, sh := d.Contacts.Anonymous(pub), d.Contacts.ShowsDevices(pub)
+		anon[id], shown[id] = a, sh
 		if d.known[id] && a != d.anon[id] {
 			changed = append(changed, pub)
 		}
+		if d.known[id] && sh != d.shown[id] {
+			reshow++
+		}
 	}
-	d.known, d.anon = known, anon
-	if len(changed) == 0 || d.ctx.Err() != nil {
+	d.known, d.anon, d.shown = known, anon, shown
+	if d.ctx.Err() != nil {
+		return
+	}
+	if reshow > 0 {
+		d.devicesShownChanged(reshow)
+	}
+	if len(changed) == 0 {
 		return
 	}
 	for _, p := range changed {
@@ -84,5 +93,43 @@ func (d *Daemon) privacyChanged() {
 		return
 	}
 	d.log.Info("a contact's privacy changed; re-signed this device's endpoints", "contacts", len(changed))
+	d.Sessions.BundleChanged()
+}
+
+// ShowDevicesNote is what the Sol app and the CLI say about showing my devices to a contact.
+const ShowDevicesNote = "They see your device names and which of them are online. Turning it off stops that " +
+	"from the next update on; what they have already seen can't be taken back."
+
+// SetShowDevices shows my devices (names, and which are online) to a contact, or hides them
+// again (PROTOCOL.md §Device privacy). The choice lives in my contacts feed, so every device
+// of mine follows it; an admin device re-signs my device list so the contact gets the new form.
+func (d *Daemon) SetShowDevices(id string, show bool) (PersonInfo, error) {
+	pub, err := identity.ParseID(id)
+	if err != nil || !d.Contacts.IsContact(pub) {
+		return PersonInfo{}, sol.Errorf("not_found", "not a contact: "+id)
+	}
+	if err := d.Contacts.SetShowsDevices(pub, show); err != nil {
+		return PersonInfo{}, err
+	}
+	d.privacyChanged()
+	d.API.PersonChanged(id)
+	p, _ := d.person(id)
+	return p, nil
+}
+
+// devicesShownChanged re-signs my device list at a new seq, so a contact who holds one form of
+// it (full or contact) gets the other: a contact keeps whichever form of a seq it got first.
+// Only an admin device can; on any other the change waits for one (my admin devices see the
+// same contacts feed and do it when they apply it).
+func (d *Daemon) devicesShownChanged(n int) {
+	if !d.Keyring.IsAdmin() {
+		d.log.Info("who sees my devices changed; an admin device of mine will re-sign the device list", "contacts", n)
+		return
+	}
+	if _, err := d.Keyring.ResignDevices(time.Now()); err != nil {
+		d.log.Warn("could not re-sign the device list", "err", err)
+		return
+	}
+	d.log.Info("who sees my devices changed; re-signed the device list", "contacts", n)
 	d.Sessions.BundleChanged()
 }
