@@ -156,7 +156,10 @@ works); decide whether to add a socket-owner lookup for macOS or a proxy passwor
 
 **Physical Android beta 8: online-only browse and open passed (APV).** The phone showed the Sol
 files without downloading them all first, and APV opened one. Whether other files stayed
-online-only after opening it and handing a file to another app are separate checks.
+online-only after opening it was not verified.
+**Physical Android share-sheet handoff passed to an email composer (APV).** Sol Files’ Share
+to another app attached the selected file in the email app. No send or byte-level comparison
+was reported. The first destination attempt did not work; its cause was not established.
 
 Beta 8 bundle pins (2026-12-13): Files `0f73c1a`, Notes `dc5005b`, Tasks `a623f75`,
 Calendar `635c4a2`. All are the checked upstream heads. Calendar was already pinned. Notes includes
