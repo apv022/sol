@@ -36,7 +36,16 @@ tests run with a temporary HOME.
   0.3.2-beta.2 to the test channel, Settings, Updates, install, confirm in Android, check data kept; the
   stable 0.3.2 (code 30299) then installs over both.
 - Signed Latest has never got past checkout: `secrets.SOL_MOBILE_TOKEN` is empty ("Input required and not
-  supplied: token", run 49464538716).
+  supplied: token", run 49464538716). Raygent's copy stopped earlier: `sdkmanager: command not found`
+  (it is not on the runner's PATH; the workflows now call `$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager`).
+- Signed Latest is gated now: no default token permissions (the job asks for contents: write), the job runs in
+  the `release` environment, the tests run with every key and token unset, and a manual run defaults to
+  `stop: draft`, which builds, signs, stages and verifies draft releases (no tag, no sol-mobile push, no
+  promote). **APV to set up before the next code push:** create the `release` environment with a required
+  reviewer (apv022) and "main" as its only deployment branch; move ANDROID_STORE_B64, ANDROID_STORE_PASS,
+  ANDROID_STORE_ALIAS, CHANNEL_KEY_B64 and MOBILE_CHANNEL_KEY_B64 into it; add SOL_MOBILE_TOKEN there as a
+  fine-grained token for apv022/sol-mobile only (Contents: read and write). Until the reviewer is set,
+  GitHub creates the environment unprotected on first use.
 
 ## Beta 9 candidate checks
 

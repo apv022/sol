@@ -7,7 +7,8 @@ repo=apv022/$r
 head=$(git -C "$r" rev-parse HEAD)
 branch=$(git -C "$r" branch --show-current)
 current(){ git -C "$r" ls-remote origin "refs/heads/$branch"|cut -f1; }
-test "$(current)" = "$head"
+# A draft run leaves the sol-mobile mirror alone, so only a publish run needs it pushed.
+[[ ${STOP:-publish} == draft && $r == sol-mobile ]] || test "$(current)" = "$head"
 test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = "$RELEASE_SHA"
 test "$r" = sol-mobile || test "$head" = "$RELEASE_SHA"
 ./releasecheck "$r" "$v" "dist/$r"
@@ -16,10 +17,16 @@ test "$(printf '%s\n%s\n' "$prior" "$tag"|sort -V|tail -1)" = "$tag"
 test "$prior" != "$tag"
 if [[ $3 == stage ]]; then
 echo "$prior" >"$r.previous"
+if [[ ${STOP:-publish} == draft ]]; then
+# No tag, and the target is only a branch name: a draft never makes a tag, so a drill
+# uses up no version and needs no pushed mirror.
+gh release create "$tag" -R "$repo" --draft --target "$branch" --title "$r $tag (drill)" --notes "Signed drill build of $head. Not promoted." dist/"$r"/*
+else
 if ! git -C "$r" rev-parse --verify --quiet "$tag" > /dev/null;then git -C "$r" tag -a "$tag" -m "$r $tag" "$head";fi
 test "$(git -C "$r" rev-list -n1 "$tag")" = "$head"
 git -C "$r" push origin "refs/tags/$tag"
 gh release create "$tag" -R "$repo" --draft --verify-tag --title "$r $tag" --notes "Signed build of $head" dist/"$r"/*
+fi
 id=$(gh release view "$tag" -R "$repo" --json apiUrl --jq .apiUrl | awk -F/ '{print $NF}')
 gh api "repos/$repo/releases/$id" >"$r.draft"
 python3 - "$r" < /dev/null <<'CHECK'

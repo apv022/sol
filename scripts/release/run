@@ -9,6 +9,8 @@ base=$PWD/sol/scripts/release
 git config --global user.name github-actions[bot]
 git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
 export RELEASE_SHA=$GITHUB_SHA
+export STOP=${STOP:-publish}
+case $STOP in publish|draft) ;; *) exit 1;; esac
 current(){
  test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = "$RELEASE_SHA"
 }
@@ -65,7 +67,8 @@ if [[ $r != sol ]]; then
  if [[ $r == solcrypt ]]; then files+=("$r/extension/manifest.json"); fi
  sed -i -E "s/^( +\"version\": )\"[^\"]+\"/\\1\"$v\"/" "${files[@]}"
 fi
-time (cd "$r"; go mod verify; go test ./...; make browser-test)
+# Tests run code from the tree, so they get no keys and no token.
+time (cd "$r"; env -u STORE_B64 -u STORE_PASS -u STORE_ALIAS -u CHANNEL_B64 -u MOBILE_B64 -u MOBILE_TOKEN -u GH_TOKEN sh -c 'go mod verify && go test ./... && make browser-test')
 current
 time bash "$base/$build" "$r" "$v" &
 desktop=$!
@@ -90,9 +93,12 @@ if [[ $r == sol ]]; then
  git -C sol-mobile fetch ../sol "$split"
  git -C sol-mobile merge --ff-only FETCH_HEAD
  test "$(git -C sol-mobile rev-parse HEAD)" = "$split"
- git -C sol-mobile push origin HEAD:main
+ if [[ $STOP == publish ]]; then git -C sol-mobile push origin HEAD:main; fi
 fi
-for phase in stage promote; do
+phases=(stage promote)
+# A draft run stops at verified draft releases. It never tags and never promotes.
+if [[ $STOP == draft ]]; then phases=(stage); fi
+for phase in "${phases[@]}"; do
  time bash "$base/ship" "$r" "$v" "$phase"
  if [[ $r == sol ]]; then
   time env GH_TOKEN="$MOBILE_TOKEN" bash "$base/ship" sol-mobile "$v" "$phase"
