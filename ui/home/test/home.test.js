@@ -270,3 +270,27 @@ test('manual updates contact nothing until check and install only the offered re
   assert.equal(s.calls[1].url, '/admin/v1/updates/install');
   assert.deepEqual(s.calls[1].body, {ID:'sol', Offer:'record'});
 });
+
+test('Sol marks inherit the existing tint in either scheme or with a custom accent', async () => {
+  const frame = document.createElement('iframe');
+  await new Promise((resolve) => {
+    frame.onload = resolve;
+    frame.srcdoc = '<link rel="stylesheet" href="../../kit/tokens.css">' +
+      '<link rel="stylesheet" href="../home.css">' +
+      '<svg class="brand-sun"><path fill="currentColor"/></svg>' +
+      '<svg class="hero-sol-logo"><path fill="currentColor"/></svg>';
+    document.body.append(frame);
+  });
+  try {
+    const doc = frame.contentDocument, root = doc.documentElement;
+    const fills = () => Array.from(doc.querySelectorAll('path'), (p) => frame.contentWindow.getComputedStyle(p).fill);
+    root.dataset.theme = 'light';
+    assert.deepEqual(fills(), ['rgb(232, 161, 0)', 'rgb(232, 161, 0)']);
+    root.dataset.theme = 'dark';
+    assert.deepEqual(fills(), ['rgb(255, 181, 36)', 'rgb(255, 181, 36)']);
+    root.style.setProperty('--tint', '#DC143C');
+    assert.deepEqual(fills(), ['rgb(220, 20, 60)', 'rgb(220, 20, 60)']);
+    root.dataset.theme = 'light';
+    assert.deepEqual(fills(), ['rgb(220, 20, 60)', 'rgb(220, 20, 60)']);
+  } finally { frame.remove(); }
+});

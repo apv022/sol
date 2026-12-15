@@ -670,7 +670,7 @@ function homeView() {
   const items = list(state.inbox), apps = gridApps(state.apps);
   const preview = items.slice(0, 3);
   return html`<div class="home">
-    <header class="hero">${meAvatar() ? html`<sol-avatar class="hero-avatar" name="${meName() || '?'}" id="${meView(state.status).id}" size="56px" src="${meAvatar()}"></sol-avatar>` : ''}<h1 class="greet" id="greet">${greetingFor(meName(), now)}</h1><p class="date" id="date">${dateText(now)}</p></header>
+    <header class="hero">${solLogo("hero-sol-logo")}${meAvatar() ? html`<sol-avatar class="hero-avatar" name="${meName() || '?'}" id="${meView(state.status).id}" size="56px" src="${meAvatar()}"></sol-avatar>` : ''}<h1 class="greet" id="greet">${greetingFor(meName(), now)}</h1><p class="date" id="date">${dateText(now)}</p></header>
     <div class="widgets">
       <a class="widget" data-var-i="0" href="#/people"><span class="widget-title">${ic('people')}People online</span><span class="widget-body"><span class="widget-value">${online.length}</span>
         <span class="widget-row"><span class="faces">${online.slice(0, 4).map((p) => html`<sol-avatar name="${nameOf(p)}" id="${p.id}" size="24px" src="${p.avatar || ''}"></sol-avatar>`)}</span><span class="widget-sub">${ppl.length ? `of ${ppl.length}` : 'No one yet'}</span></span></span></a>
@@ -697,9 +697,11 @@ const TABS = [['home', 'Home', 'home', '#/'], ['apps', 'Apps', 'grid', '#/apps']
 const badge = (n, cls) => (n ? html`<span class="${cls}">${n}</span>` : '');
 const current = (name) => (route.name === name || (name === 'settings' && ['devices', 'sharing'].includes(route.name)) ? 'page' : 'false');
 
+const solLogo = (cls) => html`<svg class="${cls}" aria-hidden="true" focusable="false" viewBox="0 0 64 64"><path fill="currentColor" fill-rule="evenodd" d="M7 32a25 25 0 1 0 50 0a25 25 0 1 0 -50 0ZM13 32a19 19 0 1 0 38 0a19 19 0 1 0 -38 0ZM24 32a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z"/></svg>`;
+
 function chrome() {
   const apps = gridApps(state.apps);
-  render($('side'), html`<a class="brand" href="#/" aria-label="Sol home" aria-current="${route.name === 'home' ? 'page' : 'false'}"><img class="brand-sun" src="/icon.svg" alt="" width="28" height="28">Sol</a>
+  render($('side'), html`<a class="brand" href="#/" aria-label="Sol home" aria-current="${route.name === 'home' ? 'page' : 'false'}">${solLogo("brand-sun")}Sol</a>
     <div class="side-group" role="group" aria-label="Apps"><div class="side-label">Apps</div>${apps.length ? apps.map((a) => sideApp(a)) : html`<span class="side-none">None installed</span>`}</div>
     <div class="side-sep"></div>
     ${NAV.filter((n) => SIDE.includes(n[0])).map(([n, l, i, h]) => html`<a class="side-item" href="${h}" aria-current="${n === route.name ? 'page' : 'false'}">${ic(i)}${l}${n === 'inbox' ? badge(inboxCount(), 'badge tint') : ''}</a>`)}<span class="spacer"></span>
