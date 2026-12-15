@@ -9,6 +9,25 @@ separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each 
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
+## v0.3.2 (in progress, 2026-12-15)
+
+- **Android update check said "offline or unreachable": fixed, needs a phone check.** The arm64 node is built
+  with CGO_ENABLED=0 GOOS=android, so Go's own resolver reads /etc/resolv.conf, which Android lacks, and asks
+  127.0.0.1:53 and [::1]:53. Every clearnet lookup failed before any connection, TLS or GitHub step (update
+  check and APK download alike). Reproduced with the libsol.so from the published 0.3.1 APK under qemu with
+  resolv.conf hidden ("offline or unreachable"; "up to date" with it present). The emulator never showed it
+  because its x86_64 node is a linux build. Fix: the shell writes the default network's resolvers
+  (LinkProperties, never a VPN network) to `<data>/dns-servers` before each node start and on every link
+  change; internal/sysdns points Go's resolver at that file (read per lookup). The fixed build answered
+  "up to date" with no resolv.conf. Phone check: Settings, Updates, Check for updates on Wi-Fi, on cellular,
+  and with Solnet routing on.
+- Real records, pins, redirects and version order check out: sol-mobile 0.3.1, raygent 0.3.1, raychat and
+  solcrypt 0.3.0 verify against the pinned publishers and offer their android-arm64 APKs. A standalone app
+  reported as version "1" gets "unknown build version"; the unpushed dev commit 2f58c60 (PackageManager
+  versions) should cover that. 2f58c60 and 5a97115 are not on GitHub yet.
+- Signed Latest has never got past checkout: `secrets.SOL_MOBILE_TOKEN` is empty ("Input required and not
+  supplied: token", run 49464538716).
+
 ## Beta 9 candidate checks
 
 Sol 0.2.0-beta.9 uses Android code 20009 (previously hardcoded 1).

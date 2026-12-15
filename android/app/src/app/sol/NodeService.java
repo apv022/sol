@@ -285,6 +285,9 @@ public class NodeService extends Service {
         if (tor.exists()) pb.environment().put("SOL_TOR_BIN", tor.getAbsolutePath());
         // The node accepts the Wi-Fi Direct switch only under this shell, which drives the radio.
         pb.environment().put("SOL_ANDROID_SHELL", "1");
+        // The node cannot ask Android for names: it reads the resolvers the shell writes here.
+        NetDns.write(c);
+        pb.environment().put(DnsPolicy.ENV, NetDns.file(c).getAbsolutePath());
         // Go leaves time.Local at UTC on Android unless TZ names a zone, so dates the node
         // computes ("today" in Tasks, recurrences, agendas) would follow UTC, not the phone.
         // A zone change takes effect when the node restarts.
@@ -371,6 +374,10 @@ public class NodeService extends Service {
                 if (ready) { note(state()); if (changed) kickNode("available"); }
             }
             @Override public void onLost(Network n) { online = false; if (ready) note(state()); }
+            @Override public void onLinkPropertiesChanged(Network n, android.net.LinkProperties lp) {
+                // New resolvers (another Wi-Fi, cellular, DHCP renewal): the node's next lookup uses them.
+                new Thread(() -> NetDns.write(NodeService.this), "sol-dns-write").start();
+            }
             @Override public void onCapabilitiesChanged(Network n, android.net.NetworkCapabilities c) {
                 // Wi-Fi <-> cellular: the default network's transport changed.
                 int t = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? 1

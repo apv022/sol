@@ -65,10 +65,13 @@ import (
 	"github.com/apv022/sol/internal/cli"
 	"github.com/apv022/sol/internal/daemon"
 	"github.com/apv022/sol/internal/hostlink"
+	"github.com/apv022/sol/internal/sysdns"
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
 func main() {
+	// Android has no /etc/resolv.conf; its shell names the DNS servers (internal/sysdns).
+	sysdns.Install()
 	if len(os.Args) > 1 && os.Args[1] == "do" {
 		os.Exit(doCmd(os.Args[2:]))
 	}

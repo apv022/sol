@@ -2,12 +2,8 @@ package app.sol;
 
 import android.content.Context;
 import android.content.Intent;
-import android.net.ConnectivityManager;
-import android.net.LinkProperties;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
-import android.net.Network;
-import android.net.NetworkCapabilities;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
@@ -72,7 +68,7 @@ public final class SolnetVpn extends VpnService {
             String addr = st.getString("address"), dns = st.getString("dns"), prefix = st.getString("prefix");
             String[] pf = prefix.split("/");
             JSONArray upstream = new JSONArray();
-            for (InetAddress ia : phoneResolvers()) upstream.put(ia.getHostAddress());
+            for (InetAddress ia : NetDns.resolvers(this)) upstream.put(ia.getHostAddress());
             if (upstream.length() == 0) { fail("No network DNS available. Connect and try again."); return; }
             Builder b = new Builder()
                     .setSession("Solnet")
@@ -117,29 +113,6 @@ public final class SolnetVpn extends VpnService {
             JSONObject ans = new JSONObject(line);
             return ans.optBoolean("ok") ? null : ans.optString("error", "the node refused the VPN");
         }
-    }
-
-    /** The resolvers of the phone's own network, for names that are not .sol. */
-    private InetAddress[] phoneResolvers() {
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-        if (cm == null) return new InetAddress[0];
-        // Sol is excluded from the VPN. Prefer its default network over a dormant uplink.
-        Network active = cm.getActiveNetwork();
-        if (active != null) {
-            NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-            LinkProperties props = cm.getLinkProperties(active);
-            if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                    && props != null && !props.getDnsServers().isEmpty())
-                return props.getDnsServers().toArray(new InetAddress[0]);
-        }
-        for (Network n : cm.getAllNetworks()) {
-            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
-            if (nc == null || nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                    || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
-            LinkProperties lp = cm.getLinkProperties(n);
-            if (lp != null && !lp.getDnsServers().isEmpty()) return lp.getDnsServers().toArray(new InetAddress[0]);
-        }
-        return new InetAddress[0];
     }
 
     @Override
