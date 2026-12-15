@@ -527,3 +527,8 @@ The product is a peer-to-peer music service that can replace Spotify for daily l
    cc15c0a for beta.7), then `gh release create v0.2.0-beta.N -R apv022/sol-mobile --target main` with the
    same APK and its SHA256SUMS. Both repos use the same version number.
 6. Download the published assets back and check them with `sha256sum -c`.
+
+## v0.3.0 bootstrap from 048ef96
+
+Manual Home update offers use GitHub Latest and pinned channel signatures. Files f119c17 and Notes 1fa64ca ship with Sol. Tasks 80ceb5f and Calendar 9e93144 passed browser checks. No persistent peer-sync work.
+Passed make check, browser-test, real daemon UI smoke and signed test upgrade 0.3.0 to 0.3.1 through admin check/install. Corruption rejected, detached restart changed PID and kept identity, pairing, config, data and previous executable. Physical SSH disconnect and rollback on a production device remain unverified. Android evidence in android/TASKS.md. Signed candidate sets verified with releasecheck. Follow up on automatic promotion separately.

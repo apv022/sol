@@ -87,8 +87,9 @@ Sol keeps its node running behind a persistent "Sol is running" notification (an
 foreground service), and restarts it if it dies and when the network changes. That keeps your
 devices reachable and syncing, and it costs some battery, mostly while a Tor connection is open.
 If Android stops Sol in the background, open the app again and exempt Sol from battery
-optimisation in Android's settings. There is **no VPN permission**: Sol does not take the phone's
-one VPN slot.
+optimisation in Android's settings. Optional system routing needs Android VPN consent and uses the phone’s one VPN slot.
+It routes the private Solnet prefix and resolves .sol names. Public names use the phone’s
+network resolvers. Normal internet traffic does not use a Sol exit node.
 
 ### Permissions
 

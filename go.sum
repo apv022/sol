@@ -1,9 +1,9 @@
 github.com/apv022/sol-calendar v0.0.0-20261214045207-9e93144717d9 h1:OHqdqpsx9PEcRfQAHxdmIsz5hLebCR4AYXIbjTxTBTY=
 github.com/apv022/sol-calendar v0.0.0-20261214045207-9e93144717d9/go.mod h1:p5oLpa+PnQojdTMDHyjdedDaIg/PaYon24od5geki1Y=
-github.com/apv022/sol-files v0.0.0-20261214062505-048fe1708ed9 h1:aCMnZOryiD5yXQN6sNiabpQeubz4RzJEG7qYf3r7i9E=
-github.com/apv022/sol-files v0.0.0-20261214062505-048fe1708ed9/go.mod h1:ocv4HF7RjxDy8NFMXomuWbROU77Zn4y96aLcj8sk094=
-github.com/apv022/sol-notes v0.0.0-20261214045341-f636205fe842 h1:GtOkK3qybKHk2AHrfp5k6UeKVyskzp2/EnYEsm9txGU=
-github.com/apv022/sol-notes v0.0.0-20261214045341-f636205fe842/go.mod h1:iKC9sQekFJMps8MyR6Q2xhW4lgxB15rJTU5jl+yRl9w=
+github.com/apv022/sol-files v0.0.0-20261215025842-f119c17de668 h1:kd/6ujrVXM5SHEnk3vH9T7cOqLB1PvFM5jwQiBWfQ2U=
+github.com/apv022/sol-files v0.0.0-20261215025842-f119c17de668/go.mod h1:ocv4HF7RjxDy8NFMXomuWbROU77Zn4y96aLcj8sk094=
+github.com/apv022/sol-notes v0.0.0-20261215025844-1fa64ca1db94 h1:RSryFhi8CkDYiH7zZrKGpQptoWaZP9fauJ0B6P4bm8A=
+github.com/apv022/sol-notes v0.0.0-20261215025844-1fa64ca1db94/go.mod h1:iKC9sQekFJMps8MyR6Q2xhW4lgxB15rJTU5jl+yRl9w=
 github.com/apv022/sol-tasks v0.0.0-20261214052709-80ceb5fa11a4 h1:dy0Sf5nICtBjfyDx6pJrdDiEesPS0l095pY8ec0cKxg=
 github.com/apv022/sol-tasks v0.0.0-20261214052709-80ceb5fa11a4/go.mod h1:0u770Ljht70IT6dxZYHHWrHyqdgNux0IqzuictHqmBM=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=

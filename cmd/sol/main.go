@@ -263,7 +263,7 @@ func run(args []string) error {
 			return err
 		}
 		return runDaemon(*dir)
-	case "start", "stop", "restart":
+	case "start", "stop", "restart", "restart-worker":
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
@@ -273,7 +273,10 @@ func run(args []string) error {
 		case "stop":
 			return stopCmd(*dir, false)
 		}
-		return restartCmd(*dir)
+		if cmd == "restart-worker" {
+			return restartCmd(*dir)
+		}
+		return detachedRestart(*dir)
 	case "logs":
 		return logsCmd(*dir, rest)
 	case "events":

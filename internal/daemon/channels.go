@@ -199,11 +199,12 @@ type chanFollow struct {
 
 // chanState is the daemon's channels state.
 type chanState struct {
-	d      *Daemon
-	dir    string
-	blobs  *channels.Blobs
-	client *http.Client // mirrors, over HTTPS
-	kick   chan struct{}
+	manualMu sync.Mutex
+	d        *Daemon
+	dir      string
+	blobs    *channels.Blobs
+	client   *http.Client // mirrors, over HTTPS
+	kick     chan struct{}
 
 	mu       sync.Mutex
 	pos      uint64 // how far the fold has read my channels feed
@@ -898,6 +899,14 @@ func (cs *chanState) fetch(ctx context.Context, r identity.Release, art identity
 // apply downloads, checks, unpacks and installs r, keeping the version it replaces for
 // rollback. prev is the app's binding when this is an update.
 func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding) (any, error) {
+	return cs.applyRelease(ctx, r, art, prev, "")
+}
+
+func (cs *chanState) applyManual(ctx context.Context, r identity.Release, art identity.Artifact, installed string) (any, error) {
+	return cs.applyRelease(ctx, r, art, nil, installed)
+}
+
+func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string) (any, error) {
 	cs.installMu.Lock()
 	defer cs.installMu.Unlock()
 	if prev != nil { // re-check under the lock: another update may have won
@@ -909,6 +918,20 @@ func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity
 			return map[string]any{"id": r.App, "version": b.Version, "up_to_date": true}, nil
 		}
 		*prev = b
+	}
+	if manual != "" {
+		if cs.d.updateTargets()[r.App] != manual {
+			return nil, errors.New("app changed during update")
+		}
+		b, ok := cs.binding(r.App)
+		if ok && (b.Channel != identity.ID(r.Channel.Ref()) || b.Seq >= r.Seq) {
+			return nil, errors.New("publisher or version changed")
+		}
+		if !ok {
+			b = appBinding{App: r.App, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindSolApp, Version: manual}
+		}
+		b.Policy = PolicyOff
+		prev = &b
 	}
 	if err := cs.fetch(ctx, r, art); err != nil {
 		return nil, err

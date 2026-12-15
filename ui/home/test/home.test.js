@@ -259,3 +259,14 @@ test('callText shows an approval\'s call with secret values redacted', () => {
   assert.equal(callText({ action: 'a.b', args: { t: 'x'.repeat(50) } }, 20).length, 20);
   assert.equal(callText(null), '');
 });
+
+test('manual updates contact nothing until check and install only the offered record', async () => {
+  const s = stub(), a = createAdmin({fetch:s.fetch});
+  assert.equal(s.calls.length, 0);
+  await a.checkLatest();
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.calls[0].url, '/admin/v1/updates/check');
+  await a.installLatest('sol', 'record');
+  assert.equal(s.calls[1].url, '/admin/v1/updates/install');
+  assert.deepEqual(s.calls[1].body, {ID:'sol', Offer:'record'});
+});

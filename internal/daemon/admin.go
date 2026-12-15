@@ -485,6 +485,16 @@ func (d *Daemon) adminHandler() http.Handler {
 
 	// Apps.
 	j("GET /admin/v1/apps", "", func(r *http.Request) (any, error) { return d.Apps(), nil })
+	j("POST /admin/v1/updates/check", "updates.check", func(r *http.Request) (any, error) {
+		return d.checkLatest(r.Context(), githubLatest{d.chans.client}), nil
+	})
+	j("POST /admin/v1/updates/install", "updates.install", func(r *http.Request) (any, error) {
+		var b struct{ ID, Offer string }
+		if err := body(r, &b); err != nil {
+			return nil, err
+		}
+		return d.installLatest(r.Context(), githubLatest{d.chans.client}, b.ID, b.Offer)
+	})
 	j("POST /admin/v1/apps/install", "apps.install", func(r *http.Request) (any, error) {
 		if err := tokenOnly(r); err != nil {
 			return nil, err // a directory on this computer: the CLI's job, not a web page's

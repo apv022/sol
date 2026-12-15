@@ -73,6 +73,7 @@ public final class SolnetVpn extends VpnService {
             String[] pf = prefix.split("/");
             JSONArray upstream = new JSONArray();
             for (InetAddress ia : phoneResolvers()) upstream.put(ia.getHostAddress());
+            if (upstream.length() == 0) { fail("No network DNS available. Connect and try again."); return; }
             Builder b = new Builder()
                     .setSession("Solnet")
                     .setMtu(1280)
@@ -122,6 +123,15 @@ public final class SolnetVpn extends VpnService {
     private InetAddress[] phoneResolvers() {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm == null) return new InetAddress[0];
+        // Sol is excluded from the VPN. Prefer its default network over a dormant uplink.
+        Network active = cm.getActiveNetwork();
+        if (active != null) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+            LinkProperties props = cm.getLinkProperties(active);
+            if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    && props != null && !props.getDnsServers().isEmpty())
+                return props.getDnsServers().toArray(new InetAddress[0]);
+        }
         for (Network n : cm.getAllNetworks()) {
             NetworkCapabilities nc = cm.getNetworkCapabilities(n);
             if (nc == null || nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)

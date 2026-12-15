@@ -504,7 +504,7 @@ function solnetView(network) {
   const routing = network.routing === 'system' ? 'Running: every program on this device reaches your devices by their .sol names.'
     : network.routing === 'user' ? 'Running in user mode: programs reach your devices through the proxy below or sol nc.'
     : network.routing === 'error' ? `Not running: ${network.detail || 'the network stack did not start'}.` : '';
-  const sysSub = network.routing === 'system' ? html`Interface <code>${network.interface}</code>, only <code>${network.prefix}</code>. Names: ${network.resolver || 'not set'}.`
+  const sysSub = !on ? 'Turn on Solnet to use system routing.' : network.routing === 'system' ? html`Interface <code>${network.interface}</code>, only <code>${network.prefix}</code>. Names: ${network.resolver || 'not set'}.`
     : network.system && network.system_error ? `Not running: ${network.system_error}`
     : 'Lets ssh, git and browsers reach your devices by .sol name with no proxy. Routes only your private network, never other traffic. Needs the system\'s permission once.';
   const reach = (d) => d.this ? 'Here' : d.reachable ? `Reachable over Solnet${d.path ? ` (${d.path})` : ''}`
@@ -528,14 +528,61 @@ function solnetView(network) {
       <input type="checkbox" role="switch" data-solnet aria-label="Solnet on this device" ${on ? raw('checked') : ''}></div>
     ${on ? html`<div data-item><span class="grow">Proxy<span class="row-sub wraps">${proxySub}</span></span>
       <input type="checkbox" role="switch" data-solnet-proxy aria-label="Solnet proxy" ${proxyOn ? raw('checked') : ''}></div>` : ''}
-    ${on ? html`<div data-item><span class="grow">System routing<span class="row-sub wraps">${sysSub}</span></span>
-      <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${network.system ? raw('checked') : ''}></div>` : ''}
+    <div data-item><span class="grow">System routing<span class="row-sub wraps">${sysSub}</span></span>
+      <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${!on ? raw('disabled') : network.routing === 'system' ? raw('checked') : ''}></div>
     ${on ? devs.map(row) : ''}</div>
     ${on ? html`<h3 class="group-title">Shared services reachable over Solnet</h3><div class="list">${svcs.length
       ? svcs.map((v) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${v.name}</span><span class="row-sub">Port ${v.port}</span></span></div>`)
       : html`<div data-item class="muted">None. Your other devices reach only the services this device shares (for ssh: a service on port 22).</div>`}</div>
       <p class="group-footer"><a href="#/sharing">Manage shared services on the Sharing page</a></p>` : ''}
     ${on && network.prefix ? html`<p class="group-footer">Your network: <code>${network.prefix}</code>. Each device turns Solnet on for itself.</p>` : ''}</section>`;
+}
+
+let updateRows = [], updateMessage = '', updateBusy = false;
+
+function updateView() {
+  return html`<section class="section"><h3 class="group-title">Updates</h3>
+    <div class="list"><button type="button" data-item data-act="check-latest" ${updateBusy ? raw('disabled') : ''}>Check for updates</button>
+    ${updateRows.map((r) => html`<div data-item class="wrap">
+      <span class="grow"><span class="row-title wraps">${r.ID} · ${r.Installed}</span>
+      <span class="row-sub wraps">${r.Available || r.Status}</span></span>
+      ${r.Offer ? html`<button type="button" data-act="install-latest" data-id="${r.ID}" ${updateBusy ? raw('disabled') : ''}>Install ${r.Available}</button>` : ''}
+    </div>`)}</div>
+    <p class="row-sub wraps" role="status">${updateMessage || 'Checks GitHub Latest. Files, Notes, Tasks and Calendar update with Sol.'}</p></section>`;
+}
+
+async function manualUpdate(id) {
+  if (updateBusy) return;
+  updateBusy = true;
+  updateMessage = id ? 'Verifying the download…' : 'Checking GitHub Latest…';
+  draw();
+  try {
+    if (!id) {
+      updateRows = await admin.checkLatest();
+      updateMessage = '';
+      return;
+    }
+    const item = updateRows.find((r) => r.ID === id);
+    const result = await admin.installLatest(id, item.Offer);
+    if (result.APK) {
+      if (!window.SolAndroid?.installUpdate?.(id, result.APK)) throw Error('Open Sol on Android to install.');
+      updateMessage = 'Confirm the update in Android, then reopen the app.';
+    } else if (id === 'sol') {
+      updateMessage = 'Restarting Sol…';
+      draw();
+      // Bounded local health check after this explicit install only.
+      for (let n = 0; n < 40; n++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        try {
+          const st = await admin.status();
+          if (st.version?.replace(/^v/, '') === item.Available.replace(/^v/, '')) { location.reload(); return; }
+        } catch { /* daemon is restarting */ }
+      }
+      throw Error('Sol did not return. Check restart.log and the saved .previous executable.');
+    } else updateMessage = 'Installed ' + id + ' ' + item.Available;
+    updateRows = updateRows.filter((r) => r !== item);
+  } catch (err) { updateMessage = err.message; }
+  finally { updateBusy = false; draw(); }
 }
 
 function settingsView() {
@@ -548,6 +595,7 @@ function settingsView() {
   return html`<div class="page">${pageHead('Settings')}
     ${st.upgrade ? html`<section class="section"><h3 class="group-title">Quantum-safe upgrade</h3><div class="list"><div data-item class="wrap"><span class="grow"><span class="row-title wraps">This Sol moved to post-quantum keys</span><span class="row-sub wraps">Your files, notes, tasks, calendars and settings came along${st.upgrade.entries_copied ? ` (${st.upgrade.entries_copied} entries of app data)` : ''}. Still to do: ${list(st.upgrade.redo).join('; ')}.</span></span></div></div></section>` : ''}
     ${profileCard(st)}
+    ${updateView()}
     ${phoneQ.matches ? html`<div class="list section"><a data-item data-chevron href="#/devices"><span class="row-icon">${ic('device')}</span><span class="grow">Devices</span></a><a data-item data-chevron href="#/sharing"><span class="row-icon">${ic('share')}</span><span class="grow">Sharing</span></a></div>` : ''}
     <section class="section"><h3 class="group-title">Appearance</h3><div class="list">
       <div data-item><span class="grow">Look</span>${seg('scheme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], s.scheme || 'auto')}</div>
@@ -776,6 +824,8 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act],[data-set]');
   if (!t) return;
   if (t.dataset.set) { setSetting({ [t.dataset.set]: t.dataset.v }); return; }
+  if (t.dataset.act === 'check-latest') return manualUpdate();
+  if (t.dataset.act === 'install-latest') return manualUpdate(t.dataset.id);
   if (t.dataset.act === 'pin-app') { window.SolAndroid?.addToHomeScreen?.(t.dataset.id, t.dataset.name); return; }
   if (t.dataset.act === 'open-native') { e.preventDefault(); openNative(t.dataset.id, t.dataset.peer); return; }
   ACTIONS[t.dataset.act]?.(t);

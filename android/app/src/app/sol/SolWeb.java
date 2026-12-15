@@ -711,6 +711,15 @@ final class SolWeb {
          * "sol-solnet-vpn" event on window (detail.on, detail.error).
          */
         @android.webkit.JavascriptInterface
+        public boolean installUpdate(String id, String hash) {
+            if (!local() || !ORIGIN_SUFFIX.equals(Uri.parse(pageUrl).getHost())
+                    || id == null || !id.matches("sol|raygent|raychat|solcrypt")
+                    || hash == null || !hash.matches("[0-9a-f]{64}")) return false;
+            new Thread(() -> UpdateInstaller.open(act, id, hash), "verified-install").start();
+            return true;
+        }
+
+        @android.webkit.JavascriptInterface
         public boolean solnetVpn(boolean on) {
             if (!local()) return false;
             act.runOnUiThread(() -> setSolnetVpn(on));

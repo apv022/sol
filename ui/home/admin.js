@@ -62,6 +62,8 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     invite: (join = false, anonymous = false) => post('invite', { join, anonymous }),
     pair: (link) => post('pair', { link }),
     apps: () => get('apps'),
+    checkLatest: () => post('updates/check'),
+    installLatest: (ID, Offer) => post('updates/install', { ID, Offer }),
     installApp: (dir) => post('apps/install', { dir }),
     removeApp: (id) => post(`apps/${enc(id)}/remove`),
     restartApp: (id) => post(`apps/${enc(id)}/restart`),

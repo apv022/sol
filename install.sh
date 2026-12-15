@@ -55,10 +55,10 @@ if [ -z "${GITHUB_TOKEN:-}" ] && command -v gh >/dev/null 2>&1 && gh auth status
 tag=${SOL_VERSION:-}
 if [ -z "$tag" ]; then
   if [ -n "$use_gh" ]; then
-    tag=$(gh release list -R "$repo" --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null) || tag=
+    tag=$(gh release view -R "$repo" --json tagName -q '.tagName' 2>/dev/null) || tag=
   else
-    # The newest release, pre-releases included (test builds are pre-releases).
-    tag=$(api "/releases?per_page=1" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1) || tag=
+    # Use the promoted release, excluding drafts and test builds.
+    tag=$(api "/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1) || tag=
   fi
   [ -n "$tag" ] || die "can't find a release in $repo (GitHub's API may be rate-limiting this IP: try again later, or set SOL_VERSION=<tag>)"
 fi

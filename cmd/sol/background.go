@@ -161,6 +161,31 @@ func stopCmd(dir string, quiet bool) error {
 }
 
 // restartCmd is `sol restart`.
+// detachedRestart keeps the whole stop/start sequence alive when Solnet SSH drops.
+func detachedRestart(dir string) error {
+	if !daemon.Initialised(dir) {
+		return fmt.Errorf("Sol is not set up in %s", dir)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "restart.log")
+	log, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd := exec.Command(exe, "restart-worker", "--dir", dir)
+	detach(cmd)
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("restart failed (%w), see %s", err, path)
+	}
+	fmt.Println("Sol restarted.")
+	return nil
+}
+
 func restartCmd(dir string) error {
 	if err := stopCmd(dir, true); err != nil {
 		return err

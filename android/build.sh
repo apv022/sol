@@ -42,6 +42,9 @@ if [[ ${RELEASE:-} == 1 && $VERSION_NAME =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)-beta
   (( beta >= 1 && beta <= 98 )) || { echo "invalid beta number" >&2; exit 1; }
   VERSION_CODE=$((BASH_REMATCH[1]*1000000 + BASH_REMATCH[2]*10000 + BASH_REMATCH[3]*100 + beta))
 fi
+if [[ $VERSION_NAME =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)$ && -z ${SOL_VERSION_CODE:-} ]]; then
+  VERSION_CODE=$((BASH_REMATCH[1]*1000000 + BASH_REMATCH[2]*10000 + BASH_REMATCH[3]*100 + 99))
+fi
 TOR_BROWSER=16.0.2   # dist.torproject.org/torbrowser/<this>/ has tor-expert-bundle-android-<arch>-<this>.tar.gz
 # The Tor Browser Developers signing key (support.torproject.org/tbb/how-to-verify-signature/).
 TOR_KEY=EF6E286DDA85EA2A4BA7DE684E2C6E8793298290

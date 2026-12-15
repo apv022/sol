@@ -1,0 +1,297 @@
+package daemon
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/apv022/sol/internal/channels"
+	"github.com/apv022/sol/internal/identity"
+)
+
+// Each executable has its own publisher. These are public channel fingerprints,
+// independent of the download service and of the Android signing certificates.
+var publisher = map[string]string{
+	"sol":        "r2fqnx24uc3nfasntfv3cramdehlt5e7dl4ao5uvaeql4wdumz2q",
+	"sol-mobile": "c3rwev6cf7gs3jcbmvl7tojol4u6pakwwmozxg246w5pu5v3gbvq",
+	"raygent":    "f4mejrgcmxktd4i4bui35wdjwrwnt566ilmsrtk73dxmtkpazyza",
+	"raychat":    "bja6x4jgzws63iiuez76niakqnlhqcryyhtb5vbtxkbrw2r3k3tq",
+	"solcrypt":   "jomidbuxucdsuiiajcjndfat3zi5fxs6rx3yf6b76dqn62ogt5nq",
+}
+
+type releaseSource interface {
+	Latest(context.Context, string) (identity.Release, error)
+}
+
+type githubLatest struct{ client *http.Client }
+
+func (g githubLatest) Latest(ctx context.Context, repo string) (identity.Release, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://github.com/apv022/"+repo+"/releases/latest/download/sol-channel.bin", nil)
+	if err != nil {
+		return identity.Release{}, err
+	}
+	req.Header.Set("Cache-Control", "no-cache")
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return identity.Release{}, errors.New("offline or unreachable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return identity.Release{}, fmt.Errorf("release record unavailable (HTTP %d)", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, identity.MaxReleaseSize+1))
+	if err != nil || len(b) > identity.MaxReleaseSize {
+		return identity.Release{}, errors.New("invalid release record")
+	}
+	return identity.ParseRelease(b)
+}
+
+// Only stable and numbered beta versions can participate. Unknown development
+// builds do not sort below production by accident.
+var releaseNumber = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-beta\.([1-9][0-9]*))?$`)
+
+func versionOrder(v string) ([4]int64, error) {
+	var n [4]int64
+	parts := releaseNumber.FindStringSubmatch(v)
+	if parts == nil {
+		return n, errors.New("unknown build version")
+	}
+	for i, s := range parts[1:] {
+		if s == "" {
+			n[i] = 1 << 32
+			continue
+		}
+		x, err := strconv.ParseInt(s, 10, 32)
+		if err != nil {
+			return n, errors.New("invalid version")
+		}
+		n[i] = x
+	}
+	return n, nil
+}
+
+type updateRow struct {
+	ID        string
+	Installed string
+	Available string
+	Status    string
+	Offer     string
+	APK       string
+}
+
+// CheckPublisher verifies the app identity and pinned channel for a release source.
+func CheckPublisher(repo string, r identity.Release) error {
+	id := repo
+	if repo == "sol-mobile" {
+		id = "sol"
+	}
+	pin, err := identity.ParseID(publisher[repo])
+	if err != nil || r.App != id || r.VerifyFrom(pin) != nil {
+		return errors.New("untrusted release")
+	}
+	return nil
+}
+
+func selectUpdate(r identity.Release, repo, id, installed, platform string) (identity.Artifact, error) {
+	if CheckPublisher(repo, r) != nil || r.App != id {
+		return identity.Artifact{}, errors.New("untrusted release")
+	}
+	old, err := versionOrder(installed)
+	if err != nil {
+		return identity.Artifact{}, err
+	}
+	next, err := versionOrder(r.Version)
+	if err != nil {
+		return identity.Artifact{}, err
+	}
+	for i := range old {
+		if next[i] > old[i] {
+			break
+		}
+		if next[i] < old[i] || i == 3 {
+			return identity.Artifact{}, errors.New("up to date")
+		}
+	}
+	kind := identity.KindSolApp
+	if strings.HasPrefix(platform, "android-") {
+		kind = identity.KindAPK
+	}
+	for _, a := range r.Artifacts {
+		if a.Platform == platform && a.Kind == kind && a.Size <= channels.MaxArtifactSize && len(a.Mirrors) > 0 {
+			return a, nil
+		}
+	}
+	return identity.Artifact{}, errors.New("no compatible asset for " + platform)
+}
+
+func (d *Daemon) updateTargets() map[string]string {
+	installed := map[string]string{"sol": Version}
+	for _, a := range d.Apps() {
+		switch a.ID {
+		case "raychat", "solcrypt", "raygent":
+			installed[a.ID] = a.Version
+		}
+	}
+	return installed
+}
+
+func (d *Daemon) lookupUpdate(ctx context.Context, src releaseSource, id, installed string) (updateRow, identity.Release, identity.Artifact) {
+	row := updateRow{ID: id, Installed: installed}
+	repo, platform := id, ThisPlatform
+	if runtime.GOOS == "android" || os.Getenv("SOL_ANDROID_SHELL") == "1" {
+		platform = "android-" + runtime.GOARCH
+		if id == "sol" {
+			repo = "sol-mobile"
+		}
+	}
+	r, err := src.Latest(ctx, repo)
+	if err != nil {
+		row.Status = err.Error()
+		return row, r, identity.Artifact{}
+	}
+	a, err := selectUpdate(r, repo, id, installed, platform)
+	if err != nil {
+		row.Status = err.Error()
+		return row, r, a
+	}
+	if b, ok := d.chans.binding(id); ok && (b.Channel != publisher[repo] || r.Seq <= b.Seq) {
+		row.Status = "channel or sequence conflict"
+		return row, r, a
+	}
+	digest := sha256.Sum256(r.Marshal())
+	row.Available, row.Status, row.Offer = r.Version, "available", hex.EncodeToString(digest[:])
+	return row, r, a
+}
+
+func (d *Daemon) checkLatest(ctx context.Context, src releaseSource) []updateRow {
+	targets := d.updateTargets()
+	var rows []updateRow
+	var wg sync.WaitGroup
+	for _, id := range []string{"sol", "raygent", "raychat", "solcrypt"} {
+		if _, ok := targets[id]; ok {
+			rows = append(rows, updateRow{ID: id})
+		}
+	}
+	for i := range rows {
+		wg.Go(func() { id := rows[i].ID; rows[i], _, _ = d.lookupUpdate(ctx, src, id, targets[id]) })
+	}
+	wg.Wait()
+	return rows
+}
+
+func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer string) (any, error) {
+	cs := d.chans
+	cs.manualMu.Lock()
+	defer cs.manualMu.Unlock()
+	installed, ok := d.updateTargets()[id]
+	if !ok || offer == "" {
+		return nil, errors.New("no installed target or offer")
+	}
+	row, r, a := d.lookupUpdate(ctx, src, id, installed)
+	if row.Offer != offer {
+		return nil, errors.New("release changed or unavailable, check again")
+	}
+	if err := cs.blobs.Fetch(ctx, cs.client, a.Mirrors[0], a.Hash(), int64(a.Size)); err != nil {
+		return nil, err
+	}
+	if d.updateTargets()[id] != installed {
+		return nil, errors.New("installed version changed")
+	}
+	if a.Kind == identity.KindAPK {
+		row.APK = a.Hash()
+		row.Status = "confirm in Android"
+		return row, nil
+	}
+	if id == "sol" {
+		path, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		if err = replaceSol(path, cs.blobs.Path(a.Hash()), a, d.dir); err != nil {
+			return nil, err
+		}
+		row.Status = "restarting"
+	} else {
+		if _, err := cs.applyManual(ctx, r, a, installed); err != nil {
+			return nil, err
+		}
+		row.Status = "installed"
+	}
+	return row, nil
+}
+
+// Stage beside the executable so the final rename is atomic. Keep the former
+// inode for recovery and run the new entry point outside the old session.
+func replaceSol(path, blob string, a identity.Artifact, dir string) error {
+	old, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(blob)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".sol-next-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, h), f)
+	if err == nil {
+		err = tmp.Chmod(old.Mode().Perm())
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if e := tmp.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	if uint64(n) != a.Size || hex.EncodeToString(h.Sum(nil)) != a.Hash() {
+		return channels.ErrTampered
+	}
+	backup := path + ".previous"
+	link := tmp.Name() + ".old"
+	if err = os.Link(path, link); err != nil {
+		return err
+	}
+	defer os.Remove(link)
+	if err = os.Rename(link, backup); err != nil {
+		return err
+	}
+	log, err := os.OpenFile(filepath.Join(dir, "restart.log"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	cmd := exec.Command(path, "restart-worker", "--dir", dir)
+	cmd.Stdout, cmd.Stderr = log, log
+	detachUpgrade(cmd)
+	if err = cmd.Start(); err != nil {
+		return errors.Join(err, os.Rename(backup, path))
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
