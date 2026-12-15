@@ -110,6 +110,10 @@ func TestBlobsAndServer(t *testing.T) {
 	if _, _, err := b.Put(bytes.NewReader(data), 100, strings.Repeat("0", 64), int64(len(data))); !errors.Is(err, ErrTampered) {
 		t.Fatalf("wrong hash: %v", err)
 	}
+	// A download one byte longer than the signed size is tampering, not an oversized file.
+	if _, _, err := b.Put(bytes.NewReader(append(data, 'x')), int64(len(data)), h, int64(len(data))); !errors.Is(err, ErrTampered) {
+		t.Fatalf("longer than signed: %v", err)
+	}
 	if got, n, err := b.Put(bytes.NewReader(data), 100, "", 0); err != nil || got != h || n != int64(len(data)) {
 		t.Fatal(got, n, err)
 	}

@@ -101,6 +101,17 @@ tor_for() {
   chmod 755 "$2"
 }
 
+# A drill build (an isolated test channel for practising updates on a phone, internal/daemon
+# latest.go) must be a numbered beta, so it can never pass for a release and the next stable
+# version code still upgrades it.
+DRILL_LDFLAGS=
+if [ -n "${SOL_DRILL_BASE:-}${SOL_DRILL_PINS:-}" ]; then
+  [[ $VERSION_NAME =~ -beta\.[0-9]+$ ]] || { echo "SOL_DRILL_* needs a beta SOL_VERSION (got $VERSION_NAME)" >&2; exit 1; }
+  [[ ${SOL_DRILL_BASE:-https://x/} =~ ^https://[^[:space:]\']+/$ && ${SOL_DRILL_PINS:-} =~ ^[a-z0-9=,-]*$ ]] ||
+    { echo "SOL_DRILL_BASE must be an https:// URL ending in /, SOL_DRILL_PINS repo=fingerprint,..." >&2; exit 1; }
+  DRILL_LDFLAGS="-X github.com/apv022/sol/internal/daemon.updateBase=${SOL_DRILL_BASE:-} -X github.com/apv022/sol/internal/daemon.updatePins=${SOL_DRILL_PINS:-}"
+fi
+
 for abi in $ABIS; do
   # Go's android/amd64 needs cgo and the NDK, so the x86_64 node (emulator only) is a static
   # linux/amd64 binary, which Android's kernel runs as is. arm64 phones get the real android build.
@@ -109,7 +120,7 @@ for abi in $ABIS; do
   # Programs must be named lib*.so to be unpacked where Android lets
   # an app execute them.
   (cd "$REPO" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-     -ldflags "-s -w -X github.com/apv022/sol/internal/daemon.Version=$VERSION_NAME" -o "$OUT/lib/$abi/libsol.so" ./cmd/sol)
+     -ldflags "-s -w -X github.com/apv022/sol/internal/daemon.Version=$VERSION_NAME $DRILL_LDFLAGS" -o "$OUT/lib/$abi/libsol.so" ./cmd/sol)
   tor_for "$abi" "$OUT/lib/$abi/libtor.so"
 done
 

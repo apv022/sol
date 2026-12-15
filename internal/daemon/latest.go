@@ -32,6 +32,39 @@ var publisher = map[string]string{
 	"solcrypt":   "jomidbuxucdsuiiajcjndfat3zi5fxs6rx3yf6b76dqn62ogt5nq",
 }
 
+// A drill build points the update check at an isolated test channel instead of GitHub's Latest
+// release, so the whole path (check, offer, download, Android's confirmation) can be practised
+// on a phone without publishing anything. Both are set only with -ldflags -X by a drill build
+// (android/build.sh, SOL_DRILL_BASE and SOL_DRILL_PINS) and are honoured only when Version is a
+// numbered beta: a stable build always uses GitHub and the pins above. updateBase is an https://
+// prefix to which "<repo>/sol-channel.bin" is appended; updatePins is "repo=fingerprint,...".
+var updateBase, updatePins string
+
+// drill reports whether this build uses a test channel.
+func drill() bool {
+	return (updateBase != "" || updatePins != "") && strings.Contains(Version, "-beta.")
+}
+
+// releaseURL is where repo's current signed channel record is fetched.
+func releaseURL(repo string) string {
+	if drill() && strings.HasPrefix(updateBase, "https://") && strings.HasSuffix(updateBase, "/") {
+		return updateBase + repo + "/sol-channel.bin"
+	}
+	return "https://github.com/apv022/" + repo + "/releases/latest/download/sol-channel.bin"
+}
+
+// pinFor is the publisher fingerprint repo's records must verify against.
+func pinFor(repo string) string {
+	if drill() {
+		for _, kv := range strings.Split(updatePins, ",") {
+			if k, v, ok := strings.Cut(strings.TrimSpace(kv), "="); ok && k == repo {
+				return v
+			}
+		}
+	}
+	return publisher[repo]
+}
+
 type releaseSource interface {
 	Latest(context.Context, string) (identity.Release, error)
 }
@@ -41,7 +74,7 @@ type githubLatest struct{ client *http.Client }
 func (g githubLatest) Latest(ctx context.Context, repo string) (identity.Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://github.com/apv022/"+repo+"/releases/latest/download/sol-channel.bin", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", releaseURL(repo), nil)
 	if err != nil {
 		return identity.Release{}, err
 	}
@@ -100,7 +133,7 @@ func CheckPublisher(repo string, r identity.Release) error {
 	if repo == "sol-mobile" {
 		id = "sol"
 	}
-	pin, err := identity.ParseID(publisher[repo])
+	pin, err := identity.ParseID(pinFor(repo))
 	if err != nil || r.App != id || r.VerifyFrom(pin) != nil {
 		return errors.New("untrusted release")
 	}
@@ -169,7 +202,7 @@ func (d *Daemon) lookupUpdate(ctx context.Context, src releaseSource, id, instal
 		row.Status = err.Error()
 		return row, r, a
 	}
-	if b, ok := d.chans.binding(id); ok && (b.Channel != publisher[repo] || r.Seq <= b.Seq) {
+	if b, ok := d.chans.binding(id); ok && (b.Channel != pinFor(repo) || r.Seq <= b.Seq) {
 		row.Status = "channel or sequence conflict"
 		return row, r, a
 	}

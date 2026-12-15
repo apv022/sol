@@ -64,6 +64,9 @@ func (b *Blobs) Put(r io.Reader, max int64, want string, wantSize int64) (string
 		return "", 0, err
 	}
 	if n > max {
+		if want != "" {
+			return "", 0, ErrTampered // longer than the signed size: not the artifact the record names
+		}
 		return "", 0, fmt.Errorf("channels: larger than %d MiB", max>>20)
 	}
 	sum := hex.EncodeToString(h.Sum(nil))

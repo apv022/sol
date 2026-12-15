@@ -25,6 +25,16 @@ tests run with a temporary HOME.
   solcrypt 0.3.0 verify against the pinned publishers and offer their android-arm64 APKs. A standalone app
   reported as version "1" gets "unknown build version"; the unpushed dev commit 2f58c60 (PackageManager
   versions) should cover that. 2f58c60 and 5a97115 are not on GitHub yet.
+- **Update drill without GitHub.** A drill build is a numbered beta built with `SOL_DRILL_BASE=https://<host>/`
+  and `SOL_DRILL_PINS=sol-mobile=<test channel fingerprint>` (android/build.sh refuses them on a stable
+  version, and the node ignores them unless Version is a beta). It fetches `<base>sol-mobile/sol-channel.bin`
+  and verifies it against the test pin; TLS, hashes, sizes and Android's signer and version checks are
+  unchanged. Emulated drill (android/arm64 node under qemu, no resolv.conf, DNS from the servers file, TLS
+  to a local test host): offer found, APK fetched and hash-checked, status "confirm in Android"; a record
+  from another key gave "untrusted release"; a changed APK was refused (now as tampered, not "larger than
+  10 MiB"); no DNS servers gave the offline status. Phone drill: install 0.3.2-beta.1 (drill), publish
+  0.3.2-beta.2 to the test channel, Settings, Updates, install, confirm in Android, check data kept; the
+  stable 0.3.2 (code 30299) then installs over both.
 - Signed Latest has never got past checkout: `secrets.SOL_MOBILE_TOKEN` is empty ("Input required and not
   supplied: token", run 49464538716).
 
