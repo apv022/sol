@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Run only in a fresh Actions workspace, after checking out the default branch.
+set -euo pipefail
+umask 077
+export GOWORK=off TZ=America/Los_Angeles
+r=${GITHUB_REPOSITORY#apv022/}
+case $r in sol|raygent|raychat|solcrypt) ;; *) exit 1;; esac
+base=$PWD/sol/scripts/release
+git config --global user.name github-actions[bot]
+git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+export RELEASE_SHA=$GITHUB_SHA
+current(){
+ test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = "$RELEASE_SHA"
+}
+current
+: "${STORE_B64:?Missing Android signing store}" "${STORE_PASS:?Missing password}" "${STORE_ALIAS:?Missing alias}" "${CHANNEL_B64:?Missing publisher}"
+repos=("$r")
+if [[ $r == sol ]]; then
+ : "${MOBILE_B64:?Missing mobile publisher}" "${MOBILE_TOKEN:?Missing subtree write token}"
+ repos+=(sol-mobile)
+ if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
+  # A queued event can supersede another. Refresh all changed pins together.
+  for app in sol-files sol-notes sol-tasks sol-calendar; do
+   pin=$(cd sol && go list -m -f '{{.Version}}' github.com/apv022/"$app")
+   old=${pin##*-}
+   new=$(gh api "repos/apv022/$app/commits/main" --jq .sha)
+   [[ $new == "$old"* ]] && continue
+   git clone -q "https://github.com/apv022/$app.git" "$app"
+   git -C "$app" merge-base --is-ancestor "$old" "$new"
+   git -C "$app" diff --quiet "$old" "$new" -- . ':!*.md' ':!docs/' ':!.github/' && continue
+   (cd sol && GOPROXY=direct go get "github.com/apv022/$app@$new")
+  done
+  if ! git -C sol diff --quiet -- go.mod go.sum; then
+   (cd sol && go mod tidy && git commit -m 'Refresh bundled app pins [skip release]' -- go.mod go.sum)
+   current
+   git -C sol push origin HEAD:main
+   RELEASE_SHA=$(git -C sol rev-parse HEAD)
+  fi
+ fi
+fi
+prior=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+git -C "$r" merge-base --is-ancestor "$prior" HEAD
+if git -C "$r" diff --quiet "$prior" HEAD -- . ':!*.md' ':!docs/' ':!.github/' ':!scripts/release/'; then exit 0; fi
+top=$(git -C "$r" tag -l | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+IFS=. read -r major minor patch <<<"${top#v}"
+((++patch < 100)) || { patch=0; ((++minor)); }
+v=$major.$minor.$patch
+code=$((major*1000000+minor*10000+patch*100+99))
+echo "Building $r $v after ${SECONDS}s setup"
+export TC=$RUNNER_TEMP/android SOL_BROWSER=$PWD/sol/scripts/test-firefox.sh RAYPASS_BROWSER=$(command -v google-chrome)
+export PATH=$ANDROID_HOME/build-tools/35.0.0:$PATH
+mkdir -p "$TC" "$RUNNER_TEMP/channels"
+ln -s "$ANDROID_HOME" "$TC/sdk"
+ln -s "$JAVA_HOME" "$TC/jdk"
+ln -s "$ANDROID_HOME/platforms/android-35/android.jar" "$TC/android.jar"
+ln -s "$ANDROID_HOME/build-tools/35.0.0/lib/d8.jar" "$TC/r8.jar"
+for repo in "${repos[@]}"; do
+ gh release download -R "apv022/$repo" -p '*.apk' -D "previous/$repo"
+done
+time (cd sol; go build -o ../solbin ./cmd/sol; go build -o ../releasecheck ./cmd/releasecheck)
+build=build-sol
+if [[ $r != sol ]]; then
+ build=standalone
+ files=("$r/app.json")
+ if [[ $r == solcrypt ]]; then files+=("$r/extension/manifest.json"); fi
+ sed -i -E "s/^( +\"version\": )\"[^\"]+\"/\\1\"$v\"/" "${files[@]}"
+fi
+time (cd "$r"; go mod verify; go test ./...; make browser-test)
+current
+time bash "$base/$build" "$r" "$v" &
+desktop=$!
+(
+ key=${r^^}
+ if [[ $r == solcrypt ]]; then key=RAYPASS; fi
+ printf %s "$STORE_B64" | base64 -d >"$RUNNER_TEMP/store"
+ export "${key}_KEYSTORE=$RUNNER_TEMP/store" "${key}_KEY_ALIAS=$STORE_ALIAS" "${key}_KEYSTORE_PASS=$STORE_PASS"
+ export "${key}_VERSION=$v" "${key}_VERSION_CODE=$code" RELEASE=1
+ cd "$r"
+ time bash android/build.sh
+)
+wait "$desktop"
+printf %s "$CHANNEL_B64" | base64 -d >"$RUNNER_TEMP/channels/$r.key"
+if [[ $r == sol ]]; then
+ printf %s "$MOBILE_B64" | base64 -d >"$RUNNER_TEMP/channels/sol-mobile.key"
+fi
+for repo in "${repos[@]}"; do time bash "$base/prepare" "$repo" "$v"; done
+current
+if [[ $r == sol ]]; then
+ split=$(git -C sol subtree split --prefix=android)
+ git -C sol-mobile fetch ../sol "$split"
+ git -C sol-mobile merge --ff-only FETCH_HEAD
+ test "$(git -C sol-mobile rev-parse HEAD)" = "$split"
+ git -C sol-mobile push origin HEAD:main
+fi
+for phase in stage promote; do
+ time bash "$base/ship" "$r" "$v" "$phase"
+ if [[ $r == sol ]]; then
+  time env GH_TOKEN="$MOBILE_TOKEN" bash "$base/ship" sol-mobile "$v" "$phase"
+ fi
+done

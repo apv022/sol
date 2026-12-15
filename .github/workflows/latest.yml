@@ -1,0 +1,49 @@
+name: Signed Latest
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.github/**', 'scripts/release/**']
+  repository_dispatch:
+    types: [bundle-changed]
+permissions:
+  contents: write
+concurrency:
+  group: signed-latest
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'apv022/sol' && github.ref_name == github.event.repository.default_branch && github.actor == 'apv022'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: sol
+          fetch-depth: 0
+      - uses: actions/checkout@v6
+        with:
+          repository: apv022/sol-mobile
+          token: ${{ secrets.SOL_MOBILE_TOKEN }}
+          path: sol-mobile
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sol/go.mod
+          cache-dependency-path: '**/go.sum'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Check, package, sign, verify draft and publish
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          STORE_B64: ${{ secrets.ANDROID_STORE_B64 }}
+          STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
+          STORE_ALIAS: ${{ secrets.ANDROID_STORE_ALIAS }}
+          CHANNEL_B64: ${{ secrets.CHANNEL_KEY_B64 }}
+          MOBILE_B64: ${{ secrets.MOBILE_CHANNEL_KEY_B64 }}
+          MOBILE_TOKEN: ${{ secrets.SOL_MOBILE_TOKEN }}
+        run: bash sol/scripts/release/run

@@ -532,3 +532,8 @@ The product is a peer-to-peer music service that can replace Spotify for daily l
 
 Manual Home update offers use GitHub Latest and pinned channel signatures. Files f119c17 and Notes 1fa64ca ship with Sol. Tasks 80ceb5f and Calendar 9e93144 passed browser checks. No persistent peer-sync work.
 Passed make check, browser-test, real daemon UI smoke and signed test upgrade 0.3.0 to 0.3.1 through admin check/install. Corruption rejected, detached restart changed PID and kept identity, pairing, config, data and previous executable. Physical SSH disconnect and rollback on a production device remain unverified. Android evidence in android/TASKS.md. Signed candidate sets verified with releasecheck. Follow up on automatic promotion separately.
+
+## Post-publication verification and next-push automation
+
+v0.3.0 db3a095 and generated Mobile f8f5fce are Latest. All four hosted CI jobs passed. Downloaded 8 + 3 assets and rechecked signatures, checksums and byte equality. The released Linux binary used the Home admin endpoints on a synthetic older Raygent manifest to install the real signed GitHub package. A second check reported current.
+The owner push workflow skips docs and unchanged trees, checks both drafts before promotion, and uses the existing Android and channel publishers. Local actionlint, bash syntax and packaging checks passed. Hosted signing is blocked pending ANDROID_STORE_B64, ANDROID_STORE_PASS, ANDROID_STORE_ALIAS, CHANNEL_KEY_B64, MOBILE_CHANNEL_KEY_B64 and SOL_MOBILE_TOKEN. The four bundle repos need SOL_DISPATCH_TOKEN. No keys uploaded. No hosted promotion exercised. Cross-repo promotion is sequential, so an interruption between GitHub API calls can leave different Latest versions.

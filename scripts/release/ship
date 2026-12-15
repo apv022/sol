@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+r=$1
+v=${2:-0.3.0}
+tag=v$v
+repo=apv022/$r
+head=$(git -C "$r" rev-parse HEAD)
+branch=$(git -C "$r" branch --show-current)
+current(){ git -C "$r" ls-remote origin "refs/heads/$branch"|cut -f1; }
+test "$(current)" = "$head"
+test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = "$RELEASE_SHA"
+test "$r" = sol-mobile || test "$head" = "$RELEASE_SHA"
+./releasecheck "$r" "$v" "dist/$r"
+prior=$(gh api repos/$repo/releases/latest --jq .tag_name)
+test "$(printf '%s\n%s\n' "$prior" "$tag"|sort -V|tail -1)" = "$tag"
+test "$prior" != "$tag"
+if [[ $3 == stage ]]; then
+echo "$prior" >"$r.previous"
+if ! git -C "$r" rev-parse --verify --quiet "$tag" > /dev/null;then git -C "$r" tag -a "$tag" -m "$r $tag" "$head";fi
+test "$(git -C "$r" rev-list -n1 "$tag")" = "$head"
+git -C "$r" push origin "refs/tags/$tag"
+gh release create "$tag" -R "$repo" --draft --verify-tag --title "$r $tag" --notes "Signed build of $head" dist/"$r"/*
+id=$(gh release view "$tag" -R "$repo" --json apiUrl --jq .apiUrl | awk -F/ '{print $NF}')
+gh api "repos/$repo/releases/$id" >"$r.draft"
+python3 - "$r" < /dev/null <<'CHECK'
+import json,sys,hashlib,pathlib
+r=sys.argv[1]
+data=json.load(open(r+'.draft'))
+assert data['draft']
+assert {a['name']:a['digest'] for a in data['assets']}=={p.name:'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('dist',r).iterdir()}
+CHECK
+exit 0
+fi
+test "$3" = promote
+test "$(cat "$r.previous")" = "$prior"
+test "$(git -C "$r" rev-list -n1 "$tag")" = "$head"
+python3 - "$r" <<'PY'
+import sys,json,hashlib,pathlib
+r=sys.argv[1]
+release=json.load(open(r+'.draft'))
+assert release['draft']
+assets={a['name']:a['digest'] for a in release['assets'] if a['state']=='uploaded'}
+assert assets=={p.name:'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('dist',r).iterdir()}
+PY
+test "$(current)" = "$head"
+test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = "$RELEASE_SHA"
+test "$(gh api repos/$repo/releases/latest --jq .tag_name)" = "$prior"
+gh release edit "$tag" -R "$repo" --draft=false --latest
+test "$(gh api repos/$repo/releases/latest --jq .tag_name)" = "$tag"
+mkdir -p "verified/$r"
+gh release download "$tag" -R "$repo" --dir "verified/$r" --clobber
+diff -qr "dist/$r" "verified/$r"
+./releasecheck "$r" "$v" "verified/$r"
+echo "$r published and downloaded"

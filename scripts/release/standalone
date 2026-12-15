@@ -1,0 +1,45 @@
+#!/bin/bash
+set -euo pipefail
+v=$2
+pids=()
+export CGO_ENABLED=0 GOWORK=off GOMAXPROCS=2
+r=$1
+out=$PWD/dist/$r
+mkdir -p "$out"
+cd "$r"
+for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64;do
+ if [ "$r" = raygent ] && [[ $target = windows* ]];then continue;fi
+ (
+ export GOOS=${target%-*} GOARCH=${target#*-}
+ name="$r-$v-$target"
+ tmp="$PWD/build/release/$target"
+ mkdir -p "$tmp/$r-app"
+ ext=
+ if [ "$GOOS" = windows ];then ext=.exe;fi
+ go build -trimpath -ldflags "-s -w -X github.com/apv022/raygent/internal/version.Version=$v" -o "$tmp/$r-app/$r$ext" ./cmd/$r
+ sed "s/\"exec\": \"$r\"/\"exec\": \"$r$ext\"/" app.json >"$tmp/$r-app/app.json"
+ cp ui/icon.svg "$tmp/$r-app/"
+ if [ "$r" = raygent ];then
+ cp "$tmp/$r-app/$r" "$out/$r-$target"
+ fi
+ if [ "$r" = solcrypt ];then
+ go build -trimpath -ldflags "-s -w" -o "$tmp/solcrypt-native$ext" ./cmd/solcrypt-native
+ fi
+ if [ "$GOOS" = windows ];then
+ (cd "$tmp";zip -qr "$out/$name.zip" .)
+ else
+ tar -czf "$out/$r-app-$target.tar.gz" -C "$tmp" "$r-app"
+ if [ "$r" != raygent ];then
+ cp README.md LICENSE "$tmp/"
+ tar -czf "$out/$name.tar.gz" -C "$tmp" .
+ fi
+ fi
+ echo "$r $target done"
+ ) &
+ pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+if [ "$r" = solcrypt ];then
+ make extension
+ for b in chrome firefox;do cp build/solcrypt-extension-$b.zip "$out/solcrypt-extension-$v-$b.zip";done
+fi

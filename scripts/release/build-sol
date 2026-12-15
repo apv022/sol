@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+v=$2
+pids=()
+cd sol
+export GOWORK=off GOMAXPROCS=3 SOL_VERSION=$v
+mkdir -p ../dist/sol
+sh scripts/fetch-tor.sh
+for target in linux-amd64 linux-arm64 darwin-arm64 darwin-amd64; do
+ (time GOOS=${target%-*} GOARCH=${target#*-} CGO_ENABLED=0 go build -buildvcs=false -trimpath -tags bundled -ldflags "-s -w -X github.com/apv022/sol/internal/daemon.Version=$SOL_VERSION" -o ../dist/sol/sol-$target ./cmd/sol) &
+ pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+sh scripts/build-windows.sh ../dist/sol/sol-windows-amd64.exe
+ls -l ../dist/sol
