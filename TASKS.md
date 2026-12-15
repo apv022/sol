@@ -235,14 +235,12 @@ Paired manager → fresh device passed twice for Graphite, dark/custom accent an
 - Android folders (FOLDERS ON MOBILE) and Files and Calendar polish: in progress
   (sol-files/TASKS.md, sol-calendar/TASKS.md). Voice recorder in Notes: sol-notes/TASKS.md.
 
-## Pinned: update channels per app (APV, 2026-12-12)
+## v0.3.0: manual update check with per-app release channels
 
-Each app decides its own update channel: Raychat publishes its own, Raypass its own, and so on;
-Sol is one more publisher. Open: where a channel's records come from without an always-on node.
-APV leans to GitHub releases (record signed by the app's channel key, artifacts as release
-assets, which the record format already allows as mirrors); that means checking GitHub on a
-timer, an exception to rule 5, until a channel can be served from an anchor. Decide with APV
-before building. Bundled apps (Files, Notes, Tasks, Calendar) update with Sol. Raygent ships and updates separately.
+- [ ] Add **Check for updates** in Sol Home's app/update settings. Only contact update sources when the user taps it. No timer, startup checks, background polling, or silent installs. No anchor or Ritbox dependency for v0.3.0.
+- [ ] Give each independently shipped app (including Sol, Sol Mobile, Raygent, Raychat, and SolCrypt) its own GitHub Releases source. Reuse signed channel records and release assets; find the newest compatible release for that app's channel, platform, and architecture. Respect stable vs. beta, never offer a downgrade, and show installed and available versions. Apps that ship inside Sol update with Sol until independently packaged; do not bundle standalone apps to make updating work.
+- [ ] Show per-app results, including no update, offline, and incompatible assets. Let the user explicitly install an offered update; verify signatures and asset digests before handing it to the platform installer. Keep app data and identity intact, surface failed restarts, and do not require a new GitHub login for public releases.
+- [ ] Verify fresh manual checks with bundled and standalone apps, a beta and stable channel, offline and invalid assets, and signed upgrade paths on desktop and a physical Android device.
 
 ## Solnet (design/SOLNET.md)
 
