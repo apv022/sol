@@ -11,6 +11,8 @@ tests run with a temporary HOME.
 
 ## v0.3.2 (in progress, 2026-12-15)
 
+- [ ] **Pixel on shipped Sol Mobile 0.3.2 (APV, Dec 15):** Sol shows `0.3.2` / `up to date`, but Raygent, Raychat, and SolCrypt still show `1` / `unknown build version`, not the previous offline status. Do not close the updater ticket yet. Check installed APK package/version metadata versus Sol registration/manifest fallback, including legacy installs and package visibility. Verify that each matching older signed APK offers an update and upgrades in place with data intact; the Sol self-check alone does not prove that install path.
+
 - **Android update check said "offline or unreachable": fixed, needs a phone check.** The arm64 node is built
   with CGO_ENABLED=0 GOOS=android, so Go's own resolver reads /etc/resolv.conf, which Android lacks, and asks
   127.0.0.1:53 and [::1]:53. Every clearnet lookup failed before any connection, TLS or GitHub step (update
