@@ -46,6 +46,10 @@ tests run with a temporary HOME.
   ANDROID_STORE_ALIAS, CHANNEL_KEY_B64 and MOBILE_CHANNEL_KEY_B64 into it; add SOL_MOBILE_TOKEN there as a
   fine-grained token for apv022/sol-mobile only (Contents: read and write). Until the reviewer is set,
   GitHub creates the environment unprotected on first use.
+- Sol Notes bumped to sol-notes main b5b76d9 (Voice Notes laid out like a voice memo app; 1fa64ca had the
+  recording). How bundling works: sol-files, sol-notes, sol-tasks and sol-calendar are Go modules pinned in
+  go.mod; Signed Latest's bundle-changed dispatch refreshes every pin to its app's main when non-doc files
+  changed, then releases. Builtins are whatever go.mod pins at release time.
 
 ## Beta 9 candidate checks
 
