@@ -240,6 +240,14 @@ Paired manager → fresh device passed twice for Graphite, dark/custom accent an
 
 - [ ] After beta 8, use two or three more beta rounds for daily use on APV's devices, cross-network Solnet tests, and fixes before calling the release 1.0. Keep existing services available until their replacements pass.
 
+## Open design question: Sol identity, contacts, and app relationships
+
+- [ ] **Clarify the peer model before implementing changes.** Evaluate one Sol identity and one optional People address book, with app-specific relationships referencing the same verified identity. Pairing a device means “this is also me”; saving a person means “this is someone else I know.” Neither a saved contact nor an app relationship should automatically grant access to unrelated services.
+  - Can Raychat accept a request from an invite, QR code, or Sol ID without saving a global contact? What should discovery, blocking, and spam controls look like?
+  - Can Files offer a Quick Share-style nearby send, with temporary visibility, receiver consent, and no address-book entry? What parts of existing nearby discovery can be reused?
+  - Should Ares and SolTube offer public-by-link listening or watching and optional follows, distinct from contact-only sharing? A follow would reference the creator/channel identity rather than whichever node serves the media.
+  - Check how existing contacts and app access would carry over; keep private peer/tunnel behavior intact. Compare the UX and permission model before deciding. This is tentative, not part of the current release or authorization to implement.
+
 ## Next
 
 - **Verify beta.7 on real phones:** the APK was smoke-tested only by running its x86_64 node
