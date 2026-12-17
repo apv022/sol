@@ -1,5 +1,15 @@
 # TASKS.md
 
+## Immediate: one Sol install per device, one app manager
+
+APV's direction (Dec 17): install Sol once on Homelab, laptop and phone. In Sol on the phone, pick an app and its host (default suggestion: a paired Anchor or Homelab). The app installs once on that host and appears in the launcher on the owner's paired devices. Open it from the sidebar, not another setup guide. Manage its updates and Homelab's Sol version from the same UI, without SSH or manually copying files.
+
+- [ ] **First slice: install once, open everywhere.** Use the public app contract and a signed public release bundle, with no GitHub login for a public release. From Sol on a paired phone, pick a test app and explicitly confirm its host and permissions. Install on the chosen host via a scoped Sol action, report the real result, and propagate a private launcher entry to the phone and laptop without installing the host binary on either client. Verify opening and a real app action on each device. Show host, installed version, and offline/incompatible/pending states; keep an offline host's launcher entry rather than claiming it runs locally. No public share or implied permissions.
+- [ ] **Update from the same UI.** Show current and available versions per app and per device. Check publisher signature, digest, and compatibility on the target, then stage, restart and check health; keep data/identity and a recovery path. Test a signed test-app upgrade, then a signed Sol upgrade on a disposable Homelab-like node; reconnect from the phone with no SSH. An offline node, rejected or bad bundle, failed health check, and stale approval must never look successful. Use a fixed scoped action, not a general remote-shell endpoint; retain any platform-required prompts.
+- [ ] **Physical acceptance:** install Sol only on Homelab, laptop and Pixel. From the Pixel install a demo app on Homelab, open it on both clients, update the app and Homelab Sol from the Pixel, and verify versions, data, and reconnection. Keep live Homelab changes separate from disposable tests and require APV's approval before a real upgrade during development.
+
+**App rule:** apps can release independently as Sol bundles and still open in the same Sol Mobile APK. Files, Notes, Tasks, Calendar, Gitbox and RayTube use the Sol launcher by default; use scoped native bridges where needed (for example, Notes recording). Keep existing SolCrypt, Raychat and Raygent APKs; a separate Android app is optional and should earn its own install with a distinct OS role or an independently useful experience (autofill, calling, or a real offline/lock-screen player). Let ordinary Raygent chat work from Sol without rebundling the runner. Ares should work through Sol by default; any standalone player is optional. Do not remove existing apps or APKs as part of this task.
+
 ## Current rollout checks against v0.3.6
 
 - **Release compatibility.** Both published channels passed releasecheck
@@ -532,12 +542,6 @@ assertion or timeout alone.
 
 ML-DSA under `-race` slows every test that signs a lot; prefer waiting for a real condition
 over raising the 15 s `eventually`.
-
-## Sol app distribution direction
-
-- **Files stays bundled** in Sol releases, including Sol Mobile. It is the first-party drive experience and must be available without a second install.
-- **Most other Sol apps should become independently released, SDK-based apps.** On Android that means their own APKs, discovered and launched by Sol; they use the public Sol SDK for pairing, data and actions rather than reaching into the daemon or rebuilding Sol for each update.
-- Raygent follows Raypass and Raychat now; do not bundle it in beta 8. Notes, Tasks, and Calendar may remain bundled for beta 8. Move them separately when install, discovery, upgrades, permissions, and existing data continuity are proven. Do not require a repo or APK split for Files.
 
 ## Raygent as an external Sol app
 
