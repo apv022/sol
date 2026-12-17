@@ -146,6 +146,8 @@ type Config struct {
 	// Root serves the UI root, http://localhost:<port>/ (the Sol app and the browser's admin
 	// API); nil answers 404.
 	Root http.Handler
+	// Sibling serves bound private websites behind the browser gate.
+	Sibling http.Handler
 	// Peer serves http://<name>.<peer>.localhost:<port>/ (a contact's app UI or HTTP service);
 	// origin is that origin. nil answers not_implemented.
 	Peer func(w http.ResponseWriter, r *http.Request, name, peer, origin string)

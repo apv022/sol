@@ -72,6 +72,8 @@ func solActions() ActionApp {
 		{Name: "sol.solnet.status", Description: "Show this device's Solnet: routing (off, user, system), the SOCKS5 proxy, the shared services my devices reach over it, and every listed device with its address, .sol name and whether it is reachable",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}},
 		{Name: "sol.solnet.services", Description: "List the Solnet registrations of one of my paired devices by device ID", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{"device": {Type: "string"}}}},
+		{Name: "sol.solnet.share", Description: "Register or remove a private loopback service on one of my Solnet devices by ID. Remote changes require an admin device.", Effect: sol.EffectDestructive, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"device", "name", "port", "protocol", "operation"}, Properties: map[string]*sol.Schema{
+			"device": {Type: "string"}, "name": {Type: "string"}, "port": {Type: "integer"}, "protocol": {Type: "string", Enum: enumOf([]string{"tcp", "http"})}, "operation": {Type: "string", Enum: enumOf([]string{"add", "remove"})}}}},
 		{Name: "sol.solnet.set", Description: "Turn Solnet (my devices' private network) on or off on this device, set the port of its SOCKS5 proxy on 127.0.0.1 (0 turns the proxy off), and turn system routing on or off (an interface for only my /48 and a .sol resolver, so every program reaches my devices by name; it needs the OS's permission once). Turning it on exposes nothing new: my devices reach only the ports of my shared services (sol service)",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents,
 			Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{
@@ -290,6 +292,13 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		res = d.solnetStatus()
 	case "sol.solnet.services":
 		res = d.readDirectory(ctx, args["device"])
+	case "sol.solnet.share":
+		port, _ := strconv.Atoi(args["port"])
+		change := serviceChange{args["device"], args["name"], port, args["protocol"], args["operation"]}
+		if err := d.changeService(ctx, change, c.DryRun); err != nil {
+			return nil, true, err
+		}
+		res = map[string]any{"dry_run": c.DryRun, "change": change}
 	case "sol.solnet.set":
 		var on *bool
 		var proxy *int

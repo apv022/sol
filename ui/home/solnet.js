@@ -25,8 +25,11 @@ function serviceAddress(net, device, service) {
   const host = device?.host, port = service.port;
   if (!/^[a-z0-9][a-z0-9-]{0,45}-[a-f0-9]{16}\.sol$/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) return null;
   const system = net.routing === 'system';
-  const target = system && !namesConfigured(net) ? literal(net, device) : host;
+  const target = system && !namesConfigured(net) ? literal(net, device) : (device.alias === host.slice(0, -21) + '.sol' ? device.alias : host);
   const address = (target || host) + ':' + port;
+  if (net.routing === 'user' && device.reachable && service.http === true && /^[0-9a-f]{56}$/.test(service.local_site) && ['localhost', '127.0.0.1'].includes(location.hostname) && location.port) {
+    return { address, url: 'http://web.' + service.local_site + '.solnet.localhost:' + location.port + '/' };
+  }
   return { address, url: target && service.http === true && device.reachable && system ? 'http://' + address + '/' : '' };
 }
 
@@ -36,21 +39,31 @@ export function servicePanel(device, net, directory) {
     unsupported: `Update Sol on ${device.name} to list services.`, unavailable: 'Could not load services. Try again.' };
   const message = !net?.enabled ? 'Turn on Solnet below to see services.' : !peer ? 'Solnet directory unavailable.'
     : !peer.online ? 'Device offline.' : messages[directory.state];
-  if (message) return html`<div data-item class="muted">${message}</div>`;
+  if (!net?.enabled && !device.this) return html`<div data-item><button data-act="enable-solnet">Turn on Solnet here</button></div>`;
+  if (message && !device.this) return html`<div data-item class="muted">${message}</div>`;
   const services = list(directory.services);
-  if (!services.length) return html`<div data-item class="muted">No services registered on ${device.name}.</div>`;
+  const add = directory.manage ? html`<div data-item><button class="primary" type="button" data-act="add-service" data-device="${device.id}">Share a service</button></div>` : html`<div data-item class="muted">To manage shares, use an admin device and update Sol on ${device.name}.</div>`;
+  if (!services.length) return html`${add}<div data-item class="muted">No services registered on ${device.name}.</div>`;
+  if (device.this) return html`${add}${services.map((s) => serviceRow(device, net, s, true, list(s.people).length ? 'My devices + contacts' : 'My devices'))}`;
   const hint = !peer.reachable ? 'Connected to Sol, but the Solnet route is unavailable.'
-    : net.routing !== 'system' ? 'Browser access needs system routing on this device.'
+    : net.routing !== 'system' ? services.some((s) => s.local_site) ? 'Open here without changing network settings.' : 'Enable system routing to open websites.'
     : !namesConfigured(net) ? 'Split DNS is unavailable. Links use private IPv6.'
     : 'If a name fails, check that your browser uses system DNS for .sol.';
-  return html`<div data-item><span class="grow">Registered on ${device.name}<span class="row-sub">Apps may be stopped. ${hint}</span>
-      ${net.routing === 'user' && services.some((s) => s.http) ? html`<button type="button" data-route-setup>Set up system routing</button>` : ''}</span></div>
-    ${services.map((s) => {
-      const link = serviceAddress(net, peer, s);
-      if (!link) return '';
-      return html`<div data-item class="wrap solnet-dev"><span class="grow"><span class="row-title">${link.url ? html`<a rel="noopener noreferrer" target="_blank" href="${link.url}">${s.name}</a>` : s.name} · ${s.http ? 'HTTP' : 'TCP'} ${s.port}</span>
-        <span class="row-sub wraps"><code>${link.address}</code></span></span>
-        ${link.url ? html`<a class="btn primary" rel="noopener noreferrer" target="_blank" href="${link.url}">Open</a>` : ''}
-        <button type="button" data-copy-solnet="${link.address}">Copy address</button></div>`;
-    })}`;
+  return html`${add}<div data-item><span class="grow">Registered on ${device.name}<span class="row-sub">Apps may be stopped. ${hint} ${net.system_error || ''}</span>
+      ${net.routing === 'user' && services.some((s) => s.http && !s.local_site) ? html`<button type="button" data-route-setup>Enable system routing</button>` : ''}</span></div>
+    ${services.map((s) => serviceRow(peer, net, s, directory.manage))}`;
+}
+
+export function serviceRow(device, net, s, manage, audience) {
+  const local = device.this;
+  const link = local ? { address: '127.0.0.1:' + s.port, url: s.http ? 'http://127.0.0.1:' + s.port + '/' : '' } : serviceAddress(net, device, s);
+  if (!link) return '';
+  const title = html`${s.name} · Port ${s.port} · ${s.http ? 'HTTP' : 'TCP'}`;
+  return html`<div data-item class="wrap solnet-dev"><span class="grow">
+    <span class="row-title wraps">${link.url ? html`<a rel="noopener noreferrer" target="_blank" href="${link.url}">${title}</a>` : title}</span>
+    <span class="row-sub wraps">${device.name} · ${audience || (s.contacts ? 'My devices + contacts' : 'My devices')} · ${local && !net?.enabled ? 'Solnet off' : 'Registered'}</span>
+    <span class="row-sub wraps"><code>${link.address}</code></span></span>
+    ${link.url ? html`<a class="btn tinted" rel="noopener noreferrer" target="_blank" href="${link.url}">Open</a>` : ''}
+    <button type="button" data-copy-solnet="${link.address}">Copy address</button>
+    ${manage && !s.contacts ? html`<button type="button" class="danger" data-act="rm-service" data-device="${device.id}" data-id="${s.name}">Stop sharing</button>` : ''}</div>`;
 }

@@ -302,6 +302,7 @@ The caller's verified person, device and relation (`self` or `contact`) are know
 | `POST /p/dial` `{app, path}` | self, contacts (the app decides by the caller headers; `path` never under `/_sol/`) | upgrade to a raw stream into that app |
 | `GET /p/service/{name}` | per sharing | upgrade to a raw stream into a shared local port (port sharing) |
 | `POST /p/services` | self, contacts | the services this device offers the caller, `{"services":[{name,http}]}`; pushed when the session comes up and whenever the list changes (port sharing) |
+| `POST /p/solnet/services` | current signed admin sibling only, receiver opted into Solnet | add or remove an exact private registration on this device, 204 on success |
 | `GET /p/solnet/services` | self only, caller on the current signed device list | explicit Solnet registrations, 204 if Solnet is off, older nodes return 404 |
 | `GET /p/solnet` | self only, both ends with Solnet on, the caller on my current signed list | upgrade to a one-way Solnet packet stream (below); anything else is closed without a byte |
 | `GET /p/ui/{app}/{path}` | per sharing (any feed of the app shared with the caller; self always) | the app's UI, caller headers attached, for `http://<app>.<petname>.localhost` (API.md §10); `/_sol/` is never passed |
@@ -310,6 +311,13 @@ The caller's verified person, device and relation (`self` or `contact`) are know
 | `GET /p/presence` | self, contacts | stream: online status, which apps are shared with the caller |
 
 ### Solnet packet stream (design/SOLNET.md)
+
+`POST /p/solnet/services` takes only `device` (the receiver’s full device ID),
+`operation` (add/remove), `name`, `port` and `protocol` (http/tcp). No remote target,
+contact grant, public exposure, overwrite, or shell command is accepted. The receiver
+checks the signed admin flag for the authenticated caller, its own ID and port exclusions.
+Removal compares name, port, protocol and an empty contact list under the service lock.
+An older node cannot advertise `manage`. The client uses `sol do sol.solnet.share`.
 
 `GET /p/solnet/services` returns `{"state":"ready","services":[{"name":"studio","port":3690,"http":true}]}`.
 The requester uses an existing authenticated sibling session and checks membership again

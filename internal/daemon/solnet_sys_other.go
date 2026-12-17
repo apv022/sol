@@ -24,3 +24,5 @@ func (noSystemRouter) Up(netip.Addr, netip.Prefix, netip.Addr) (tun.Device, stri
 func (noSystemRouter) Down(string) {}
 
 func (d *Daemon) startSolnetVPN() {}
+
+func siblingBrowserEnabled() bool { return false }

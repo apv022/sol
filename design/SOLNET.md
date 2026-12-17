@@ -153,3 +153,22 @@ The release gate for replacing a Tailnet requires real devices on separate netwo
 devices, stop the manager, verify both directions over a phone hotspot, move between networks
 with an open connection, and revoke a test device while connected. Record the actual path and
 what recovered. Leave the existing Tailnet available through that test.
+
+## Private service links and management
+
+Sharing and Devices use the same form. New shares default to My devices. An admin sibling
+can request a private registration on an online Solnet node. Contacts are selected only
+on the serving device. Public onion hosting is a separate action.
+
+Unique signed device names also get short aliases such as `homelab.sol`. The local
+`solnet-aliases.json` ledger reserves previously used names across removals and restarts.
+Collisions keep their suffixed names. DNS and the proxy resolve both. Links keep the
+registered HTTP port. System routing without split DNS uses verified private IPv6.
+
+Linux user mode can open a website from Devices without installing anything. A distinct
+`web.<binding>.solnet.localhost` origin on the existing loopback UI listener binds the
+device ID, name and port. The usual origin and browser gates, same-user check, signed
+membership and a fresh check of the HTTP registration precede forwarding. The proxy
+strips Sol headers and cookies, scopes response cookies to the site and never offers
+a general dial interface. Android uses the VPN permission flow and external browser.
+System routing and OS DNS are optional and separate. No system files are changed.

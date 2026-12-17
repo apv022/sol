@@ -319,6 +319,16 @@ Paired manager → fresh device passed twice for Graphite, dark/custom accent an
 
 ## Solnet (design/SOLNET.md)
 
+- [ ] Verify private sharing on physical Arch and Pixel with both devices upgraded.
+  Sharing → Share a service defaults to My devices. Devices → Homelab → Services
+  permits signed admins to add and remove private registrations. Tested with paired
+  daemons and Firefox at desktop and phone widths, including website navigation,
+  redirects, removal and a separate contact grant. Android emulator verified local
+  sharing, VPN consent and paired discovery. Verify service-specific compatibility
+  with the new Linux browser origin and explicit ports. Portless routing and Linux
+  system-wide privilege installation remain separate design decisions.
+  Settings → Advanced → Automation keys preserves the original agent controls.
+
 - [ ] Verify Devices → Homelab → Services on the physical Pixel and Arch laptop after both
   endpoints update. Paired-device discovery, HTTP open over Solnet, removal, contact refusal
   and simulated split DNS passed locally. Firefox at 1280 and 500 px followed Sharing →

@@ -67,6 +67,7 @@ const solnetDialTimeout = 20 * time.Second
 
 // solnetDevice is one listed device in the directory.
 type solnetDevice struct {
+	Alias   string `json:"alias,omitempty"`
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Host    string `json:"host"`
@@ -81,9 +82,11 @@ type solnetDevice struct {
 // solnetService is one of this device's shared services, reachable over Solnet from my other
 // devices.
 type solnetService struct {
-	HTTP bool   `json:"http"`
-	Name string `json:"name"`
-	Port int    `json:"port"`
+	LocalSite string `json:"local_site,omitempty"`
+	Contacts  bool   `json:"contacts,omitempty"`
+	HTTP      bool   `json:"http"`
+	Name      string `json:"name"`
+	Port      int    `json:"port"`
 }
 
 // solnetStatus is sol.solnet.status: whether this device opted in, how it routes, and the
@@ -205,6 +208,13 @@ func (d *Daemon) solnetStatus() solnetStatus {
 		suffix := addr.As16()
 		row := solnetDevice{ID: identity.ID(ref), Name: member.Name, Host: solnetHost(member.Name, suffix[8:]),
 			Address: addr.String(), This: ref.Equal(local)}
+		if sn != nil {
+			if alias := shortHost(row.Host); alias != "" {
+				if a, ok := sn.lookup(alias); ok && a == addr {
+					row.Alias = alias
+				}
+			}
+		}
 		row.Online = row.This
 		if row.This {
 			status.Address = row.Address
@@ -273,7 +283,7 @@ func (d *Daemon) setSolnet(on *bool, proxy *int, system *bool, dry bool) (any, e
 		d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem = cfg.Solnet, cfg.SolnetProxy, cfg.SolnetSystem
 	}
 	d.trMu.Unlock()
-	if changed {
+	if changed || system != nil && *system {
 		d.solnetApply()
 	}
 	status := d.solnetStatus()
@@ -293,7 +303,7 @@ func (d *Daemon) resolveSolnet(target string) (solnetDevice, error) {
 	name := strings.TrimSuffix(strings.ToLower(target), ".")
 	addr, _ := netip.ParseAddr(strings.Trim(target, "[]"))
 	for _, row := range status.Devices {
-		if row.ID == target || row.Host == name || addr.IsValid() && row.Address == addr.String() {
+		if row.ID == target || row.Host == name || row.Alias != "" && row.Alias == name || addr.IsValid() && row.Address == addr.String() {
 			return row, nil
 		}
 	}
@@ -438,6 +448,7 @@ func (sn *solnetNet) reroute(b identity.Bundle) {
 		routes[solnetAddr(sn.prefix, ref)] = id
 		ids[id] = true
 	}
+	bindAliases(sn.d.dir, names)
 	sn.routes.Store(&routes)
 	sn.names.Store(&names)
 	if sn.stack != nil {
@@ -639,7 +650,7 @@ func (sn *solnetNet) syncPorts(svcs []Service) {
 			continue
 		}
 		want[s.Port] = true
-		list = append(list, solnetService{Name: s.Name, Port: s.Port, HTTP: s.HTTP})
+		list = append(list, solnetService{Contacts: len(s.People) > 0, Name: s.Name, Port: s.Port, HTTP: s.HTTP})
 	}
 	sn.mu.Lock()
 	defer sn.mu.Unlock()
@@ -888,6 +899,7 @@ func decodeJSON(r io.Reader, v any) error {
 // Only registration metadata crosses the session. Neither contact ACLs nor
 // target URLs belong on this wire. A nil list is never a successful lookup.
 type serviceDirectory struct {
+	Manage   bool            `json:"manage,omitempty"`
 	State    string          `json:"state"`
 	Services []solnetService `json:"services"`
 }
@@ -923,7 +935,7 @@ func (d *Daemon) peerDirectory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sn.mu.Unlock()
-	sol.WriteJSON(w, http.StatusOK, serviceDirectory{"ready", list})
+	sol.WriteJSON(w, http.StatusOK, serviceDirectory{State: "ready", Services: list, Manage: d.serviceAdmin(p.Device)})
 }
 
 func (d *Daemon) readDirectory(ctx context.Context, id string) serviceDirectory {
@@ -970,7 +982,15 @@ func (d *Daemon) readDirectory(ctx context.Context, id string) serviceDirectory 
 	if cur, ok := d.Sessions.Session(ref); !ok || cur != ss {
 		return failed
 	}
-	return parseDirectory(data)
+	out := parseDirectory(data)
+	for i, s := range out.Services {
+		// Never accept the wire's suggestion of a local browser destination.
+		out.Services[i].LocalSite = ""
+		if s.HTTP && siblingBrowserEnabled() {
+			out.Services[i].LocalSite = websiteLabel(id, s)
+		}
+	}
+	return out
 }
 
 func parseDirectory(data []byte) serviceDirectory {

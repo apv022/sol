@@ -78,3 +78,26 @@ func TestSolnetInvalidServiceMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestSolnetAliasHistory(t *testing.T) {
+	dir := t.TempDir()
+	a := netip.MustParseAddr("fd01::1")
+	b := netip.MustParseAddr("fd01::2")
+	const first = "homelab-0000000000000001.sol"
+	const second = "homelab-0000000000000002.sol"
+	names := map[string]netip.Addr{first: a}
+	bindAliases(dir, names)
+	if names["homelab.sol"] != a {
+		t.Fatal(names)
+	}
+	names = map[string]netip.Addr{first: a, second: b}
+	bindAliases(dir, names)
+	if _, ok := names["homelab.sol"]; ok || names[first] != a || names[second] != b {
+		t.Fatal(names)
+	}
+	names = map[string]netip.Addr{"solarae-0000000000000001.sol": a, second: b}
+	bindAliases(dir, names)
+	if _, ok := names["homelab.sol"]; ok || names["solarae.sol"] != a {
+		t.Fatal(names)
+	}
+}

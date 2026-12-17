@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -404,6 +405,10 @@ func TestSolnetContactRefused(t *testing.T) {
 		resp.Body.Close()
 		t.Fatal("contact received a response from sibling directory")
 	}
+	if resp, err := ss.HTTPClient().Post("http://peer"+sold.SolnetPath+"/services", "application/json", strings.NewReader("{}")); err == nil {
+		resp.Body.Close()
+		t.Fatal("contact received an edit response")
+	}
 	conn, err := ss.Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -580,5 +585,100 @@ func TestSolnetSiblingServices(t *testing.T) {
 	}
 	if x, s := read(); x != "ready" || len(s) != 0 {
 		t.Fatal(x, s)
+	}
+}
+
+func TestSolnetPrivateManagement(t *testing.T) {
+	a := startNode(t, sold.InitOptions{Name: "Alice", Device: "Admin"}, nil)
+	b := joinNode(t, a, nil)
+	waitSession(t, b, a)
+	name := "Homelab"
+	if _, err := a.UpdateDevice(context.Background(), b.DeviceID(), sold.DevicePatch{Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []*sold.Daemon{a, b} {
+		solnetCall(t, d, "sol.solnet.set", map[string]any{"state": "on"})
+	}
+	eventually(t, "paired", func() bool { return reachable(t, a, b.DeviceID()) })
+	change := func(from, to *sold.Daemon, op string, port int) error {
+		return admin(t, from)("POST", "/admin/v1/actions/call", map[string]any{"action": "sol.solnet.share", "args": map[string]any{"device": to.DeviceID(), "operation": op, "protocol": "http", "name": "site", "port": port}}, nil)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sol-Self") != "" || r.Header.Get("Cookie") != "" {
+			http.Error(w, "credential leak", 400)
+			return
+		}
+		io.WriteString(w, "private")
+	}))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	if change(b, a, "add", port) == nil {
+		t.Fatal("non-admin could edit")
+	}
+	if change(a, b, "add", b.UIPort()) == nil {
+		t.Fatal("UI port accepted")
+	}
+	if err := change(a, b, "add", port); err != nil {
+		t.Fatal(err)
+	}
+	var svcs []sold.Service
+	if err := admin(t, b)("GET", "/admin/v1/services", nil, &svcs); err != nil || len(svcs) != 1 || len(svcs[0].People) != 0 || !svcs[0].HTTP {
+		t.Fatal(err, svcs)
+	}
+	if change(a, b, "remove", port-1) == nil {
+		t.Fatal("stale removal")
+	}
+	c, err := ncDial(a, "homelab.sol", port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	io.WriteString(c, "GET / HTTP/1.0\r\nHost: homelab.sol\r\n\r\n")
+	data, err := io.ReadAll(c)
+	if err != nil || !bytes.HasSuffix(data, []byte("private")) {
+		t.Fatal(err)
+	}
+	var sites struct {
+		Services []struct {
+			Local string `json:"local_site"`
+		}
+	}
+	if err := admin(t, a)("POST", "/admin/v1/actions/call", map[string]any{"action": "sol.solnet.services", "args": map[string]string{"device": b.DeviceID()}}, &sites); err != nil || len(sites.Services) != 1 {
+		t.Fatal(err)
+	}
+	visit := func(label, origin string) int {
+		req, _ := http.NewRequest("GET", a.UIURL(), nil)
+		req.Host = "web." + label + ".solnet.localhost:" + strconv.Itoa(a.UIPort())
+		req.Header.Set("Sol-Self", "1")
+		req.Header.Set("Cookie", sold.SessionCookie+"=fixture; "+sold.AppCookie+"=fixture")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode == 200 && string(data) != "private" {
+			t.Fatal("wrong origin")
+		}
+		return resp.StatusCode
+	}
+	label := sites.Services[0].Local
+	if runtime.GOOS == "linux" {
+		if len(label) != 56 || visit(label, "") != 200 || visit(label, "https://untrusted.invalid") == 200 || visit(strings.Repeat("0", 56), "") == 200 {
+			t.Fatal("website gate")
+		}
+	}
+	if err := change(a, b, "remove", port); err != nil {
+		t.Fatal(err)
+	}
+	if label != "" && visit(label, "") == 200 {
+		t.Fatal("revoked website still available")
+	}
+	if len(solnetCall(t, b, "sol.solnet.status", map[string]any{}).Services) != 0 {
+		t.Fatal("still shared")
 	}
 }

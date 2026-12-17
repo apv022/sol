@@ -9,7 +9,7 @@ import '/kit/qr.js';
 import { createAdmin } from '/admin.js';
 import { gridApps, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
-import { servicePanel } from '/solnet.js';
+import { servicePanel, serviceRow } from '/solnet.js';
 import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -194,7 +194,7 @@ function renameDialog(title, current, run) {
 function deviceDialog(dev) {
   const me = dev.this;
   dialog(dev.name, html`<div class="form">
-    ${me ? '' : html`<button type="button" data-services>Services</button>`}
+    <button type="button" data-services>Services</button>
     <div class="list"><div data-item><span class="grow">Anchor<span class="row-sub">Stays on, so others can always reach your data</span></span><input type="checkbox" role="switch" data-k="anchor" ${dev.anchor ? raw('checked') : ''} aria-label="Anchor"></div>
     <div data-item><span class="grow">Can manage Sol<span class="row-sub">Admin devices add and remove devices and change your profile. It must be online to get the key.</span></span><input type="checkbox" role="switch" data-k="admin" ${dev.admin ? raw('checked') : ''} ${me ? raw('disabled') : ''} aria-label="Can manage Sol"></div></div>
     <div class="dlg-actions spread"><button type="button" class="danger" data-rm ${me ? raw('disabled') : ''}>Remove</button><span class="inline-actions"><button type="button" data-rename>Rename</button><button type="button" class="primary" data-ok>Done</button></span></div></div>`, (d, close) => {
@@ -207,22 +207,56 @@ function deviceDialog(dev) {
   });
 }
 
-function serviceDialog() {
-  const people = list(state.people);
-  dialog('Share a service', html`<form class="form"><label>Name<input name="name" placeholder="blog" required pattern="[a-z0-9-]+" autocomplete="off"></label>
-    <label>Local port<input name="port" type="number" min="1" max="65535" placeholder="8080" required></label>
-    <label class="check"><input type="checkbox" role="switch" name="http"> It is a website</label>
-    <fieldset><legend>Share with</legend>${people.length ? people.map((p) => html`<label class="check"><input type="checkbox" name="p" value="${p.id}"> ${nameOf(p)}</label>`) : html`<span class="muted">Add a person first.</span>`}</fieldset>
-    <div class="dlg-actions"><button type="button" data-no>Cancel</button><button class="primary" type="submit">Share</button></div></form>`, (d, close) => {
+function serviceDialog(target) {
+  const dev = target || list(state.devices).find((d) => d.this);
+  if (!dev) return;
+  const people = dev.this ? list(state.people) : [];
+  const enable = dev.this && !state.status?.solnet?.enabled;
+  dialog('Share a service', html`<form class="form" data-share-form>
+    <p>From <strong>${dev.name}</strong> · ${dev.this ? 'This device' : 'Paired device'}<span class="row-sub wraps">${list(state.status?.solnet?.devices).find((v) => v.id === dev.id)?.host || ''}</span></p>
+    <label>Name<input name="name" placeholder="git" required maxlength="32" pattern="[a-z0-9](?:[a-z0-9\\x2d]{0,30}[a-z0-9])?" autocomplete="off" autocapitalize="none"></label>
+    <label>Port on ${dev.name}<input name="port" type="number" min="1" max="65535" required placeholder="3690" inputmode="numeric"></label>
+    <label>Type<select name="protocol"><option value="http">Website (HTTP)</option><option value="tcp">TCP</option></select></label>
+    <div>My devices (Solnet)<span class="row-sub">Share only a service you trust. Your devices can reach this port on ${dev.name}.</span></div>
+    ${people.length ? html`<details><summary>Also share with contacts</summary>${people.map((p) => html`<label class="check"><input type="checkbox" name="p" value="${p.id}"> ${nameOf(p)}</label>`)} </details>` : ''}
+    ${enable ? html`<p>Turning on Solnet also makes existing shares available to your devices.</p>` : ''}
+    <div class="dlg-actions"><button type="button" data-no>Cancel</button><button class="primary" type="submit">${enable ? 'Turn on Solnet and share' : 'Share'}</button></div></form>`, (d, close) => {
     d.querySelector('[data-no]').onclick = close;
     d.querySelector('form').onsubmit = async (ev) => {
       ev.preventDefault();
-      const f = new FormData(ev.target);
-      const s = { name: f.get('name').trim(), port: Number(f.get('port')), http: f.has('http'), people: f.getAll('p') };
-      close(); await act(() => admin.addService(s), 'Shared');
+      const f = new FormData(ev.target), btn = ev.target.querySelector('[type="submit"]');
+      const s = { name: f.get('name').trim(), port: Number(f.get('port')), http: f.get('protocol') === 'http', people: f.getAll('p') };
+      btn.disabled = true;
+      try {
+        if (enable) await admin.setSolnet(true);
+        if (dev.this && s.people.length) await admin.addService(s);
+        else await admin.shareService(dev.id, s, 'add');
+        close();
+        await refreshShares(dev.id);
+        toast('Shared from ' + dev.name);
+      } catch (err) { btn.disabled = false; fail(err); }
     };
   });
 }
+
+async function refreshShares(id) {
+  await Promise.all([load('services'), load('status')]);
+  if (directory?.id === id) await showServices(id);
+}
+
+function stopService(el) {
+  const dev = list(state.devices).find((d) => d.id === el.dataset.device);
+  if (!dev || (!dev.this && directory?.id !== dev.id)) return;
+  const s = list(dev.this ? state.services : directory.services).find((v) => v.name === el.dataset.id);
+  if (!s) return;
+  const contacts = list(s.people).length;
+  confirmDialog({ title: 'Stop sharing ' + s.name + '?', text: `Remove port ${s.port} on ${dev.name} from My devices${contacts ? ' and its selected contacts' : ''}? Open connections will close.`, action: 'Stop sharing', run: async () => {
+    if (dev.this && contacts) await admin.removeService(s.name);
+    else await admin.shareService(dev.id, s, 'remove');
+    await refreshShares(dev.id);
+  } });
+}
+
 
 function onionDialog() {
   dialog('Host on Tor', html`<form class="form"><p class="muted">Anyone who has the address can reach this port, without a Sol login: the service must protect itself. Tor must be on.</p>
@@ -457,6 +491,9 @@ function messageLink(p) {
 
 let directory = null;
 async function showServices(id) {
+  if (list(state.devices).some((d) => d.id === id && d.this)) {
+    directory = { id, local: true, manage: true }; draw(); return;
+  }
   const current = directory = { id, state: 'loading', reachable: list(state.status?.solnet?.devices).find((d) => d.id === id)?.reachable };
   draw();
   const net = state.status?.solnet;
@@ -472,8 +509,8 @@ function devicesView() {
     <div class="list">${ds.map((d) => html`<button data-item data-chevron type="button" data-act="device" data-id="${d.id}"><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
       <span class="grow"><span class="row-title">${d.name}</span><span class="row-sub"><span class="${d.online ? 'dot-online' : 'dot-off'}"></span>${d.online ? 'Online' : `Last seen ${relTime(d.last_seen)}`}</span></span>
       ${d.this ? html`<span class="badge tint">This device</span>` : ''}${d.anchor ? html`<span class="badge">Anchor</span>` : ''}</button>
-      ${d.this ? '' : html`<button data-item type="button" data-services-for="${d.id}" aria-expanded="${directory?.id === d.id}">${ic('link')}Services on ${d.name}</button>`}
-      ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, directory) : ''}`)}</div>
+      <button data-item type="button" data-services-for="${d.id}" aria-expanded="${directory?.id === d.id}">${ic('link')}Services on ${d.name}</button>
+      ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, d.this ? { ...directory, services: state.services } : directory) : ''}`)}</div>
     <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
     ${solnetView((state.status || {}).solnet)}</div>`;
 }
@@ -496,11 +533,11 @@ function inboxView() {
 function sharingView() {
   const svcs = list(state.services), tns = list(state.tunnels), onions = list(state.onions);
   const who = (id) => { const p = list(state.people).find((x) => x.id === id); return p ? nameOf(p) : id; };
-  return html`<div class="page">${pageHead('Sharing', '', phoneQ.matches ? '#/settings' : '')}
+  const local = list(state.devices).find((d) => d.this);
+  return html`<div class="page">${pageHead('Sharing', html`<button type="button" class="primary" data-act="add-service">${ic('plus')}Share a service</button>`, phoneQ.matches ? '#/settings' : '')}
     <div class="list section"><a data-item data-chevron href="#/devices">Solnet services on my other devices</a></div>
-    <section class="section"><h3 class="group-title">Services I share from this device</h3>${svcs.length ? html`<div class="list">${svcs.map((s) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${s.name}</span><span class="row-sub">Port ${s.port}${s.http ? ' · website' : ''} · ${list(s.people).length ? list(s.people).map(who).join(', ') : 'nobody yet'}</span></span><button class="danger" type="button" data-act="rm-service" data-id="${s.name}">Stop sharing</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">Nothing shared</div></div>`}
-      <p class="group-footer"><button type="button" class="tinted" data-act="add-service">${ic('plus')}Share a service</button></p></section>
-    <section class="section"><h3 class="group-title">Public onion services</h3>${onions.length ? html`<div class="list">${onions.map((o) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${o.name}</span><span class="row-sub">Port ${o.port} · ${o.address ? html`<code>${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}</code>` : 'getting its address from Tor…'}</span></span>${o.address ? html`<button type="button" data-act="copy-onion" data-id="${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}">Copy</button>` : ''}<button class="danger" type="button" data-act="rm-onion" data-id="${o.name}">Remove</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">None. Anyone with a public onion's address can reach it, contact or not.</div></div>`}
+    <section class="section"><h3 class="group-title">Shared from this device</h3><div class="list">${local && svcs.length ? svcs.map((v) => serviceRow(local, state.status?.solnet, v, true, ['My devices', ...list(v.people).map(who)].join(' + '))) : html`<div data-item class="muted">Nothing shared</div>`}</div></section>
+    <section class="section"><h3 class="group-title">Public on Tor</h3>${onions.length ? html`<div class="list">${onions.map((o) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${o.name}</span><span class="row-sub">Port ${o.port} · ${o.address ? html`<code>${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}</code>` : 'getting its address from Tor…'}</span></span>${o.address ? html`<button type="button" data-act="copy-onion" data-id="${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}">Copy</button>` : ''}<button class="danger" type="button" data-act="rm-onion" data-id="${o.name}">Remove</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">None. Anyone with a public onion's address can reach it, contact or not.</div></div>`}
       <p class="group-footer"><button type="button" class="tinted" data-act="add-onion">${ic('plus')}Host on Tor</button></p></section>
     <section class="section"><h3 class="group-title">Tunnels I opened</h3>${tns.length ? html`<div class="list">${tns.map((t) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${t.service} from ${who(t.person)}</span><span class="row-sub"><code>127.0.0.1:${t.port}</code> · ${t.state}</span></span>${t.http ? html`<a class="btn tinted" href="http://127.0.0.1:${t.port}/">Open</a>` : ''}<button type="button" data-act="close-tunnel" data-id="${t.id}">Close</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">No tunnels open</div></div>`}
       <p class="group-footer"><button type="button" class="tinted" data-act="open-tunnel">${ic('plus')}Open a service</button></p></section></div>`;
@@ -518,8 +555,8 @@ const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], 
 function solnetView(network) {
   if (!network) return '';
   const on = network.enabled, devs = list(network.devices), svcs = list(network.services);
-  const routing = network.routing === 'system' ? 'System route active. Check the resolver below for .sol name support.'
-    : network.routing === 'user' ? 'Running in user mode: programs reach your devices through the proxy below or sol nc.'
+  const routing = network.routing === 'system' ? 'System route active. Links use private addresses when name resolution is unavailable.'
+    : network.routing === 'user' ? 'Running in user mode. Open websites from Services on your devices.'
     : network.routing === 'error' ? `Not running: ${network.detail || 'the network stack did not start'}.` : '';
   const sysSub = !on ? 'Turn on Solnet to use system routing.' : network.routing === 'system' ? html`Interface <code>${network.interface}</code>, only <code>${network.prefix}</code>. Names: ${network.resolver || 'not set'}.`
     : network.system && network.system_error ? `Not running: ${network.system_error}`
@@ -527,13 +564,13 @@ function solnetView(network) {
   const reach = (d) => d.this ? 'Here' : d.reachable ? `Reachable over Solnet${d.path ? ` (${d.path})` : ''}`
     : d.online ? 'Connected to Sol, no Solnet route' : 'Not connected';
   const row = (d) => {
-    const cmd = solnetCommands(d.host, network.proxy);
+    const cmd = solnetCommands(d.alias || d.host, network.proxy);
     return html`<div data-item class="wrap solnet-dev"><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
     <span class="grow"><span class="row-title wraps">${d.name}${d.this ? html` <span class="badge tint">This device</span>` : ''}</span>
-      <span class="row-sub wraps"><code>${d.host}</code></span>
+      <span class="row-sub wraps"><code>${d.alias || d.host}</code></span>
       <span class="row-sub wraps"><code>${d.address}</code> · <span class="${d.reachable ? 'dot-online' : 'dot-off'}"></span>${reach(d)}</span>
       ${d.this ? '' : html`<span class="row-sub wraps"><code>${cmd.ssh}</code></span>`}</span>
-    <button type="button" class="tinted" data-copy-solnet="${d.host}" aria-label="Copy ${d.host}">${ic('copy')}Copy name</button>
+    <button type="button" class="tinted" data-copy-solnet="${d.alias || d.host}" aria-label="Copy ${d.alias || d.host}">${ic('copy')}Copy name</button>
     ${d.this ? '' : html`<button type="button" data-copy-solnet="${cmd.ssh}" aria-label="Copy the ssh command for ${d.name}">${ic('copy')}Copy ssh</button>`}</div>`;
   };
   const proxyOn = network.proxy_port > 0;
@@ -630,15 +667,15 @@ function settingsView() {
     ${state.notifications?.supported ? html`<section class="section"><h3 class="group-title">Notifications</h3><div class="list"><div data-item><span class="grow">Desktop notifications<span class="row-sub">${state.notifications.override ? 'SOL_NOTIFY=' + state.notifications.override + ' overrides this on this device.' : 'Approvals and notices from your apps, on this device'}</span></span><input type="checkbox" role="switch" data-notify aria-label="Desktop notifications" ${state.notifications.desktop ? raw('checked') : ''}></div></div></section>` : ''}
     <section class="section"><h3 class="group-title">Backup</h3><div class="list"><div data-item><span class="grow">Backup words<span class="row-sub">${bk.confirmed ? 'You confirmed your backup.' : 'Write down your 24 words so you can restore Sol.'}</span></span>${bk.confirmed ? html`<span class="badge ok">Backed up</span>` : list(bk.words).length ? html`<button class="primary" type="button" data-act="backup">Show words</button>` : ''}</div></div>
       <p class="group-footer">To restore on a new device, choose “Restore from backup words” when you set up Sol.</p></section>
-    <section class="section"><h3 class="group-title">Agents</h3>${list(state.agents).length ? html`<div class="list">${list(state.agents).map((a) => html`<div data-item><span class="row-icon">${ic('agent')}</span><span class="grow"><span class="row-title">${a.name}</span><span class="row-sub">${list(a.scopes).join(', ') || 'no scopes'} · expires ${relTime(a.expires)}</span></span><button type="button" class="danger" data-act="revoke-agent" data-id="${a.name}">Revoke</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">No agent keys</div></div>`}
-      <p class="group-footer"><button type="button" class="tinted" data-act="new-agent">${ic('plus')}New agent key</button></p>
-      <p class="group-footer">Agents run <code class="inline">sol do</code> with a key you issued, limited to its scopes.</p></section>
     ${list(state.apps).some((a) => a.external) ? html`<section class="section"><h3 class="group-title">Connected apps</h3><div class="list">${list(state.apps).filter((a) => a.external).map((a) => html`<div data-item><span class="row-icon ext-icon">${appArt(a)}</span><span class="grow"><span class="row-title">${a.name || a.id}</span><span class="row-sub">${a.package || a.id} · ${list(a.scopes).join(', ') || 'no scopes'}</span></span><button type="button" class="danger" data-act="rm-ext-app" data-id="${a.id}" data-name="${a.name || a.id}">Remove</button></div>`)}</div>
       <p class="group-footer">Apps on this device that you allowed to use Sol. Removing one ends its access at once.</p></section>` : ''}
     <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
     <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
     <section class="section"><h3 class="group-title">This device</h3><div class="list"><div data-item><span class="grow">Remove Sol from this device<span class="row-sub">${inApp ? 'Erases Sol and its files on this phone. You can then start new, add it to your Sol again, or restore from your backup words.' : 'Your identity is moved aside (not deleted) and the synced folder stays. You can then start new, add this computer to your Sol, or restore from your backup words.'}</span></span><button type="button" class="danger" data-act="reset">Remove…</button></div></div></section>
     <section class="section"><details class="adv"><summary class="group-title">Advanced</summary>
+    <section class="section"><h3 class="group-title">Automation keys</h3>${list(state.agents).length ? html`<div class="list">${list(state.agents).map((a) => html`<div data-item><span class="row-icon">${ic('agent')}</span><span class="grow"><span class="row-title">${a.name}</span><span class="row-sub">${list(a.scopes).join(', ') || 'no scopes'} · expires ${relTime(a.expires)}</span></span><button type="button" class="danger" data-act="revoke-agent" data-id="${a.name}">Revoke</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">No agent keys</div></div>`}
+      <p class="group-footer"><button type="button" class="tinted" data-act="new-agent">${ic('plus')}New automation key</button></p>
+      <p class="group-footer">For scripts, CI or external agents that call <code class="inline">sol do</code> with limited access. Raygent on your paired Sol devices doesn’t need a key here.</p></section>
       <h3 class="group-title">Addresses</h3><div class="list">${list(st.endpoints).map((e) => html`<div data-item><span class="grow"><code>${e.addr}</code></span><span class="badge">${e.kind}</span></div>`)}</div>
       <h3 class="group-title">Transports</h3><div class="list">${transportRows(list(st.transports))}${wifiDirectRow()}${bleRow()}</div>
       <h3 class="group-title">Connections</h3><div class="list">${list(st.peer_sessions).length ? list(st.peer_sessions).map((x) => html`<div data-item><span class="grow"><span class="row-title">${x.peer}</span><span class="row-sub">${x.relation || ''} · since ${relTime(x.since)}</span></span></div>`) : html`<div data-item class="muted">None</div>`}</div>
@@ -749,7 +786,7 @@ function paint() {
   shell.dataset.route = route.name;
   const top = main.scrollTop;
   const views = { home: homeView, people: () => (route.id ? personView(route.id) : peopleView()), apps: appsView, devices: devicesView, inbox: inboxView, sharing: sharingView, settings: settingsView };
-  if (directory) {
+  if (directory && !directory.local) {
     const net = state.status?.solnet;
     const live = net?.enabled && list(net.devices).find((d) => d.id === directory.id && d.online);
     if (!live) directory = { id: directory.id, state: 'inactive' };
@@ -775,7 +812,8 @@ function tick() {
 
 const personOf = (id) => list(state.people).find((p) => p.id === id);
 const ACTIONS = {
-  'add-person': addPerson, 'add-device': addDevice, 'add-service': serviceDialog, 'add-onion': onionDialog,
+  'add-person': addPerson, 'add-device': addDevice, 'add-service': (el) => { const target = list(state.devices).find((d) => d.id === el.dataset.device); if (!el.dataset.device || target) serviceDialog(target); },
+  'enable-solnet': () => act(async () => { await admin.setSolnet(true); await load('status'); }), 'add-onion': onionDialog,
   'copy-onion': (el) => act(() => navigator.clipboard.writeText(el.dataset.id), 'Address copied'),
   'rm-onion': (el) => confirmDialog({ title: `Remove ${el.dataset.id}?`, text: 'Its .onion address is gone for good: hosting it again gives a new one.', action: 'Remove', run: async () => { await admin.removeOnion(el.dataset.id); await load('onions'); toast('Removed'); } }), 'open-tunnel': tunnelDialog, backup: backupFlow,
   device: (el) => { const d = list(state.devices).find((x) => x.id === el.dataset.id); if (d) deviceDialog(d); },
@@ -786,7 +824,7 @@ const ACTIONS = {
   dismiss: (el) => act(() => admin.dismiss(el.dataset.id), 'Dismissed'),
   'clear-inbox': () => act(() => admin.clearInbox(), 'Cleared'),
   'rm-ext-app': (el) => confirmDialog({ title: `Remove ${el.dataset.name}?`, text: 'It can no longer use Sol. What it kept in Sol stays, so connecting it again loses nothing.', action: 'Remove', run: async () => { await admin.removeApp(el.dataset.id); toast('Removed'); } }),
-  'rm-service': (el) => confirmDialog({ title: `Stop sharing ${el.dataset.id}?`, text: 'People lose access to it. Tunnels they have open will close.', action: 'Stop sharing', run: async () => { await admin.removeService(el.dataset.id); toast('Stopped'); } }),
+  'rm-service': stopService,
   'close-tunnel': (el) => act(() => admin.closeTunnel(el.dataset.id), 'Closed'),
   'revoke-agent': (el) => confirmDialog({ title: `Revoke ${el.dataset.id}?`, text: 'Its key stops working right away.', action: 'Revoke', run: async () => { await admin.revokeAgent(el.dataset.id); await load('agents'); toast('Revoked'); } }),
   'revoke-session': (el) => act(async () => { await admin.revokeSession(el.dataset.id); await load('status'); }, 'Revoked'),
@@ -847,8 +885,7 @@ async function setSetting(patch) {
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-route-setup]')) {
     const toggle = $('main').querySelector('[data-solnet-system]');
-    toggle?.scrollIntoView({ block: 'center' });
-    toggle?.focus();
+    if (toggle && !toggle.checked) toggle.click();
     return;
   }
   const id = e.target.closest('[data-services-for]')?.dataset.servicesFor;
@@ -955,6 +992,7 @@ async function selftest() {
   for (const r of ['', 'apps', 'people', 'devices', 'sharing', 'inbox', 'settings']) {
     location.hash = '#/' + r; await settle(r);
     const main = $('main');
+    if (r === 'settings' && !main.querySelector('details.adv [data-act="new-agent"]')?.closest('section')?.textContent.includes('Automation keys')) out.errors.push('Missing Advanced automation keys');
     out.screens[r || 'home'] = {
       title: txt(main.querySelector('h1.greet, .page-head h1')),
       greet: txt($('greet')),

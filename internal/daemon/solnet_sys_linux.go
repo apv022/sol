@@ -52,8 +52,7 @@ func (r linuxRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (t
 	dev, err := tun.CreateTUN(solnetIfName, 1280)
 	if err != nil {
 		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) || strings.Contains(err.Error(), "operation not permitted") {
-			exe, _ := os.Executable()
-			return nil, "", "", fmt.Errorf("system routing needs permission to create a network interface once: sudo setcap cap_net_admin+ep %s, then restart Sol (user mode keeps working)", exe)
+			return nil, "", "", errors.New("Linux needs permission to create a network interface (CAP_NET_ADMIN). After an update this may need reauthorization. Open shared websites directly from Devices without system routing. DNS is separate")
 		}
 		return nil, "", "", fmt.Errorf("could not create the Solnet interface: %v", err)
 	}
@@ -168,3 +167,5 @@ func firstLine(s string) string {
 	}
 	return s
 }
+
+func siblingBrowserEnabled() bool { return !androidShell() }

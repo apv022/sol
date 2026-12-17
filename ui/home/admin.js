@@ -88,6 +88,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     themeSettings: (s) => post('theme/settings', s),
     notifications: () => get('notifications'),
     setNotifications: (desktop) => post('notifications', { desktop }),
+    shareService: (device, s, operation) => post('actions/call', { action: 'sol.solnet.share', args: { device, name: s.name, port: s.port, protocol: s.http ? 'http' : 'tcp', operation } }),
     solnetServices: (device) => post('actions/call', { action: 'sol.solnet.services', args: { device } }),
     setSolnet: (enabled) => post('actions/call', { action: 'sol.solnet.set', args: { state: enabled ? 'on' : 'off' } }),
     /** Sets the Solnet SOCKS5 proxy port on 127.0.0.1 (0 turns it off). */

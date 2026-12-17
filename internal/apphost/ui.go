@@ -85,6 +85,10 @@ func (h *Host) UI(port int) http.Handler {
 		if h.cfg.Gate != nil && !h.cfg.Gate(w, r, origin) {
 			return
 		}
+		if h.cfg.Sibling != nil && strings.HasSuffix(peer, ".solnet") {
+			h.cfg.Sibling.ServeHTTP(w, r)
+			return
+		}
 		if peer != "" {
 			if h.cfg.Peer == nil || strings.Contains(peer, ".") {
 				sol.WriteError(w, sol.Errorf("not_implemented", "opening a peer's app is not available here"))

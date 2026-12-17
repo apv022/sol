@@ -381,11 +381,20 @@ func (ps *portShare) UpdateService(name string, p ServicePatch) (Service, error)
 
 // RemoveService stops sharing a port and cuts every stream into it.
 func (ps *portShare) RemoveService(name string) error {
+	return ps.removeChecked(name, nil)
+}
+
+// A remote confirmation is valid only while the exact private registration still exists.
+func (ps *portShare) removeChecked(name string, expected *Service) error {
 	ps.mu.Lock()
 	old, ok := ps.services[name]
 	if !ok {
 		ps.mu.Unlock()
 		return sol.Errorf("not_found", "no service "+name)
+	}
+	if expected != nil && (old.Port != expected.Port || old.HTTP != expected.HTTP || len(old.People) != 0) {
+		ps.mu.Unlock()
+		return sol.Errorf("conflict", "registration changed or includes contacts")
 	}
 	delete(ps.services, name)
 	if err := ps.saveServicesLocked(); err != nil {

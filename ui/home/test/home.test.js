@@ -349,3 +349,25 @@ test('Devices → Services opens only verified HTTP addresses on routed desktop 
   paint();
   assert.equal(box.querySelector('[data-copy-solnet]'), null);
 });
+
+test('Services uses a signed short alias, a private default and a guarded remove button', () => {
+  const peer = { id: 'dev', name: 'Homelab', host: 'homelab-0123456789abcdef.sol', alias: 'homelab.sol', online: true, reachable: true };
+  const net = { enabled: true, devices: [peer], routing: 'system', resolver: 'vpn' };
+  const svc = { name: 'git', port: 3690, http: true };
+  const box = document.createElement('div');
+  const paint = () => render(box, servicePanel(peer, net, { state: 'ready', manage: true, services: [svc] }));
+  paint();
+  assert.equal(box.querySelector('a').href, 'http://homelab.sol:3690/');
+  assert.equal(box.querySelector('[data-act="add-service"]').dataset.device, 'dev');
+  assert.equal(box.querySelector('[data-act="rm-service"]').dataset.device, 'dev');
+  assert.ok(box.textContent.includes('My devices'));
+  svc.contacts = true;
+  peer.alias = 'wrong.sol';
+  paint();
+  assert.equal(box.querySelector('a').href, 'http://' + peer.host + ':3690/');
+  assert.equal(box.querySelector('[data-act="rm-service"]'), null);
+  net.routing = 'user';
+  svc.local_site = 'x.invalid';
+  paint();
+  assert.equal(box.querySelector('a'), null);
+});
