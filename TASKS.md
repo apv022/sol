@@ -66,17 +66,7 @@ microphone, not exported). Notes side: sol-notes `43d9e59`, pinned here.
   10 MiB"); no DNS servers gave the offline status. Phone drill: install 0.3.2-beta.1 (drill), publish
   0.3.2-beta.2 to the test channel, Settings, Updates, install, confirm in Android, check data kept; the
   stable 0.3.2 (code 30299) then installs over both.
-- Signed Latest has never got past checkout: `secrets.SOL_MOBILE_TOKEN` is empty ("Input required and not
-  supplied: token", run 49464538716). Raygent's copy stopped earlier: `sdkmanager: command not found`
-  (it is not on the runner's PATH; the workflows now call `$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager`).
-- Signed Latest is gated now: no default token permissions (the job asks for contents: write), the job runs in
-  the `release` environment, the tests run with every key and token unset, and a manual run defaults to
-  `stop: draft`, which builds, signs, stages and verifies draft releases (no tag, no sol-mobile push, no
-  promote). **APV to set up before the next code push:** create the `release` environment with a required
-  reviewer (apv022) and "main" as its only deployment branch; move ANDROID_STORE_B64, ANDROID_STORE_PASS,
-  ANDROID_STORE_ALIAS, CHANNEL_KEY_B64 and MOBILE_CHANNEL_KEY_B64 into it; add SOL_MOBILE_TOKEN there as a
-  fine-grained token for apv022/sol-mobile only (Contents: read and write). Until the reviewer is set,
-  GitHub creates the environment unprotected on first use.
+- See Patch automation verification below for the current GitHub setup.
 - Sol Notes bumped to sol-notes main b5b76d9 (Voice Notes laid out like a voice memo app; 1fa64ca had the
   recording). How bundling works: sol-files, sol-notes, sol-tasks and sol-calendar are Go modules pinned in
   go.mod; Signed Latest's bundle-changed dispatch refreshes every pin to its app's main when non-doc files
@@ -617,7 +607,7 @@ Passed make check, browser-test, real daemon UI smoke and signed test upgrade 0.
 ## Post-publication verification and next-push automation
 
 v0.3.0 db3a095 and generated Mobile f8f5fce are Latest. All four hosted CI jobs passed. Downloaded 8 + 3 assets and rechecked signatures, checksums and byte equality. The released Linux binary used the Home admin endpoints on a synthetic older Raygent manifest to install the real signed GitHub package. A second check reported current.
-The owner push workflow skips docs and unchanged trees, checks both drafts before promotion, and uses the existing Android and channel publishers. Local actionlint, bash syntax and packaging checks passed. Hosted signing is blocked pending ANDROID_STORE_B64, ANDROID_STORE_PASS, ANDROID_STORE_ALIAS, CHANNEL_KEY_B64, MOBILE_CHANNEL_KEY_B64 and SOL_MOBILE_TOKEN. The four bundle repos need SOL_DISPATCH_TOKEN. No keys uploaded. No hosted promotion exercised. Cross-repo promotion is sequential, so an interruption between GitHub API calls can leave different Latest versions.
+The owner push workflow skips docs and unchanged trees, checks both drafts before promotion, and uses the existing Android and channel publishers. Local actionlint, bash syntax and packaging checks passed. See the current setup below.
 
 ## Patch automation verification
 
@@ -629,7 +619,16 @@ atomic cross-repo promotion, so inspect both releases on interruption and reconc
 a mismatch before another run. Stable tags and drafts reserve patch slots. Stop at .99.
 Local make check, Android tests, scripts/release/test and actionlint passed. Downloaded
 v0.3.2 passed releasecheck (8 + 3 assets), APKs identical, damaged APK rejected.
-- [ ] Before enabling signing, complete the Pixel gate above and review 78c66c0 (Notes
-  recorder and pin). The release environment exists without rules or secrets. Configure
-  the reviewer, branch and six secrets listed above. Each bundled app also lacks
-  SOL_DISPATCH_TOKEN scoped to Sol Contents write. Test the signed draft after approval.
+GitHub's main-only release environment now contains the verified Android store,
+alias, password and both channel keys. APV approved automatic releases without routine
+review. stop=check also checks the presence of credentials, never signing or uploading.
+Local Firefox passed all 281 tests after pinning the Notes pointer test correction
+8a4ce97 (no app payload change). Signed self-update passed on Linux. The CI Solnet
+race lost an inbound wake-up during a pending refusal. Reproduced before the fix,
+then passed both affected e2e tests 50 times under race with GOMAXPROCS=2, plus
+50 deterministic regression runs and make check. Run CI and stop=check manually on
+this commit to avoid publishing pending Notes recorder work.
+- [ ] Verify the Pixel flow above with Android confirmation and review the recorder
+  before publishing. Add SOL_MOBILE_TOKEN to Sol's release environment (fine-grained,
+  sol-mobile Contents write only) and SOL_DISPATCH_TOKEN to each bundle sender's
+  Actions secrets (Sol Contents write only). No signed draft or promotion tested.

@@ -63,14 +63,29 @@ jobs:
           go mod verify
           make check
           bash android/test/run.sh
+  readiness:
+    needs: check
+    if: inputs.stop == 'check'
+    environment: release
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Confirm signing setup without accessing secret values
+        env:
+          SIGNERS: ${{ secrets.ANDROID_STORE_B64 != '' && secrets.ANDROID_STORE_PASS != '' && secrets.ANDROID_STORE_ALIAS != '' && secrets.CHANNEL_KEY_B64 != '' && secrets.MOBILE_CHANNEL_KEY_B64 != '' }}
+          MIRROR: ${{ secrets.SOL_MOBILE_TOKEN != '' }}
+        run: |
+          test "$SIGNERS" = true
+          if [ "$MIRROR" != true ]; then
+            echo "::warning::SOL_MOBILE_TOKEN missing. Publication is blocked."
+          fi
   release:
     needs: check
     if: needs.check.outputs.changed == 'true' && inputs.stop != 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     # The signing keys and the sol-mobile token are secrets of the protected `release`
-    # environment (required reviewer, default branch only), so no step sees them until
-    # the run is approved.
+    # environment, restricted to the default branch without routine review.
     environment: release
     permissions:
       contents: write

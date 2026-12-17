@@ -161,15 +161,16 @@ type Stack struct {
 
 // link is the outbound packet stream to one device.
 type link struct {
-	peer  string
-	q     chan []byte
-	ready chan struct{} // closed once opening finished (err says how)
-	err   error
-	conn  net.Conn
-	up    time.Time
-	done  chan struct{} // closed by stop
-	once  sync.Once
-	cut   bool // stopped on purpose (Cut, Close): do not reopen; under Stack.mu
+	peer      string
+	q         chan []byte
+	ready     chan struct{} // closed once opening finished (err says how)
+	err       error
+	conn      net.Conn
+	up        time.Time
+	done      chan struct{} // closed by stop
+	once      sync.Once
+	peerReady bool // accepted an inbound stream during this open, under Stack.mu
+	cut       bool // stopped on purpose (Cut, Close): do not reopen; under Stack.mu
 }
 
 func (l *link) stop() { l.once.Do(func() { close(l.done) }) }
@@ -335,6 +336,7 @@ func (s *Stack) run(l *link) {
 		err = ErrClosed
 	}
 	if err != nil {
+		retry := l.peerReady && s.links[l.peer] == l && !s.closed && !l.cut
 		if s.links[l.peer] == l {
 			delete(s.links, l.peer)
 		}
@@ -354,6 +356,9 @@ func (s *Stack) run(l *link) {
 		s.mu.Unlock()
 		for _, c := range cs {
 			c.Close()
+		}
+		if retry {
+			s.Connect(l.peer)
 		}
 		s.cfg.Log.Debug("solnet: no stream to device", "peer", short(l.peer), "err", err)
 		return
@@ -450,7 +455,6 @@ func (s *Stack) Serve(conn net.Conn, peer string, src netip.Addr, accept func() 
 	}
 	s.inbound[peer][conn] = struct{}{}
 	s.serves.Add(1)
-	_, linked := s.links[peer]
 	s.mu.Unlock()
 	defer func() {
 		conn.Close()
@@ -468,7 +472,16 @@ func (s *Stack) Serve(conn net.Conn, peer string, src netip.Addr, accept func() 
 	if accept != nil && accept() != nil {
 		return
 	}
-	if !linked {
+	// The previous outgoing open may still be receiving a refusal from
+	// before this peer turned Solnet on. Remember this one wake-up if
+	// Connect would coalesce it with the pending open.
+	s.mu.Lock()
+	pending := s.links[peer]
+	if pending != nil && pending.conn == nil {
+		pending.peerReady = true
+	}
+	s.mu.Unlock()
+	if pending == nil {
 		// The device just turned Solnet on (or came back): open my stream to it too, so it
 		// shows as reachable here and its first answer does not wait for the open.
 		s.Connect(peer)

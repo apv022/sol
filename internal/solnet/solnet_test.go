@@ -291,3 +291,41 @@ func TestForgedSourceDropped(t *testing.T) {
 		t.Fatal("B never answered the genuine SYN: the test packet is malformed")
 	}
 }
+
+// A late refusal must not consume the only signal that the peer just came online.
+func TestInboundDuringRefusal(t *testing.T) {
+	started, refuse, reopened := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	p := newPair(t, func(c *Config) {
+		var once sync.Once
+		c.Open = func(ctx context.Context, peer string) (net.Conn, error) {
+			first := false
+			once.Do(func() { first = true; close(started) })
+			if first {
+				select {
+				case <-refuse:
+					return nil, ErrRefused
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			close(reopened)
+			return nil, ErrRefused
+		}
+	})
+	p.a.Connect("b")
+	<-started
+	x, y := net.Pipe()
+	defer x.Close()
+	go p.a.Serve(y, "b", addrB, nil)
+	// Serve reads the first frame only after recording the inbound connection.
+	x.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if _, err := x.Write([]byte{0}); err != nil {
+		t.Fatal(err)
+	}
+	close(refuse)
+	select {
+	case <-reopened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("lost inbound wake-up")
+	}
+}
