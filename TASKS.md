@@ -1,5 +1,13 @@
 # TASKS.md
 
+## Anchor-only internet exit (open)
+
+- [ ] Add an opt-in **Internet via Anchor** mode to Solnet. Only an explicitly configured and authorized Anchor can advertise WireGuard internet exit capability. Ordinary laptops and peers cannot be exits. Keep **Solnet only** as the default and keep private `.sol` traffic reachable in both modes. No public relay.
+- [ ] Put setup, health, and an obvious off switch in the same Solnet/Services flow on mobile and desktop. Explain the OS permission in place, show the chosen Anchor and offline state, and never silently fall back to direct public routing. Preserve control-plane connectivity for recovery. Route IPv4, IPv6 and DNS together, or block unsupported paths in exit mode. Verify captive/reconnect behavior, public voice calls, and private services with real-device checks called out separately from emulation.
+- [ ] Allow a separately configured Anchor-wide upstream tunnel as a follow-up: paired clients should not configure it individually. An HTTP/SOCKS proxy alone is not a full-device tunnel and does not imply UDP, IPv6, or DNS coverage. Show the effective mode before routing and don't silently bypass the configured upstream.
+- [ ] **Open UX question, not a decision:** try a single Services/Solnet entry for My devices, sharing, and Internet via Anchor; assess whether Inbox needs a bottom tab given Home access. Test the current self-share path before claiming it is still worse than peer sharing. Do not split Sol into multiple apps or change navigation without a separate decision.
+
+
 Open work for Sol. Canonical with AGENTS.md: read both first. Work on `main`, keep this list
 current in the same commit as the work, delete a task when it is done. Protocol background:
 [design/PQ_IDENTITY.md](design/PQ_IDENTITY.md) and [design/PROTOCOL.md](design/PROTOCOL.md).
