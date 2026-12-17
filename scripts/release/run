@@ -62,6 +62,7 @@ done
 # Do not export credentials to compilers, tests, browser or desktop packaging.
 export -n STORE_B64 STORE_PASS STORE_ALIAS CHANNEL_B64 MOBILE_B64 MOBILE_TOKEN GH_TOKEN
 time (cd sol; go build -o ../solbin ./cmd/sol; go build -o ../releasecheck ./cmd/releasecheck)
+if [[ $r == sol ]]; then (cd sol; go build -o ../solcompat ./scripts/release/compat); fi
 build=build-sol
 if [[ $r != sol ]]; then
  build=standalone
@@ -91,6 +92,7 @@ fi
 for repo in "${repos[@]}"; do time bash "$base/prepare" "$repo" "$v"; done
 current
 if [[ $r == sol ]]; then
+ ./solcompat dist
  split=$(git -C sol subtree split --prefix=android)
  git -C sol-mobile fetch ../sol "$split"
  git -C sol-mobile merge --ff-only FETCH_HEAD

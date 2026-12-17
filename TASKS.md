@@ -2,6 +2,18 @@
 
 ## Current rollout checks against v0.3.6
 
+- **Release compatibility.** Both published channels passed releasecheck
+  against the pinned publishers, with eight Sol assets and three Sol Mobile
+  assets. TestReleasedAssets exercised the manual selector from 0.3.5 and
+  from the current version using those signed records. Both APKs matched.
+  The Sol release runner now checks desktop executable targets, both Android
+  native headers, and identical APKs before pushing the mirror or staging.
+  To repeat offline, put the two asset sets under sol/ and sol-mobile/ in
+  one directory. Set SOL_RELEASE_FIXTURE to its absolute path and run
+  `go test ./internal/daemon -run '^TestReleasedAssets$' -v`. Run
+  `go run ./scripts/release/compat "$SOL_RELEASE_FIXTURE"` after releasecheck.
+  Hardware installation and restart checks below remain open.
+
 - **Storage held for mixed versions.** A paired desktop using the released
   Files revision f119c17de668 materialized a 32 MiB synthetic upload during
   catalog sync without an open or pin (33,673,563 encrypted bytes received).
