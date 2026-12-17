@@ -9,6 +9,30 @@ separate repos pinned in go.mod (design/BUNDLES.md); sibling devices reach each 
 an online manager; early Bluetooth links are kept; last-seen writes never outlive Close; e2e
 tests run with a temporary HOME.
 
+## Notes records in the background on Android (Dec 17): phone check pending
+
+**Built, not run on a phone.** Notes' Record now starts `NotesRecorder`, a microphone foreground
+service owned by the shell (android/app/src/app/sol/NotesRecorder.java, RecFiles.java; bridge
+`SolAndroid.rec*` in SolWeb, answered only on the Notes page). It records MIC with MediaRecorder
+to Ogg Opus 48 kHz mono (Android 10+) or AAC ADTS (8–9) at 128 or 256 kbps, straight to
+`noBackupFiles/notes-rec/` with an fsync every 5 s, a partial wake lock, a level trace, and a
+persistent notification (elapsed time, Stop, opens Notes). One take at a time; START_NOT_STICKY,
+so a killed service is never restarted with the mic on. On the next look a cut-off file is
+repaired to its last whole Ogg page or ADTS frame and offered to Notes with the reason (reboot
+via BOOT_COUNT, force-stop, revoked permission, low memory or crash via ApplicationExitInfo on
+11+); Android silencing the mic (calls) is kept as gaps. Finished takes are streamed into Notes'
+blob store by the shell (`PUT /_sol/v1/blobs` with the page's cookie and origin) and deleted only
+after Notes saves them. Manifest: FOREGROUND_SERVICE_MICROPHONE, WAKE_LOCK, the service (type
+microphone, not exported). Notes side: sol-notes `43d9e59`, pinned here.
+- Checks: `android/test/run.sh` all suites ok (new RecFilesTest: Ogg/ADTS scan, CRC, repair of
+  cut files, synthetic 20/60-min takes at both bitrates, take records, reasons); `make check`
+  38 packages ok, internal/transport fails here on WireGuard/STUN sockets as it does on clean main;
+  APK compiled with a stand-in toolchain here (the Tor download host is blocked in this sandbox,
+  so `android/build.sh` itself was not run to completion).
+- [ ] APV: build with `android/build.sh` (or a Signed Latest draft), then run the phone checks in
+  sol-notes TASKS.md "Voice Notes: Android background recording". A debug build cannot install
+  over the release-signed 0.3.2 without uninstalling it.
+
 ## v0.3.2 (in progress, 2026-12-15)
 
 - [ ] **Pixel on shipped Sol Mobile 0.3.2 (APV, Dec 15):** Sol shows `0.3.2` / `up to date`, but Raygent, Raychat, and SolCrypt still show `1` / `unknown build version`, not the previous offline status. Do not close the updater ticket yet. Check installed APK package/version metadata versus Sol registration/manifest fallback, including legacy installs and package visibility. Verify that each matching older signed APK offers an update and upgrades in place with data intact; the Sol self-check alone does not prove that install path.

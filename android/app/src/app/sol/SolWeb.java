@@ -52,6 +52,8 @@ final class SolWeb {
     /** The Bluetooth permissions request (ble(true)). */
     static final int REQ_BLE = 5;
     static final int REQ_VPN = 7;
+    /** Notes' native recorder asking for the microphone (and, Android 13+, notifications) before a take. */
+    static final int REQ_REC = 8;
 
     private final Activity act;
     private final FrameLayout root;
@@ -70,6 +72,13 @@ final class SolWeb {
     private volatile String pageUrl;
     /** App sign-ins that failed in a row: stop sending the page round in circles. */
     private int openFailures;
+    /** Notes' recorder: state changes reach the Notes page here (registered by build). */
+    private NotesRecorder.Listener recorder;
+    /** Whether the Notes page says it is visible (its visibilitychange; see Bridge.recVisible). */
+    private volatile boolean notesVisible;
+    /** A take Notes asked for while Android asks for the microphone: {bitrate, ctx}. */
+    private int recBitrate;
+    private String recCtx;
 
     SolWeb(Activity act, FrameLayout root) {
         this.act = act;
@@ -267,11 +276,57 @@ final class SolWeb {
             else openNative(url, mime, null); // an inline preview (a PDF in an iframe): view, do not save
         });
         root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
+        recorder = new NotesRecorder.Listener() {
+            @Override public void changed(String json) { act.runOnUiThread(() -> recEvent("sol-recorder", json)); }
+            @Override public boolean showing() { return notesVisible && NotesAudio.page(pageUrl, NodeService.PORT); }
+        };
+        NotesRecorder.listen(recorder);
+    }
+
+    /** Hands Notes' page a recorder event (only while the top page is Notes). */
+    private void recEvent(String name, String json) {
+        if (web == null || !NotesAudio.page(web.getUrl(), NodeService.PORT)) return;
+        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('" + name + "',{detail:" + json + "}))", null);
+    }
+
+    /**
+     * Starts Notes' native take once the microphone is allowed: asks Android first when it is not
+     * (with notifications on Android 13+, so the Stop button shows; refusing that only hides it).
+     * Runs on the UI thread, from the Notes page's Record button.
+     */
+    private void recStart(int bitrate, String ctx) {
+        if (web == null || !web.isShown() || act.isFinishing() || act.isDestroyed()
+                || !NotesAudio.page(web.getUrl(), NodeService.PORT)) {
+            recEvent("sol-recorder", "{\"phase\":\"idle\",\"error\":\"start\"}");
+            return;
+        }
+        boolean mic = act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean notes = Build.VERSION.SDK_INT < 33
+                || act.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (mic && notes) {
+            String err = NotesRecorder.start(act, bitrate, ctx);
+            if (!err.isEmpty()) recEvent("sol-recorder", "{\"phase\":\"idle\",\"error\":\"" + err + "\"}");
+            return;
+        }
+        recBitrate = bitrate;
+        recCtx = ctx;
+        String[] ask = Build.VERSION.SDK_INT >= 33
+                ? new String[]{android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS}
+                : new String[]{android.Manifest.permission.RECORD_AUDIO};
+        try {
+            act.requestPermissions(ask, REQ_REC);
+        } catch (RuntimeException e) {
+            recCtx = null;
+            recEvent("sol-recorder", "{\"phase\":\"idle\",\"error\":\"permission\"}");
+        }
     }
 
     /** Removes and destroys the WebView (the Sol app's reset, or the activity going away). */
     void destroy() {
         if (web == null) return;
+        // The take goes on (NotesRecorder owns it): this window only stops listening.
+        if (recorder != null) NotesRecorder.unlisten(recorder);
+        recorder = null;
         finishMicrophone(false);
         root.removeView(web);
         web.destroy();
@@ -448,6 +503,16 @@ final class SolWeb {
         if (req == REQ_MIC) {
             microphonePrompt = false;
             finishMicrophone(ok);
+            return;
+        }
+        if (req == REQ_REC) {
+            String ctx = recCtx;
+            recCtx = null;
+            if (ctx == null) return;
+            // Only the microphone is needed; refused notifications just hide the Stop button there.
+            boolean mic = act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (!mic) { recEvent("sol-recorder", "{\"phase\":\"idle\",\"error\":\"denied\"}"); return; }
+            recStart(recBitrate, ctx);
             return;
         }
         if (req == REQ_WIFI_DIRECT) {
@@ -633,6 +698,72 @@ final class SolWeb {
         /** True inside the Android app: the page can hide what makes no sense here (Sign out). */
         @android.webkit.JavascriptInterface
         public boolean isApp() { return local(); }
+
+        // ---- Notes' recorder (NotesRecorder): only the Notes page may use any of these ----
+
+        private boolean notes() { return NotesAudio.page(pageUrl, NodeService.PORT); }
+
+        /** True when Notes can record with the native recorder (it keeps going with the screen off). */
+        @android.webkit.JavascriptInterface
+        public boolean recAvailable() { return notes(); }
+
+        /**
+         * Notes' Record button: starts a take at bitrate (128000 or 256000; anything else is 128000),
+         * asking for the microphone first if needed. ctx is Notes' own note of where the take goes
+         * (at most 4 KB), given back in the state. Answers at once whether the request was taken;
+         * the outcome is a "sol-recorder" event (detail: the state, or {phase: idle, error}).
+         */
+        @android.webkit.JavascriptInterface
+        public boolean recStart(int bitrate, String ctx) {
+            if (!notes() || ctx == null || ctx.length() > 4096) return false;
+            act.runOnUiThread(() -> SolWeb.this.recStart(bitrate, ctx));
+            return true;
+        }
+
+        /** The microphone level of the take that is recording, 0..1 (for the live waveform), else 0. */
+        @android.webkit.JavascriptInterface
+        public double recLevel() { return notes() ? NotesRecorder.level() : 0; }
+
+        /** Stops the take that is recording; it waits on the phone until Notes saves or discards it. */
+        @android.webkit.JavascriptInterface
+        public boolean recStop() { return notes() && NotesRecorder.stop(); }
+
+        /** Throws away take id (recording or finished). */
+        @android.webkit.JavascriptInterface
+        public boolean recDiscard(String id) { return notes() && NotesRecorder.discard(act, id); }
+
+        /** Notes has saved take id: the phone's copy goes. */
+        @android.webkit.JavascriptInterface
+        public boolean recAccept(String id) { return notes() && RecFiles.validId(id) && NotesRecorder.accept(act, id); }
+
+        /** The recorder's state as JSON (a cut-off take is repaired and offered here first). */
+        @android.webkit.JavascriptInterface
+        public String recState() { return notes() ? NotesRecorder.state(act) : "{\"phase\":\"none\"}"; }
+
+        /** Take id's loudness as n bars between 0 and 1 (JSON array), for its waveform. */
+        @android.webkit.JavascriptInterface
+        public String recBars(String id, int n) { return notes() && RecFiles.validId(id) ? NotesRecorder.bars(act, id, n) : "[]"; }
+
+        /**
+         * Uploads finished take id to Notes' blob store under name, streamed from the file. The
+         * outcome is a "sol-recorder-upload" event (detail: {id, hash, size} or {id, error}).
+         */
+        @android.webkit.JavascriptInterface
+        public boolean recUpload(String id, String name) {
+            if (!notes() || !RecFiles.validId(id) || name == null || name.length() > 255) return false;
+            String cookie = CookieManager.getInstance().getCookie("http://notes." + ORIGIN_SUFFIX + ":" + NodeService.PORT + "/");
+            return NotesRecorder.upload(act, id, name, cookie, json -> act.runOnUiThread(() -> recEvent("sol-recorder-upload", json)));
+        }
+
+        /** Whether Sol may show notifications (else the recording's Stop button shows only in Notes). */
+        @android.webkit.JavascriptInterface
+        public boolean recNotifications() {
+            return notes() && act.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
+        }
+
+        /** The Notes page saying whether it is on screen (so a take stopped elsewhere is announced). */
+        @android.webkit.JavascriptInterface
+        public void recVisible(boolean on) { notesVisible = notes() && on; }
 
         /**
          * Opens a file of this node in the system viewer (a PDF reader, a video player): fetched

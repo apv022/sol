@@ -18,6 +18,12 @@ public final class NotesAudioTest {
         check(false, NOTES + "/", NOTES, "audio", "video");
         check(false, NOTES + "/", NOTES, "video");
         check(false, NOTES + "/", NOTES);
+        // The native recorder's bridge answers only on the Notes page itself.
+        if (!NotesAudio.page(NOTES + "/", 7777) || !NotesAudio.page(NOTES + "/#voice", 7777)) throw new AssertionError("notes page");
+        for (String bad : new String[]{null, "", NOTES, "http://localhost:7777/", "http://notes.localhost:7778/",
+                "http://notes.localhost:77770/", "http://files.localhost:7777/", "https://notes.localhost:7777/",
+                "http://evil.notes.localhost:7777/", "http://notes.localhost.evil:7777/"})
+            if (NotesAudio.page(bad, 7777)) throw new AssertionError("not the notes page: " + bad);
         System.out.println("NotesAudioTest ok");
     }
 }

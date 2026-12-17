@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Notes' recorder (NotesRecorder): a microphone foreground service, started only from Notes'
+         Record button, so a take keeps going with the screen off until the person stops it. The
+         wake lock keeps the CPU up for it while the screen is off (released on every way out). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Nearby (LAN discovery): receive multicast beacons while the node runs (NodeService). -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -134,6 +139,10 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".NotesRecorder"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <service
             android:name=".NodeService"
             android:exported="false"
