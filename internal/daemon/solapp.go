@@ -40,7 +40,7 @@ func solActions() ActionApp {
 		return &sol.Schema{Type: "object", Required: []string{"name"}, Properties: map[string]*sol.Schema{
 			"name": {Type: "string", Enum: enumOf(names)}}}
 	}
-	return ActionApp{ID: SolAppID, Name: "Sol", Description: "Sol itself: my profile, appearance, transports, people's privacy, opening apps and installing them from channels", Actions: []sol.ActionSpec{
+	app := ActionApp{ID: SolAppID, Name: "Sol", Description: "Sol itself: my profile, appearance, transports, people's privacy, opening apps and installing them from channels", Actions: []sol.ActionSpec{
 		{Name: "sol.profile.show", Description: "Show my profile: the name and picture my devices and contacts see", Effect: sol.EffectRead,
 			Input: &sol.Schema{Type: "object"}},
 		{Name: "sol.profile.set", Description: "Change my name, on all my devices and for my contacts (an empty name shows the name I started with)",
@@ -136,6 +136,8 @@ func solActions() ActionApp {
 				"wifi_direct": {Type: "string", Enum: enumOf([]string{"on", "off"})},
 				"ble":         {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
 	}}
+	app.Actions = append(app.Actions, exitActions()...)
+	return app
 }
 
 // solSpec returns the spec of a built-in action.
@@ -299,6 +301,10 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 			return nil, true, err
 		}
 		res = map[string]any{"dry_run": c.DryRun, "change": change}
+	case "sol.solnet.exit":
+		if res, err = d.changeExit(ctx, args["operation"], args["device"], c.DryRun); err != nil {
+			return nil, true, err
+		}
 	case "sol.solnet.set":
 		var on *bool
 		var proxy *int

@@ -318,6 +318,7 @@ type Options struct {
 
 // Daemon is one running device.
 type Daemon struct {
+	exit            exitState
 	onApps          func([]apphost.MenuApp) // Options.OnApps
 	menuMu          sync.Mutex
 	menuKey         string // the last app set OnApps was given
@@ -509,6 +510,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	peerMux.Handle(blobnet.Path, d.Blobnet)
 	peerMux.HandleFunc("GET "+ServicePath+"{name}", func(w http.ResponseWriter, r *http.Request) { d.ports.peerService(w, r) })
 	peerMux.HandleFunc("POST "+ServicesPushPath, func(w http.ResponseWriter, r *http.Request) { d.ports.peerPush(w, r) })
+	d.registerExit(peerMux)
 	peerMux.HandleFunc("GET "+pairedAppsPath, d.peerApps)
 	peerMux.HandleFunc("POST "+pairedAppsPath, d.peerApps)
 	peerMux.HandleFunc("POST "+pairedAppsChanged, d.peerAppsChanged)

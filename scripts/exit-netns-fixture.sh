@@ -1,0 +1,193 @@
+#!/bin/dash
+# Sol exit drill with actual TUN and signed paired devices. Never run the worker in the host namespace.
+set -eu
+skip() { echo "exit fixture unavailable: $*" >&2; exit 77; }
+
+net=$(readlink /proc/self/ns/net)
+mnt=$(readlink /proc/self/ns/mnt)
+if [ "${1:-}" != "--isolated-worker" ]; then
+    [ "$(uname -s)" = Linux ] || skip "requires Linux"
+    for tool in unshare ip nft sol exitprobe links timeout sysctl mount; do
+        command -v "$tool" >/dev/null || skip "missing $tool"
+    done
+    [ "$(id -u)" = 0 ] || skip "requires an authorized disposable Linux root runner"
+    if ! unshare --mount --propagation private --net true; then
+        skip "mount/network namespaces not permitted"
+    fi
+    exec timeout 205 unshare --mount --propagation private --net "$0" --isolated-worker "$net" "$mnt"
+fi
+[ "$#" = 3 ] && [ -n "$2" ] && [ -n "$3" ] &&
+    [ "$net" != "$2" ] && [ "$mnt" != "$3" ] || exit 2
+
+# ip netns uses /run/netns. Isolate the directory before creating handles.
+mount -t tmpfs -o mode=0755 tmpfs /run
+mkdir /run/netns
+[ -d /etc/netns ] || skip "need /etc/netns"
+mount -t tmpfs tmpfs /etc/netns
+mkdir /etc/netns/client
+printf "nameserver 198.18.0.53\noptions timeout:1 attempts:1\n" >/etc/netns/client/resolv.conf
+export SOL_EXIT_DISPOSABLE=1
+umask 077
+tmp=$(mktemp -d)
+cleanup() {
+    for name in client anchor; do
+        if [ -f "$tmp/$name/sol.log" ]; then
+            ip netns exec "$name" sol stop --dir "$tmp/$name" >/dev/null 2>&1 || :
+        fi
+    done
+    for pid in ${observer_pid:-}; do kill "$pid" 2>/dev/null || :; done
+    for ns in client anchor observer; do ip netns del "$ns" 2>/dev/null || :; done
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+for ns in client anchor observer; do
+    ip netns add "$ns"
+    ip -n "$ns" link set lo up
+done
+pair() {
+    ip link add "$1" type veth peer name "$3"
+    ip link set "$1" netns "$2"
+    ip link set "$3" netns "$4"
+    ip -n "$2" link set "$1" up
+    ip -n "$4" link set "$3" up
+}
+addr() {
+    ip -n "$1" addr add "$3" dev "$2"
+    ip -n "$1" -6 addr add "$4" dev "$2" nodad
+}
+pair cu client au anchor
+pair ao anchor oa observer
+pair cd client od observer
+addr client cu 192.0.2.1/30 2001:db8:1::1/64
+addr anchor au 192.0.2.2/30 2001:db8:1::2/64
+addr anchor ao 198.51.100.1/30 2001:db8:2::1/64
+addr observer oa 198.51.100.2/30 2001:db8:2::2/64
+addr client cd 203.0.113.1/30 2001:db8:3::1/64
+addr observer od 203.0.113.2/30 2001:db8:3::2/64
+addr observer lo 198.18.0.53/32 2001:db8:53::53/128
+ip -n anchor route add 198.18.0.53/32 via 198.51.100.2
+ip -n anchor -6 route add 2001:db8:53::53/128 via 2001:db8:2::2
+ip -n client route add default via 203.0.113.2 metric 500
+ip -n client -6 route add default via 2001:db8:3::2 metric 500
+ip netns exec anchor sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
+ip netns exec anchor nft -f - <<'NFT'
+table inet test_exit {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        iifname "sole0" drop
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+        ct state established,related oifname "sole0" accept
+        iifname "sole0" oifname "ao" ip saddr 10.90.0.2 ip daddr 198.18.0.53 accept
+        iifname "sole0" oifname "ao" ip6 saddr fd90::2 ip6 daddr 2001:db8:53::53 accept
+    }
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "ao" ip saddr 10.90.0.2 masquerade
+        oifname "ao" ip6 saddr fd90::2 masquerade
+    }
+}
+NFT
+ip netns exec observer exitprobe observe >"$tmp/observer" 2>&1 &
+observer_pid=$!
+for i in 1 2 3 4 5;do grep -q READY "$tmp/observer" && break; sleep 1;done
+c(){ ip netns exec client "$@"; }
+# Establish conntrack before the underlying paired TCP session opens.
+c nft -f - <<'NFT'
+table inet track {
+ chain output {
+  type filter hook output priority filter; policy accept;
+  ct state established counter
+ }
+}
+NFT
+c exitprobe direct
+a(){ ip netns exec anchor "$@"; }
+client(){ c sol do --dir "$tmp/client" --json "$@"; }
+anchor(){ a sol do --dir "$tmp/anchor" --json "$@"; }
+a sol init --dir "$tmp/anchor" --name Demo --device anchor --listen 192.0.2.2:35001 --ui 127.0.0.1:37777 --files "$tmp/af" > /dev/null
+c sol init --dir "$tmp/client" --join --device phone --listen 192.0.2.1:35002 --ui 127.0.0.1:37777 --files "$tmp/cf" >/dev/null
+a sol start --dir "$tmp/anchor"
+c sol start --dir "$tmp/client"
+anchor sol.devices.set --device anchor --anchor on >/dev/null
+link=$(a sol invite --dir "$tmp/anchor" --join)
+c sol pair --dir "$tmp/client" "$link" >/dev/null
+unset link
+aid=$(a sol status --dir "$tmp/anchor" |sed -n 's/^device.*(\(.*\))$/\1/p')
+cid=$(c sol status --dir "$tmp/client" |sed -n 's/^device.*(\(.*\))$/\1/p')
+[ "${#aid}" = 52 ] && [ "${#cid}" = 52 ] || exit 1
+client sol.solnet.set --state on --system on --proxy 0 >"$tmp/state"
+dns=$(sed -n 's/.*"dns": *"\([^"]*\)".*/\1/p' "$tmp/state")
+[ -n "$dns" ]
+home() {
+    # Simulate split DNS on this minimal guest for one browser invocation.
+    cp /etc/netns/client/resolv.conf "$tmp/resolver"
+    printf "nameserver %s\n" "$dns" >/etc/netns/client/resolv.conf
+    c timeout 12 links -source http://home.sol/ > "$tmp/home"
+    grep -q '<title>Sol</title>' "$tmp/home"
+    cp "$tmp/resolver" /etc/netns/client/resolv.conf
+    echo 'PASS direct browser Home through private TUN, SOCKS off'
+}
+anchor sol.solnet.set --state on --proxy 0 >/dev/null
+if client sol.solnet.exit --operation on --device "$aid"; then exit 1;fi
+echo 'PASS no unapproved exit'
+start_exit() {
+    anchor sol.solnet.exit --operation grant --device "$cid"
+    client sol.solnet.exit --operation on --device "$aid"
+    first=$(wc -l < "$tmp/observer")
+    c exitprobe tunnel
+    # Check every observer entry including resolver requests, not only echo replies.
+    tail -n "+$((first+1))" "$tmp/observer" > "$tmp/seen"
+    grep -q 'udp 53 from 198.51.100.1$' "$tmp/seen"
+    grep -q 'tcp 53 from 2001:db8:2::1$' "$tmp/seen"
+    if grep -Ev ' from (198\.51\.100\.1|2001:db8:2::1)$' "$tmp/seen"; then exit 1; fi
+    echo 'PASS only Anchor sources at DNS and traffic observer'
+}
+blocked() {
+    c ip route get 198.18.0.53 | grep -q cd
+    c ip -6 route get 2001:db8:53::53 | grep -q cd
+    before=$(wc -l < "$tmp/observer")
+    c exitprobe blocked
+    [ "$before" = "$(wc -l < "$tmp/observer")" ]
+    c nft list chain inet sol_guard output
+    [ "$(c nft list chain inet sol_guard output|grep -Ec 'counter packets [1-9][0-9]* bytes [1-9][0-9]* drop')" = 2 ]
+    echo 'PASS observer received zero packets with both direct routes available'
+}
+off() {
+    client sol.solnet.exit --operation off
+    if c nft list table inet sol_guard >/dev/null 2>&1; then exit 1; fi
+    if c ip link show sole0 >/dev/null 2>&1; then exit 1; fi
+    c exitprobe direct
+    echo 'PASS explicit Off'
+}
+start_exit
+home
+# More-specific OS routes must not bypass the guard, even with a healthy exit.
+c ip route add 198.18.0.53/32 via 203.0.113.2
+c ip -6 route add 2001:db8:53::53/128 via 2001:db8:3::2
+blocked
+c ip route del 198.18.0.53/32 via 203.0.113.2
+c ip -6 route del 2001:db8:53::53/128 via 2001:db8:3::2
+c exitprobe tunnel
+echo 'PASS forced bypass blocked, healthy tunnel recovered'
+anchor sol.solnet.exit --operation off
+sleep 1
+client sol.solnet.exit --operation status | grep -q blocked
+blocked
+home
+off
+start_exit
+# Abrupt loss of the whole client daemon, with the old direct path intact.
+pid=$(c sol status --dir "$tmp/client" --json | sed -n 's/^  "pid": *\([0-9]*\),$/\1/p')
+[ -n "$pid" ] && [ "$pid" -gt 1 ] && ip netns pids client | grep -qx "$pid" || exit 1
+[ "/proc/$pid/exe" -ef "$(command -v sol)" ] || exit 1
+kill -KILL "$pid"
+sleep 1
+blocked
+c sol start --dir "$tmp/client"
+client sol.solnet.exit --operation status | grep -q blocked
+blocked
+off
+echo 'PASS Sol client crash and restart held the guard until Off'

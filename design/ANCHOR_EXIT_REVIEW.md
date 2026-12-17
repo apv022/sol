@@ -1,8 +1,35 @@
 # Internet via Anchor — policy review
 
-The candidate policy in internal/daemon/solnet_exit_policy_test.go is isolated. It does
-not advertise an exit, install routes, or enable forwarding. Solnet only
-remains the default.
+Solnet only remains the default. A separate Linux build exercises the
+exit path on a disposable network. Regular builds expose no exit action.
+
+## Reproduce the isolated drill
+
+Use a disposable Linux VM with no external NIC, kernel TUN, nftables,
+connection tracking, NAT, IPv6, mount and network namespaces, /etc/netns,
+and a regular /etc/resolv.conf. Install dash, iproute2, nftables, Links,
+util-linux, procps and coreutils. Build these two binaries for the guest
+and place them on its PATH along with the fixture.
+
+```sh
+CGO_ENABLED=0 go build -tags sol_exit_lab -o sol ./cmd/sol
+CGO_ENABLED=0 go build -o exitprobe ./scripts/exitprobe
+# Inside the disposable VM only, as root
+./scripts/exit-netns-fixture.sh
+```
+
+The fixture sets up three network namespaces and limits Anchor forwarding
+to the synthetic observer. It pairs the daemons, requests an exit before
+and after a one-use grant, and checks the source at the observer for both
+address families, TCP, UDP and DNS. More-specific direct routes must fail
+closed. It checks private Home during transit and after revocation. Killing
+and restarting the client must leave the kernel guard installed until Off.
+Exit 77 means a prerequisite is missing. Discard the VM after the test.
+
+The fixture supplies forwarding, NAT and resolver configuration. Its
+control exception assumes one established TCP connection on the fixture
+link. It exercises neither public internet reachability nor OS reboot,
+network migration, automatic resolver provisioning or Android lockdown.
 
 An Anchor must grant a specific paired client access. Match both ends against
 the current signed device list and verified session. Bind the grant and

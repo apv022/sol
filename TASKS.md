@@ -57,8 +57,9 @@ APV's direction (Dec 17): install Sol once on Homelab, laptop and phone. In Sol 
 
 ## Anchor-only internet exit (open)
 
-[Test-only authorization and routing model](design/ANCHOR_EXIT_REVIEW.md)
-covers signed membership, missing safeguards, offline and revocation cases.
+- [x] [Disposable Linux TUN drill](design/ANCHOR_EXIT_REVIEW.md) with paired Sol daemons, explicit grant, dual-stack defaults, DNS over TCP and UDP, forced bypass, revocation, daemon death and restart, private Home and explicit Off. Requires the sol_exit_lab build tag.
+
+Solnet only remains the default.
 No production routes, exit advertisement or toggle are installed.
 
 - [ ] Add an opt-in **Internet via Anchor** mode to Solnet. Only an explicitly configured and authorized Anchor can advertise WireGuard internet exit capability. Ordinary laptops and peers cannot be exits. Keep **Solnet only** as the default and keep private `.sol` traffic reachable in both modes. No public relay.

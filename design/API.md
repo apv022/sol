@@ -490,3 +490,13 @@ before the operation starts. A failed attempt after consumption requires a
 new approval. `DELETE` on the same endpoint revokes an unconsumed grant,
 without undoing an already started operation. This controls who can request
 installation; host binaries still require a trusted publisher.
+
+### Disposable Linux exit drill
+
+The Linux `sol_exit_lab` build adds `sol.solnet.exit` with operations `grant`,
+`on`, `status` and `off`. Grant and on require an exact paired device ID.
+Grant runs on the admin Anchor and on runs on the client. The interface
+exists only inside a disposable network namespace with the drill's explicit
+forwarding rules. No URL, command, secret or replacement route is accepted.
+The session carries fresh WireGuard public keys and framed datagrams.
+Retirement invalidates the tunnel. Explicit Off restores ordinary egress.
