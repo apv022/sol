@@ -1,7 +1,11 @@
 package daemon
 
 import (
+	"fmt"
 	"github.com/apv022/sol/internal/identity"
+	"github.com/apv022/sol/sdk/go/sol"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -57,5 +61,47 @@ func TestDrillChannelOnlyInBetaBuilds(t *testing.T) {
 	updateBase = "http://drill.example/"
 	if releaseURL("sol-mobile") != gh {
 		t.Fatal("a plain-http drill base was used")
+	}
+}
+
+// A connected app can have no manifest version ("1") or an old one. Only
+// the bound APK under the Android shell can supply its installed version.
+func TestAndroidUpdateTargets(t *testing.T) {
+	d := testDaemon(t)
+	for _, id := range []string{"raygent", "raychat", "solcrypt"} {
+		m := &sol.Manifest{ID: id, Name: id}
+		if id == "raychat" {
+			m.Version = "0.2.0"
+		}
+		if _, err := d.RegisterExternal(m, "app."+id, extCert, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	original := d.updateTargets()
+	if original["raygent"] != "1" || original["raychat"] != "0.2.0" {
+		t.Fatal(original)
+	}
+	if _, err := versionOrder(original["raygent"]); err == nil {
+		t.Fatal("placeholder accepted")
+	}
+	t.Setenv("SOL_ANDROID_SHELL", "1")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(d.dir, "android-versions.json"), []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fmt.Sprintf(`{"app.raygent":{"cert":%q,"version":"0.3.2"},"app.raychat":{"cert":%q,"version":"0.3.0"},"app.solcrypt":{"cert":%q,"version":"0.3.0"},"app.sol":{"version":"9.9.9"}}`, extCert, extCert, extCert))
+	got := d.updateTargets()
+	if got["sol"] != Version || got["raygent"] != "0.3.2" || got["solcrypt"] != "0.3.0" || got["raychat"] != "0.3.0" {
+		t.Fatal(got)
+	}
+	write(fmt.Sprintf(`{"app.raygent":{"cert":%q,"version":"0.3.3"},"app.raychat":{"cert":"wrong","version":"0.2.0"}}`, extCert))
+	if got = d.updateTargets(); len(got) != 2 || got["raygent"] != "0.3.3" {
+		t.Fatal(got)
+	}
+	write("{")
+	if got = d.updateTargets(); len(got) != 1 {
+		t.Fatal(got)
 	}
 }

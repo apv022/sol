@@ -72,7 +72,7 @@ public class ConnectActivity extends Activity {
         if (caller == null) { fail("not_for_result", null); return; }
         if (caller.equals(getPackageName())) { fail("bad_request", null); return; }
         try {
-            cert = certOf(caller);
+            cert = certOf(getPackageManager(), caller);
             manifest = manifestOf(getIntent());
             appId = manifest.getString("id");
         } catch (Exception e) {
@@ -124,8 +124,7 @@ public class ConnectActivity extends Activity {
     }
 
     /** The SHA-256 of the package's original signing certificate (rotation keeps it). */
-    private String certOf(String pkg) throws PackageManager.NameNotFoundException, NoSuchAlgorithmException {
-        PackageManager pm = getPackageManager();
+    static String certOf(PackageManager pm, String pkg) throws PackageManager.NameNotFoundException, NoSuchAlgorithmException {
         Signature[] sigs;
         if (Build.VERSION.SDK_INT >= 28) {
             PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);

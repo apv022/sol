@@ -639,3 +639,33 @@ must have that parent and exactly the tested tree. Mismatch stops publication.
 Other callers without a proof retain the old test path. Run scripts/release/test
 with bash for the proof and fallback cases, or stop=check for unsigned hosted
 validation. Local make check, Android, 281 browser tests and actionlint passed.
+
+## Android Settings updater verification (Dec 16)
+
+APV installed signed 0.3.3 manually on the Pixel. Its current status cannot prove
+an upgrade. Reproduced the three "1 / unknown build version" rows on disposable
+Android 14 with the signed standalone APKs and versionless registrations. The
+host defaults missing registration versions to "1". Home now refreshes installed
+package versions on Check and Install. Only the registered package and original
+certificate may supply an Android external app version. Desktop stays unchanged.
+
+Android 14 x86_64 drill using a private TLS feed, isolated publisher and debug
+APK signer: Settings → Check → Install rejected an equal code. A higher code
+opened Android's source permission and Update confirmation, then upgraded
+0.3.4-beta.1 to beta.2 in place. After reopening, configuration, identity files,
+marker and all three registered app bindings were intact. Settings read Raygent
+0.3.4, Raychat 0.3.0 and SolCrypt 0.3.0 and verified their signed records as
+current. Passed make check, Android tests and 281 Firefox tests.
+- [ ] Pixel: from signed 0.3.3, check for the next patch inside Settings, install,
+  confirm in Android, reopen and verify pairing, settings, data and app versions.
+  Still test older standalone APK upgrades and a paired second device.
+
+## VPN and Brave on the Pixel (Dec 16, 9:10 screenshot)
+
+APV confirmed VPN on while Brave stalled at http://archlinux-4d53d408432ff9ac.sol:3690/
+with a black page. No final error, route table or listener evidence. Isolated
+Android-mode simulated TUN tests returned 200 by private IPv6 and .sol for an
+explicitly shared HTTP service. Unshared was unreachable and a stopped listener
+reset the connection. No connection to the live host.
+- [ ] Confirm active Sol VPN, peer reachability, listener on loopback and explicit
+  sharing of TCP 3690. Compare private IPv6 literal and .sol in Brave on the Pixel.

@@ -557,6 +557,7 @@ async function manualUpdate(id) {
   updateMessage = id ? 'Verifying the download…' : 'Checking GitHub Latest…';
   draw();
   try {
+    if (window.SolAndroid?.refreshUpdateVersions?.() === false) throw Error('Could not read installed Android versions.');
     if (!id) {
       updateRows = await admin.checkLatest();
       updateMessage = '';

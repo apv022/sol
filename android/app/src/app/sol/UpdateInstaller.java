@@ -15,6 +15,35 @@ import java.util.zip.ZipFile;
 
 /** Only a staged update for an existing package may reach Android's confirmation UI. */
 final class UpdateInstaller {
+    // The external manifest version may be the registration default "1" or
+    // stale after a Play/side-load update. Refresh only on a user action.
+    static synchronized boolean snapshot(Activity activity) {
+        PackageManager pm = activity.getPackageManager();
+        org.json.JSONObject versions = new org.json.JSONObject();
+        for (String id : new String[]{"raygent", "raychat", "solcrypt"}) {
+            String pkg = "app." + id;
+            try {
+                String name = pm.getPackageInfo(pkg, 0).versionName;
+                if (name != null) versions.put(pkg, new org.json.JSONObject()
+                        .put("version", name).put("cert", ConnectActivity.certOf(pm, pkg)));
+            } catch (PackageManager.NameNotFoundException | IllegalArgumentException ignored) {
+                // Not installed or unsupported signer. Never reuse an old entry.
+            } catch (Exception e) { return false; }
+        }
+        android.util.AtomicFile file = new android.util.AtomicFile(
+                new File(NodeService.dataDir(activity), "android-versions.json"));
+        FileOutputStream out = null;
+        try {
+            out = file.startWrite();
+            out.write(versions.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            file.finishWrite(out);
+            return true;
+        } catch (Exception e) {
+            if (out != null) file.failWrite(out);
+            return false;
+        }
+    }
+
     @SuppressWarnings("deprecation")
     static void open(Activity activity, String id, String hash) {
         try {

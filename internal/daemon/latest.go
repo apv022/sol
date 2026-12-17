@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -174,10 +175,27 @@ func selectUpdate(r identity.Release, repo, id, installed, platform string) (ide
 
 func (d *Daemon) updateTargets() map[string]string {
 	installed := map[string]string{"sol": Version}
+	// The shell refreshes this private snapshot before both check and install.
+	var packages map[string]struct{ Version, Cert string }
+	if AndroidShell() {
+		raw, err := os.ReadFile(filepath.Join(d.dir, "android-versions.json"))
+		if err == nil && json.Unmarshal(raw, &packages) != nil {
+			packages = nil
+		}
+	}
 	for _, a := range d.Apps() {
 		switch a.ID {
 		case "raychat", "solcrypt", "raygent":
-			installed[a.ID] = a.Version
+			if AndroidShell() && a.External {
+				binding, ok := d.Host.External(a.ID)
+				pkg, found := packages[a.Package]
+				if !ok || !found || a.Package != "app."+a.ID || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
+					continue
+				}
+				installed[a.ID] = pkg.Version
+			} else {
+				installed[a.ID] = a.Version
+			}
 		}
 	}
 	return installed
