@@ -9,6 +9,7 @@ import '/kit/qr.js';
 import { createAdmin } from '/admin.js';
 import { gridApps, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
+import { servicePanel } from '/solnet.js';
 import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -52,7 +53,7 @@ async function load(key) {
   } catch (e) { if (e.status !== 401) console.warn('load', key, e.message); }
 }
 const loadAll = () => Promise.all(KEYS.map(load));
-const EVENT_KEYS = { status: ['status'], person: ['people'], device: ['devices', 'status'], session: ['status'], app: ['apps'], inbox: ['inbox'], service: ['services'], onion: ['onions'], tunnel: ['tunnels'], theme: ['theme', 'wallpapers'] };
+const EVENT_KEYS = { status: ['status'], person: ['people'], device: ['devices', 'status'], session: ['status'], app: ['apps'], inbox: ['inbox'], service: ['services', 'status'], onion: ['onions'], tunnel: ['tunnels'], theme: ['theme', 'wallpapers'] };
 
 // ---------- helpers ----------
 
@@ -193,9 +194,11 @@ function renameDialog(title, current, run) {
 function deviceDialog(dev) {
   const me = dev.this;
   dialog(dev.name, html`<div class="form">
+    ${me ? '' : html`<button type="button" data-services>Services</button>`}
     <div class="list"><div data-item><span class="grow">Anchor<span class="row-sub">Stays on, so others can always reach your data</span></span><input type="checkbox" role="switch" data-k="anchor" ${dev.anchor ? raw('checked') : ''} aria-label="Anchor"></div>
     <div data-item><span class="grow">Can manage Sol<span class="row-sub">Admin devices add and remove devices and change your profile. It must be online to get the key.</span></span><input type="checkbox" role="switch" data-k="admin" ${dev.admin ? raw('checked') : ''} ${me ? raw('disabled') : ''} aria-label="Can manage Sol"></div></div>
     <div class="dlg-actions spread"><button type="button" class="danger" data-rm ${me ? raw('disabled') : ''}>Remove</button><span class="inline-actions"><button type="button" data-rename>Rename</button><button type="button" class="primary" data-ok>Done</button></span></div></div>`, (d, close) => {
+    d.querySelector('[data-services]')?.addEventListener('click', () => { close(); showServices(dev.id); });
     // A failed change (making an offline device an admin, say) puts the switch back.
     d.querySelectorAll('input[data-k]').forEach((i) => { i.onchange = () => act(async () => { try { await admin.updateDevice(dev.id, { [i.dataset.k]: i.checked }); } catch (e) { i.checked = !i.checked; throw e; } }, i.dataset.k === 'admin' ? (i.checked ? `${dev.name} can manage Sol` : `${dev.name} gives up its key when it next syncs; if it is lost or stolen, rotate your key with your backup words`) : null); });
     d.querySelector('[data-ok]').onclick = close;
@@ -452,12 +455,25 @@ function messageLink(p) {
   return '';
 }
 
+let directory = null;
+async function showServices(id) {
+  const current = directory = { id, state: 'loading', reachable: list(state.status?.solnet?.devices).find((d) => d.id === id)?.reachable };
+  draw();
+  const net = state.status?.solnet;
+  if (!net?.enabled || !list(net.devices).some((d) => d.id === id && d.online)) return;
+  let reply;
+  try { reply = await admin.solnetServices(id); } catch { reply = { state: 'unavailable' }; }
+  if (directory === current) { directory = { ...reply, id, reachable: current.reachable }; draw(); }
+}
+
 function devicesView() {
   const ds = list(state.devices);
   return html`<div class="page">${pageHead('Devices', html`<button class="primary" type="button" data-act="add-device">${ic('plus')}Add my device</button>`)}
     <div class="list">${ds.map((d) => html`<button data-item data-chevron type="button" data-act="device" data-id="${d.id}"><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
       <span class="grow"><span class="row-title">${d.name}</span><span class="row-sub"><span class="${d.online ? 'dot-online' : 'dot-off'}"></span>${d.online ? 'Online' : `Last seen ${relTime(d.last_seen)}`}</span></span>
-      ${d.this ? html`<span class="badge tint">This device</span>` : ''}${d.anchor ? html`<span class="badge">Anchor</span>` : ''}</button>`)}</div>
+      ${d.this ? html`<span class="badge tint">This device</span>` : ''}${d.anchor ? html`<span class="badge">Anchor</span>` : ''}</button>
+      ${d.this ? '' : html`<button data-item type="button" data-services-for="${d.id}" aria-expanded="${directory?.id === d.id}">${ic('link')}Services on ${d.name}</button>`}
+      ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, directory) : ''}`)}</div>
     <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
     ${solnetView((state.status || {}).solnet)}</div>`;
 }
@@ -481,7 +497,8 @@ function sharingView() {
   const svcs = list(state.services), tns = list(state.tunnels), onions = list(state.onions);
   const who = (id) => { const p = list(state.people).find((x) => x.id === id); return p ? nameOf(p) : id; };
   return html`<div class="page">${pageHead('Sharing', '', phoneQ.matches ? '#/settings' : '')}
-    <section class="section"><h3 class="group-title">Services I share</h3>${svcs.length ? html`<div class="list">${svcs.map((s) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${s.name}</span><span class="row-sub">Port ${s.port}${s.http ? ' · website' : ''} · ${list(s.people).length ? list(s.people).map(who).join(', ') : 'nobody yet'}</span></span><button class="danger" type="button" data-act="rm-service" data-id="${s.name}">Stop sharing</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">Nothing shared</div></div>`}
+    <div class="list section"><a data-item data-chevron href="#/devices">Solnet services on my other devices</a></div>
+    <section class="section"><h3 class="group-title">Services I share from this device</h3>${svcs.length ? html`<div class="list">${svcs.map((s) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${s.name}</span><span class="row-sub">Port ${s.port}${s.http ? ' · website' : ''} · ${list(s.people).length ? list(s.people).map(who).join(', ') : 'nobody yet'}</span></span><button class="danger" type="button" data-act="rm-service" data-id="${s.name}">Stop sharing</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">Nothing shared</div></div>`}
       <p class="group-footer"><button type="button" class="tinted" data-act="add-service">${ic('plus')}Share a service</button></p></section>
     <section class="section"><h3 class="group-title">Public onion services</h3>${onions.length ? html`<div class="list">${onions.map((o) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${o.name}</span><span class="row-sub">Port ${o.port} · ${o.address ? html`<code>${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}</code>` : 'getting its address from Tor…'}</span></span>${o.address ? html`<button type="button" data-act="copy-onion" data-id="${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}">Copy</button>` : ''}<button class="danger" type="button" data-act="rm-onion" data-id="${o.name}">Remove</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">None. Anyone with a public onion's address can reach it, contact or not.</div></div>`}
       <p class="group-footer"><button type="button" class="tinted" data-act="add-onion">${ic('plus')}Host on Tor</button></p></section>
@@ -501,14 +518,14 @@ const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], 
 function solnetView(network) {
   if (!network) return '';
   const on = network.enabled, devs = list(network.devices), svcs = list(network.services);
-  const routing = network.routing === 'system' ? 'Running: every program on this device reaches your devices by their .sol names.'
+  const routing = network.routing === 'system' ? 'System route active. Check the resolver below for .sol name support.'
     : network.routing === 'user' ? 'Running in user mode: programs reach your devices through the proxy below or sol nc.'
     : network.routing === 'error' ? `Not running: ${network.detail || 'the network stack did not start'}.` : '';
   const sysSub = !on ? 'Turn on Solnet to use system routing.' : network.routing === 'system' ? html`Interface <code>${network.interface}</code>, only <code>${network.prefix}</code>. Names: ${network.resolver || 'not set'}.`
     : network.system && network.system_error ? `Not running: ${network.system_error}`
     : 'Lets ssh, git and browsers reach your devices by .sol name with no proxy. Routes only your private network, never other traffic. Needs the system\'s permission once.';
   const reach = (d) => d.this ? 'Here' : d.reachable ? `Reachable over Solnet${d.path ? ` (${d.path})` : ''}`
-    : d.online ? 'Connected, but Solnet is off there' : 'Not connected';
+    : d.online ? 'Connected to Sol, no Solnet route' : 'Not connected';
   const row = (d) => {
     const cmd = solnetCommands(d.host, network.proxy);
     return html`<div data-item class="wrap solnet-dev"><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
@@ -531,7 +548,7 @@ function solnetView(network) {
     <div data-item><span class="grow">System routing<span class="row-sub wraps">${sysSub}</span></span>
       <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${!on ? raw('disabled') : network.routing === 'system' ? raw('checked') : ''}></div>
     ${on ? devs.map(row) : ''}</div>
-    ${on ? html`<h3 class="group-title">Shared services reachable over Solnet</h3><div class="list">${svcs.length
+    ${on ? html`<h3 class="group-title">Services shared from this device</h3><div class="list">${svcs.length
       ? svcs.map((v) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${v.name}</span><span class="row-sub">Port ${v.port}</span></span></div>`)
       : html`<div data-item class="muted">None. Your other devices reach only the services this device shares (for ssh: a service on port 22).</div>`}</div>
       <p class="group-footer"><a href="#/sharing">Manage shared services on the Sharing page</a></p>` : ''}
@@ -732,6 +749,12 @@ function paint() {
   shell.dataset.route = route.name;
   const top = main.scrollTop;
   const views = { home: homeView, people: () => (route.id ? personView(route.id) : peopleView()), apps: appsView, devices: devicesView, inbox: inboxView, sharing: sharingView, settings: settingsView };
+  if (directory) {
+    const net = state.status?.solnet;
+    const live = net?.enabled && list(net.devices).find((d) => d.id === directory.id && d.online);
+    if (!live) directory = { id: directory.id, state: 'inactive' };
+    else if (directory.state === 'inactive' || directory.reachable !== live.reachable) showServices(directory.id);
+  }
   render(main, views[route.name]());
   chrome();
   main.scrollTop = top;
@@ -822,6 +845,11 @@ async function setSetting(patch) {
 }
 
 document.addEventListener('click', (e) => {
+  const id = e.target.closest('[data-services-for]')?.dataset.servicesFor;
+  if (id) {
+    if (directory?.id === id) { directory = null; draw(); } else showServices(id);
+    return;
+  }
   const c = e.target.closest('[data-copy-solnet]');
   if (c) { copy(c.dataset.copySolnet); return; }
   const t = e.target.closest('[data-act],[data-set]');
@@ -872,6 +900,7 @@ document.addEventListener('change', (e) => {
 // Deep links that open a dialog: #/people/add, #/devices/add, #/settings/backup.
 const DEEP = { 'people/add': addPerson, 'devices/add': addDevice, 'settings/backup': backupFlow };
 function go() {
+  directory = null;
   route = parseRoute(location.hash);
   const deep = DEEP[route.name + '/' + route.id];
   if (deep) { history.replaceState(null, '', '#/' + route.name); route = parseRoute(location.hash); setTimeout(deep, 0); }
@@ -885,11 +914,12 @@ phoneQ.addEventListener('change', draw);
 let stream = null, wasDown = false;
 function connect() {
   stream = admin.events((type) => {
+    if (type === 'solnet-services' && directory) showServices(directory.id);
     for (const k of EVENT_KEYS[type] || []) load(k);
     if (type === 'theme') { load('themes'); swapThemeCss(); }
     if (type === 'inbox' || type === 'person') { /* counts live in the same state */ }
   }, {
-    onOpen: () => { if (wasDown) { wasDown = false; loadAll(); } },
+    onOpen: () => { if (wasDown) { wasDown = false; loadAll().then(() => { if (directory) showServices(directory.id); }); } },
     onError: async () => { wasDown = true; try { await admin.status(); } catch { /* 401 shows the locked screen */ } },
   });
 }

@@ -71,6 +71,7 @@ func solActions() ActionApp {
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "id", "online", "admin", "anchor", "last_seen"}},
 		{Name: "sol.solnet.status", Description: "Show this device's Solnet: routing (off, user, system), the SOCKS5 proxy, the shared services my devices reach over it, and every listed device with its address, .sol name and whether it is reachable",
 			Effect: sol.EffectRead, Input: &sol.Schema{Type: "object"}},
+		{Name: "sol.solnet.services", Description: "List the Solnet registrations of one of my paired devices by device ID", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{"device": {Type: "string"}}}},
 		{Name: "sol.solnet.set", Description: "Turn Solnet (my devices' private network) on or off on this device, set the port of its SOCKS5 proxy on 127.0.0.1 (0 turns the proxy off), and turn system routing on or off (an interface for only my /48 and a .sol resolver, so every program reaches my devices by name; it needs the OS's permission once). Turning it on exposes nothing new: my devices reach only the ports of my shared services (sol service)",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents,
 			Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{
@@ -287,6 +288,8 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		res = d.Devices()
 	case "sol.solnet.status":
 		res = d.solnetStatus()
+	case "sol.solnet.services":
+		res = d.readDirectory(ctx, args["device"])
 	case "sol.solnet.set":
 		var on *bool
 		var proxy *int

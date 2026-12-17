@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -399,6 +400,10 @@ func TestSolnetContactRefused(t *testing.T) {
 	if !ok {
 		t.Fatal("no session")
 	}
+	if resp, err := ss.HTTPClient().Get("http://peer" + sold.SolnetPath + "/services"); err == nil {
+		resp.Body.Close()
+		t.Fatal("contact received a response from sibling directory")
+	}
 	conn, err := ss.Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -509,4 +514,56 @@ func TestSolnetDevicesStatusIsPushed(t *testing.T) {
 	pushed("sibling turned Solnet off", false)
 	solnetCall(t, b, "sol.solnet.set", map[string]any{"state": "on"})
 	pushed("sibling turned Solnet on again", true)
+}
+
+// Discover and open an explicitly registered website without contact grants.
+func TestSolnetSiblingServices(t *testing.T) {
+	a := startNode(t, sold.InitOptions{Name: "Alice", Device: "Homelab"}, nil)
+	b := joinNode(t, a, nil)
+	waitSession(t, b, a)
+	solnetCall(t, b, "sol.solnet.set", map[string]any{"state": "on"})
+	read := func() (string, []sold.Service) {
+		var result struct {
+			State    string
+			Services []sold.Service
+		}
+		if err := admin(t, b)("POST", "/admin/v1/actions/call", map[string]any{"action": "sol.solnet.services", "args": map[string]string{"device": a.DeviceID()}}, &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.State, result.Services
+	}
+	eventually(t, "remote Solnet off", func() bool { x, _ := read(); return x == "off" })
+	solnetCall(t, a, "sol.solnet.set", map[string]any{"state": "on"})
+	eventually(t, "paired route", func() bool { return reachable(t, b, a.DeviceID()) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "fixture") }))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	if x, s := read(); x != "ready" || len(s) != 0 {
+		t.Fatal(x, s)
+	}
+	if err := admin(t, a)("POST", "/admin/v1/services", sold.Service{Name: "studio", Port: port, HTTP: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	x, s := read()
+	if x != "ready" || len(s) != 1 || s[0].Port != port || !s[0].HTTP || s[0].Name != "studio" {
+		t.Fatal(x, s)
+	}
+	host, _ := self(t, a)
+	c, err := ncDial(b, host, s[0].Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	io.WriteString(c, "GET / HTTP/1.0\r\nHost: "+host+"\r\n\r\n")
+	data, err := io.ReadAll(c)
+	if err != nil || !bytes.HasSuffix(data, []byte("fixture")) {
+		t.Fatal(err, string(data))
+	}
+	if err := admin(t, a)("DELETE", "/admin/v1/services/studio", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if x, s := read(); x != "ready" || len(s) != 0 {
+		t.Fatal(x, s)
+	}
 }

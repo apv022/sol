@@ -523,6 +523,10 @@ func (ps *portShare) peerPush(w http.ResponseWriter, r *http.Request) {
 	}
 	ps.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
+	// An accepted offer invalidates the open directory. Never add ports to contact offers.
+	if p.Relation == session.Self && p.Person.Equal(ps.d.Keyring.Person()) {
+		ps.d.emit("solnet-services", struct{}{})
+	}
 	if p.Relation == session.Contact {
 		ps.d.API.PersonChanged(pid)
 	}

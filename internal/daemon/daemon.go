@@ -509,6 +509,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	peerMux.HandleFunc("GET "+ServicePath+"{name}", func(w http.ResponseWriter, r *http.Request) { d.ports.peerService(w, r) })
 	peerMux.HandleFunc("POST "+ServicesPushPath, func(w http.ResponseWriter, r *http.Request) { d.ports.peerPush(w, r) })
 	peerMux.HandleFunc("POST "+UnpairPath, d.peerUnpair)
+	peerMux.HandleFunc("GET "+SolnetPath+"/services", d.peerDirectory)
 	peerMux.HandleFunc("GET "+SolnetPath, d.peerSolnet)
 	d.transports = d.newTransports(cfg.Transports)
 	d.addBLE()

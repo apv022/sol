@@ -302,6 +302,7 @@ The caller's verified person, device and relation (`self` or `contact`) are know
 | `POST /p/dial` `{app, path}` | self, contacts (the app decides by the caller headers; `path` never under `/_sol/`) | upgrade to a raw stream into that app |
 | `GET /p/service/{name}` | per sharing | upgrade to a raw stream into a shared local port (port sharing) |
 | `POST /p/services` | self, contacts | the services this device offers the caller, `{"services":[{name,http}]}`; pushed when the session comes up and whenever the list changes (port sharing) |
+| `GET /p/solnet/services` | self only, caller on the current signed device list | explicit Solnet registrations, 204 if Solnet is off, older nodes return 404 |
 | `GET /p/solnet` | self only, both ends with Solnet on, the caller on my current signed list | upgrade to a one-way Solnet packet stream (below); anything else is closed without a byte |
 | `GET /p/ui/{app}/{path}` | per sharing (any feed of the app shared with the caller; self always) | the app's UI, caller headers attached, for `http://<app>.<petname>.localhost` (API.md §10); `/_sol/` is never passed |
 | `POST /p/unpair` | contacts | the caller unpaired me: I drop them as a contact too |
@@ -309,6 +310,12 @@ The caller's verified person, device and relation (`self` or `contact`) are know
 | `GET /p/presence` | self, contacts | stream: online status, which apps are shared with the caller |
 
 ### Solnet packet stream (design/SOLNET.md)
+
+`GET /p/solnet/services` returns `{"state":"ready","services":[{"name":"studio","port":3690,"http":true}]}`.
+The requester uses an existing authenticated sibling session and checks membership again
+before accepting up to 256 unique service names in 64 KiB. It builds addresses from its
+own signed directory. No peer URL, contact list, credentials or listener health is conveyed.
+A sibling's accepted service offer invalidates the open view. No access grant changes.
 
 `GET /p/solnet` with `Connection: Upgrade` and `Upgrade: sol-stream` opens the caller's packet
 stream to the callee. The callee answers `101 Switching Protocols` and from then on only reads;

@@ -88,6 +88,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     themeSettings: (s) => post('theme/settings', s),
     notifications: () => get('notifications'),
     setNotifications: (desktop) => post('notifications', { desktop }),
+    solnetServices: (device) => post('actions/call', { action: 'sol.solnet.services', args: { device } }),
     setSolnet: (enabled) => post('actions/call', { action: 'sol.solnet.set', args: { state: enabled ? 'on' : 'off' } }),
     /** Sets the Solnet SOCKS5 proxy port on 127.0.0.1 (0 turns it off). */
     setSolnetProxy: (port) => post('actions/call', { action: 'sol.solnet.set', args: { proxy: port } }),
@@ -125,7 +126,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
      * itself. Returns the EventSource so the caller can close it.
      */
     events(onEvent, { onError, onOpen } = {}) {
-      const types = ['status', 'person', 'device', 'session', 'app', 'inbox', 'service', 'tunnel', 'theme'];
+      const types = ['status', 'person', 'device', 'session', 'app', 'inbox', 'service', 'solnet-services', 'tunnel', 'theme'];
       const src = new (ES || globalThis.EventSource)(base + '/events', { withCredentials: true });
       for (const t of types) {
         src.addEventListener(t, (e) => {

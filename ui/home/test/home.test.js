@@ -294,3 +294,51 @@ test('Sol marks inherit the existing tint in either scheme or with a custom acce
     assert.deepEqual(fills(), ['rgb(220, 20, 60)', 'rgb(220, 20, 60)']);
   } finally { frame.remove(); }
 });
+
+import { servicePanel } from '../solnet.js';
+import { render } from '/sol.js';
+
+test('Devices → Services opens only verified HTTP addresses on routed desktop and phone', () => {
+  const peer = { id: 'd', name: 'Homelab', host: 'homelab-0123456789abcdef.sol', online: true, reachable: true };
+  const net = { enabled: true, devices: [peer], routing: 'system' };
+  const svc = { name: 'studio', port: 3690, http: true, url: 'https://untrusted.invalid/' };
+  const box = document.createElement('div');
+  const paint = (state = 'ready', services = [svc]) => render(box, servicePanel(peer, net, { state, services }));
+  for (const [width, resolver] of [[390, 'vpn'], [1280, 'systemd-resolved']]) {
+    box.style.width = width + 'px';
+    net.resolver = resolver;
+    paint();
+    assert.equal(box.querySelector('a').href, 'http://' + peer.host + ':3690/');
+    assert.equal(box.querySelector('button').dataset.copySolnet, peer.host + ':3690');
+  }
+  for (const state of ['off', 'unsupported', 'loading', 'unavailable']) {
+    paint(state);
+    assert.equal(box.querySelector('a'), null);
+    assert.ok(box.textContent.trim());
+  }
+  paint('ready', []);
+  assert.ok(box.textContent.includes('No services'));
+  peer.online = false;
+  paint();
+  assert.ok(box.textContent.includes('offline'));
+  peer.online = true;
+  for (const patch of [{ http: false }, { port: 0 }, { port: '80/evil' }]) {
+    paint('ready', [{ ...svc, ...patch }]);
+    assert.equal(box.querySelector('a'), null);
+  }
+  peer.reachable = false;
+  paint();
+  assert.equal(box.querySelector('a'), null);
+  peer.reachable = true;
+  net.resolver = 'not set';
+  paint();
+  assert.equal(box.querySelector('a'), null);
+  net.routing = 'user';
+  net.resolver = 'vpn';
+  paint();
+  assert.equal(box.querySelector('a'), null);
+  assert.ok(box.textContent.includes('sol nc'));
+  peer.host = 'evil.invalid/#';
+  paint();
+  assert.equal(box.querySelector('button'), null);
+});

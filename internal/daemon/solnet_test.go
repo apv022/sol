@@ -70,3 +70,11 @@ func TestSolnetHost(t *testing.T) {
 		t.Errorf("label too long: %q", got)
 	}
 }
+
+func TestSolnetInvalidServiceMetadata(t *testing.T) {
+	for _, rows := range []string{`null`, `[{"name":"bad/path","port":80}]`, `[{"name":"x","port":65536}]`, `[{"name":"x","port":0}]`, `[{"name":"x","port":80},{"name":"x","port":81}]`} {
+		if got := parseDirectory([]byte(`{"state":"ready","services":` + rows + `}`)); got.State != "unavailable" || len(got.Services) > 0 {
+			t.Fatal(got)
+		}
+	}
+}

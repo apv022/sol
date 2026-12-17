@@ -81,6 +81,7 @@ type solnetDevice struct {
 // solnetService is one of this device's shared services, reachable over Solnet from my other
 // devices.
 type solnetService struct {
+	HTTP bool   `json:"http"`
 	Name string `json:"name"`
 	Port int    `json:"port"`
 }
@@ -638,7 +639,7 @@ func (sn *solnetNet) syncPorts(svcs []Service) {
 			continue
 		}
 		want[s.Port] = true
-		list = append(list, solnetService{Name: s.Name, Port: s.Port})
+		list = append(list, solnetService{Name: s.Name, Port: s.Port, HTTP: s.HTTP})
 	}
 	sn.mu.Lock()
 	defer sn.mu.Unlock()
@@ -882,4 +883,108 @@ func closeWrite(c net.Conn) error {
 // decodeJSON decodes a small JSON body.
 func decodeJSON(r io.Reader, v any) error {
 	return json.NewDecoder(io.LimitReader(r, 64<<10)).Decode(v)
+}
+
+// Only registration metadata crosses the session. Neither contact ACLs nor
+// target URLs belong on this wire. A nil list is never a successful lookup.
+type serviceDirectory struct {
+	State    string          `json:"state"`
+	Services []solnetService `json:"services"`
+}
+
+func (d *Daemon) listedSibling(id string) bool {
+	b, err := d.Keyring.Bundle()
+	if err != nil || id == d.DeviceID() {
+		return false
+	}
+	for _, v := range b.Devices.Devices {
+		if identity.ID(v.Ref()) == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) peerDirectory(w http.ResponseWriter, r *http.Request) {
+	p, ok := session.PeerFrom(r.Context())
+	if !ok || p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(identity.ID(p.Device)) {
+		panic(http.ErrAbortHandler) // no response bytes to rejected peers
+	}
+	sn, _ := d.solnetNow()
+	if sn == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	list := []solnetService{}
+	sn.mu.Lock()
+	for _, s := range sn.svcs {
+		if !sn.closed && sn.open[s.Port] && !d.ownPort(s.Port) {
+			list = append(list, s)
+		}
+	}
+	sn.mu.Unlock()
+	sol.WriteJSON(w, http.StatusOK, serviceDirectory{"ready", list})
+}
+
+func (d *Daemon) readDirectory(ctx context.Context, id string) serviceDirectory {
+	failed := serviceDirectory{State: "unavailable"}
+	sn, _ := d.solnetNow()
+	ref, err := identity.ParseID(id)
+	if err != nil || sn == nil || !d.listedSibling(id) {
+		return failed
+	}
+	ss, ok := d.Sessions.Session(ref)
+	if !ok {
+		return serviceDirectory{State: "offline"}
+	}
+	p := ss.Peer()
+	if p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !p.Device.Equal(ref) {
+		return failed
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://peer"+SolnetPath+"/services", nil)
+	client := *ss.HTTPClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return failed
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		return serviceDirectory{State: "unsupported"}
+	case http.StatusNoContent:
+		return serviceDirectory{State: "off"}
+	case http.StatusOK:
+	default:
+		return failed
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
+	if err != nil || len(data) > 65536 || !d.listedSibling(id) {
+		return failed
+	}
+	if cur, _ := d.solnetNow(); cur != sn {
+		return failed
+	}
+	if cur, ok := d.Sessions.Session(ref); !ok || cur != ss {
+		return failed
+	}
+	return parseDirectory(data)
+}
+
+func parseDirectory(data []byte) serviceDirectory {
+	var out serviceDirectory
+	invalid := serviceDirectory{State: "unavailable"}
+	if json.Unmarshal(data, &out) != nil || out.State != "ready" || out.Services == nil || len(out.Services) > 256 {
+		return invalid
+	}
+	seen := map[string]bool{}
+	for _, s := range out.Services {
+		if !serviceNameRe.MatchString(s.Name) || s.Port < 1 || s.Port > 65535 || seen[s.Name] {
+			return invalid
+		}
+		seen[s.Name] = true
+	}
+	return out
 }

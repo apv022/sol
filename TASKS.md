@@ -319,6 +319,15 @@ Paired manager → fresh device passed twice for Graphite, dark/custom accent an
 
 ## Solnet (design/SOLNET.md)
 
+- [ ] Verify Devices → Homelab → Services on the physical Pixel and Arch laptop after both
+  endpoints update. Paired-device discovery, HTTP open over Solnet, removal, contact refusal
+  and simulated split DNS passed locally. Firefox at 1280 and 500 px followed Sharing →
+  Devices and refreshed on registration/removal without reloading. Pixel already opened
+  the corrected Ritbox URL. For Arch, compare Solnet routing and resolver with
+  `resolvectl status sol0` and `resolvectl query --type=AAAA <verified-host.sol>` once
+  ~sol split DNS is active. If that resolves, check Brave's DNS settings. A registration
+  does not prove a listener is running. No changes to routing or forwarding.
+
 Done: the directory, and user mode (2026-12-12): packets over existing sessions (`GET /p/solnet`,
 no protocol version change), the user-space stack (internal/solnet), the SOCKS5 proxy, `sol nc`,
 inbound forwarding only to `sol service` ports, status and the Devices page section. Tests:
