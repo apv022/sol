@@ -521,7 +521,9 @@ func TestSolnetSiblingServices(t *testing.T) {
 	a := startNode(t, sold.InitOptions{Name: "Alice", Device: "Homelab"}, nil)
 	b := joinNode(t, a, nil)
 	waitSession(t, b, a)
-	solnetCall(t, b, "sol.solnet.set", map[string]any{"state": "on"})
+	router := &fakeRouter{}
+	b.SetSolnetRouter(router)
+	sysCall(t, b, map[string]any{"state": "on", "system": "on"})
 	read := func() (string, []sold.Service) {
 		var result struct {
 			State    string
@@ -535,7 +537,13 @@ func TestSolnetSiblingServices(t *testing.T) {
 	eventually(t, "remote Solnet off", func() bool { x, _ := read(); return x == "off" })
 	solnetCall(t, a, "sol.solnet.set", map[string]any{"state": "on"})
 	eventually(t, "paired route", func() bool { return reachable(t, b, a.DeviceID()) })
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "fixture") }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/studio/", http.StatusFound)
+			return
+		}
+		io.WriteString(w, "fixture")
+	}))
 	defer server.Close()
 	port := server.Listener.Addr().(*net.TCPAddr).Port
 	if x, s := read(); x != "ready" || len(s) != 0 {
@@ -548,17 +556,24 @@ func TestSolnetSiblingServices(t *testing.T) {
 	if x != "ready" || len(s) != 1 || s[0].Port != port || !s[0].HTTP || s[0].Name != "studio" {
 		t.Fatal(x, s)
 	}
-	host, _ := self(t, a)
-	c, err := ncDial(b, host, s[0].Port)
+	// Simulate system routing without split DNS. Exercise ordinary browser
+	// redirect handling with a literal IP and only the isolated TUN as dialer.
+	_, addr := self(t, a)
+	target := net.JoinHostPort(addr, strconv.Itoa(s[0].Port))
+	client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, dest string) (net.Conn, error) {
+		if dest != target {
+			return nil, errors.New("unexpected redirect destination")
+		}
+		return router.net().DialContextTCPAddrPort(ctx, netip.MustParseAddrPort(dest))
+	}}}
+	resp, err := client.Get("http://" + target + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(5 * time.Second))
-	io.WriteString(c, "GET / HTTP/1.0\r\nHost: "+host+"\r\n\r\n")
-	data, err := io.ReadAll(c)
-	if err != nil || !bytes.HasSuffix(data, []byte("fixture")) {
-		t.Fatal(err, string(data))
+	data, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || string(data) != "fixture" || resp.Request.URL.String() != "http://"+target+"/studio/" {
+		t.Fatal(err, resp.Request.URL)
 	}
 	if err := admin(t, a)("DELETE", "/admin/v1/services/studio", nil, nil); err != nil {
 		t.Fatal(err)

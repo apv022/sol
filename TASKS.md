@@ -323,10 +323,16 @@ Paired manager → fresh device passed twice for Graphite, dark/custom accent an
   endpoints update. Paired-device discovery, HTTP open over Solnet, removal, contact refusal
   and simulated split DNS passed locally. Firefox at 1280 and 500 px followed Sharing →
   Devices and refreshed on registration/removal without reloading. Pixel already opened
-  the corrected Ritbox URL. For Arch, compare Solnet routing and resolver with
-  `resolvectl status sol0` and `resolvectl query --type=AAAA <verified-host.sol>` once
-  ~sol split DNS is active. If that resolves, check Brave's DNS settings. A registration
-  does not prove a listener is running. No changes to routing or forwarding.
+  the corrected Ritbox URL. Arch has working private IPv6 and no split DNS. With a
+  system route but no resolver the service name now links directly to the verified
+  bracketed IPv6 address. Firefox over the disposable Solnet SOCKS proxy followed
+  HTTP redirects for both address forms at both widths with HTTP permitted. Browser
+  HTTPS-only policy can block HTTP. A separate simulated TUN test covered the literal
+  route and redirect. User mode links to routing setup because existing tunnels select
+  by person and service, not device. No new forwarding or DNS settings.
+- Signed Latest 49980854683 stopped in TestStacks. A queued packet could reopen a
+  link before the test set its refusal gate. Setting the gate before Cut passed 50
+  race repetitions each at default concurrency and GOMAXPROCS=2.
 
 Done: the directory, and user mode (2026-12-12): packets over existing sessions (`GET /p/solnet`,
 no protocol version change), the user-space stack (internal/solnet), the SOCKS5 proxy, `sol nc`,

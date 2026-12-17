@@ -196,6 +196,12 @@ func TestStacks(t *testing.T) {
 		t.Fatalf("dial outside my network: %v", err)
 	}
 
+	// Set the gate before cutting. A queued TCP packet can reopen the link
+	// between Cut and the next Dial, yielding a stale successful Ensure
+	// while the far end is still closing that replacement stream.
+	p.mu.Lock()
+	p.refuse["b"] = true
+	p.mu.Unlock()
 	// Cut ends the open connection at once.
 	p.a.Cut("b", addrB)
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -204,9 +210,6 @@ func TestStacks(t *testing.T) {
 	}
 
 	// B refuses: A's Dial fails at once with a StreamError.
-	p.mu.Lock()
-	p.refuse["b"] = true
-	p.mu.Unlock()
 	p.b.Cut("a", addrA)
 	var se *StreamError
 	if _, err := p.a.Dial(ctx, netip.AddrPortFrom(addrB, 22)); !errors.As(err, &se) {

@@ -845,6 +845,12 @@ async function setSetting(patch) {
 }
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-route-setup]')) {
+    const toggle = $('main').querySelector('[data-solnet-system]');
+    toggle?.scrollIntoView({ block: 'center' });
+    toggle?.focus();
+    return;
+  }
   const id = e.target.closest('[data-services-for]')?.dataset.servicesFor;
   if (id) {
     if (directory?.id === id) { directory = null; draw(); } else showServices(id);
