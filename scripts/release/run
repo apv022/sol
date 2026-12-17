@@ -6,13 +6,15 @@ export GOWORK=off TZ=America/Los_Angeles
 r=${GITHUB_REPOSITORY#apv022/}
 case $r in sol|raygent|raychat|solcrypt) ;; *) exit 1;; esac
 base=$PWD/sol/scripts/release
-git config --global user.name github-actions[bot]
-git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+git config --global user.name APV
+git config --global user.email '200345005+apv022@users.noreply.github.com'
+# Public fetches need no credentials. Only pushes use the scoped CLI helper.
+git config --global credential.https://github.com.helper '!gh auth git-credential'
 export RELEASE_SHA=$GITHUB_SHA
 export STOP=${STOP:-publish}
 case $STOP in publish|draft) ;; *) exit 1;; esac
 current(){
- test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = "$RELEASE_SHA"
+ test "$(GH_TOKEN=$GH_TOKEN gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = "$RELEASE_SHA"
 }
 current
 : "${STORE_B64:?Missing Android signing store}" "${STORE_PASS:?Missing password}" "${STORE_ALIAS:?Missing alias}" "${CHANNEL_B64:?Missing publisher}"
@@ -21,33 +23,26 @@ if [[ $r == sol ]]; then
  : "${MOBILE_B64:?Missing mobile publisher}" "${MOBILE_TOKEN:?Missing subtree write token}"
  repos+=(sol-mobile)
  if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
-  # A queued event can supersede another. Refresh all changed pins together.
-  for app in sol-files sol-notes sol-tasks sol-calendar; do
-   pin=$(cd sol && go list -m -f '{{.Version}}' github.com/apv022/"$app")
-   old=${pin##*-}
-   new=$(gh api "repos/apv022/$app/commits/main" --jq .sha)
-   [[ $new == "$old"* ]] && continue
-   git clone -q "https://github.com/apv022/$app.git" "$app"
-   git -C "$app" merge-base --is-ancestor "$old" "$new"
-   git -C "$app" diff --quiet "$old" "$new" -- . ':!*.md' ':!docs/' ':!.github/' && continue
-   (cd sol && GOPROXY=direct go get "github.com/apv022/$app@$new")
-  done
-  if ! git -C sol diff --quiet -- go.mod go.sum; then
-   (cd sol && go mod tidy && git commit -m 'Refresh bundled app pins [skip release]' -- go.mod go.sum)
-   current
-   git -C sol push origin HEAD:main
-   RELEASE_SHA=$(git -C sol rev-parse HEAD)
-  fi
+  env -u STORE_B64 -u STORE_PASS -u STORE_ALIAS -u CHANNEL_B64 -u MOBILE_B64 -u MOBILE_TOKEN -u GH_TOKEN bash "$base/pins"
+  if git -C sol diff --quiet -- go.mod go.sum; then exit 0; fi
+  test "$(cd sol && sha256sum go.mod go.sum | sha256sum | cut -d' ' -f1)" = "${TESTED_PINS:?}"
+  git -C sol commit -m 'Refresh tested bundled app pins' -- go.mod go.sum
+  current
+  git -C sol push origin HEAD:main
+  RELEASE_SHA=$(git -C sol rev-parse HEAD)
  fi
 fi
 prior=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
 git -C "$r" merge-base --is-ancestor "$prior" HEAD
-if git -C "$r" diff --quiet "$prior" HEAD -- . ':!*.md' ':!docs/' ':!.github/' ':!scripts/release/'; then exit 0; fi
-top=$(git -C "$r" tag -l | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-IFS=. read -r major minor patch <<<"${top#v}"
-((++patch < 100)) || { patch=0; ((++minor)); }
-v=$major.$minor.$patch
-code=$((major*1000000+minor*10000+patch*100+99))
+if git -C "$r" diff --quiet "$prior" HEAD -- . ':!/*.md' ':!docs/**' ':!design/**' ':!*_test.go' ':!test/**' ':!android/test/**' ':!docs/' ':!.github/' ':!scripts/release/'; then exit 0; fi
+export EXPECTED_PRIOR=$prior
+for repo in "${repos[@]}"; do
+ test "$(gh api "repos/apv022/$repo/releases/latest" --jq .tag_name)" = "$prior"
+ git -C "$repo" tag -l
+ gh api --paginate "repos/apv022/$repo/releases?per_page=100" --jq '.[].tag_name'
+done > reserved-tags
+bash "$base/patch" "$prior" < reserved-tags > candidate
+read -r v code < candidate
 echo "Building $r $v after ${SECONDS}s setup"
 export TC=$RUNNER_TEMP/android SOL_BROWSER=$PWD/sol/scripts/test-firefox.sh RAYPASS_BROWSER=$(command -v google-chrome)
 export PATH=$ANDROID_HOME/build-tools/35.0.0:$PATH
@@ -57,8 +52,10 @@ ln -s "$JAVA_HOME" "$TC/jdk"
 ln -s "$ANDROID_HOME/platforms/android-35/android.jar" "$TC/android.jar"
 ln -s "$ANDROID_HOME/build-tools/35.0.0/lib/d8.jar" "$TC/r8.jar"
 for repo in "${repos[@]}"; do
- gh release download -R "apv022/$repo" -p '*.apk' -D "previous/$repo"
+ gh release download "$prior" -R "apv022/$repo" -p '*.apk' -D "previous/$repo"
 done
+# Do not export credentials to compilers, tests, browser or desktop packaging.
+export -n STORE_B64 STORE_PASS STORE_ALIAS CHANNEL_B64 MOBILE_B64 MOBILE_TOKEN GH_TOKEN
 time (cd sol; go build -o ../solbin ./cmd/sol; go build -o ../releasecheck ./cmd/releasecheck)
 build=build-sol
 if [[ $r != sol ]]; then
@@ -93,14 +90,14 @@ if [[ $r == sol ]]; then
  git -C sol-mobile fetch ../sol "$split"
  git -C sol-mobile merge --ff-only FETCH_HEAD
  test "$(git -C sol-mobile rev-parse HEAD)" = "$split"
- if [[ $STOP == publish ]]; then git -C sol-mobile push origin HEAD:main; fi
+ if [[ $STOP == publish ]]; then GH_TOKEN="$MOBILE_TOKEN" git -C sol-mobile push origin HEAD:main; fi
 fi
 phases=(stage promote)
 # A draft run stops at verified draft releases. It never tags and never promotes.
 if [[ $STOP == draft ]]; then phases=(stage); fi
 for phase in "${phases[@]}"; do
- time bash "$base/ship" "$r" "$v" "$phase"
+ time GH_TOKEN="$GH_TOKEN" bash "$base/ship" "$r" "$v" "$phase"
  if [[ $r == sol ]]; then
-  time env GH_TOKEN="$MOBILE_TOKEN" bash "$base/ship" sol-mobile "$v" "$phase"
+  time GH_TOKEN="$MOBILE_TOKEN" bash "$base/ship" sol-mobile "$v" "$phase"
  fi
 done

@@ -20,6 +20,14 @@ for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 wi
  sed "s/\"exec\": \"$r\"/\"exec\": \"$r$ext\"/" app.json >"$tmp/$r-app/app.json"
  cp ui/icon.svg "$tmp/$r-app/"
  if [ "$r" = raygent ];then
+ # Raygent's four native builders smoke-test these archives before signing.
+ voice="$tmp/$r-app/voice"
+ tar -xzf "../voices/voice-$target.tar.gz" -C "$tmp/$r-app" voice
+ test -x "$voice/whisper/whisper-cli"
+ test -x "$voice/piper/piper"
+ for model in ggml-tiny.en-q5_1.bin voice.onnx voice.onnx.json; do
+  test -s "$voice/$model"
+ done
  cp "$tmp/$r-app/$r" "$out/$r-$target"
  fi
  if [ "$r" = solcrypt ];then

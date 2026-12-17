@@ -13,6 +13,7 @@ test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" = 
 test "$r" = sol-mobile || test "$head" = "$RELEASE_SHA"
 ./releasecheck "$r" "$v" "dist/$r"
 prior=$(gh api repos/$repo/releases/latest --jq .tag_name)
+test "$prior" = "${EXPECTED_PRIOR:?}"
 test "$(printf '%s\n%s\n' "$prior" "$tag"|sort -V|tail -1)" = "$tag"
 test "$prior" != "$tag"
 if [[ $3 == stage ]]; then
@@ -41,11 +42,16 @@ fi
 test "$3" = promote
 test "$(cat "$r.previous")" = "$prior"
 test "$(git -C "$r" rev-list -n1 "$tag")" = "$head"
-python3 - "$r" <<'PY'
+# Re-read the remote draft and tag immediately before promotion.
+test "$(git -C "$r" ls-remote origin "refs/tags/$tag^{}" | cut -f1)" = "$head"
+id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$r.draft")
+gh api "repos/$repo/releases/$id" >"$r.draft"
+python3 - "$r" "$tag" <<'PY'
 import sys,json,hashlib,pathlib
 r=sys.argv[1]
 release=json.load(open(r+'.draft'))
-assert release['draft']
+assert release['draft'] and release['tag_name']==sys.argv[2]
+assert all(a['state']=='uploaded' for a in release['assets'])
 assets={a['name']:a['digest'] for a in release['assets'] if a['state']=='uploaded'}
 assert assets=={p.name:'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('dist',r).iterdir()}
 PY

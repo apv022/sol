@@ -2,15 +2,15 @@ name: Signed Latest
 on:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**', '.github/**', 'scripts/release/**']
+    paths-ignore: ['*.md', '**/TASKS.md', '**/AGENTS.md', '**/README.md', 'docs/**', 'design/**', '**/*_test.go', 'test/**', 'android/test/**', '.github/**', 'scripts/release/**']
   repository_dispatch:
     types: [bundle-changed]
   workflow_dispatch:
     inputs:
       stop:
-        description: 'publish, or draft to stop before promoting (drills)'
+        description: 'check without secrets, stage signed drafts, or publish'
         type: choice
-        options: [publish, draft]
+        options: [check, publish, draft]
         default: draft
 # Nothing by default. The release job asks only for what it uses.
 permissions: {}
@@ -18,8 +18,54 @@ concurrency:
   group: signed-latest
   cancel-in-progress: false
 jobs:
+  check:
+    if: github.repository == 'apv022/sol' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.actor == 'apv022'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    outputs:
+      pins: ${{ steps.plan.outputs.pins }}
+      changed: ${{ steps.plan.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: sol
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sol/go.mod
+          cache: false
+      - name: Check patch selection and resolve bundle
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash sol/scripts/release/test
+          prior=$(gh api repos/apv022/sol/releases/latest --jq .tag_name)
+          git -C sol merge-base --is-ancestor "$prior" HEAD
+          git -C sol tag -l | bash sol/scripts/release/patch "$prior"
+          if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
+            bash sol/scripts/release/pins
+            if git -C sol diff --quiet -- go.mod go.sum; then exit 0; fi
+          fi
+          if git -C sol diff --quiet "$prior" -- . ':!/*.md' ':!docs/' ':!design/' ':!*_test.go' ':!test/' ':!android/test/' ':!.github/' ':!scripts/release/'; then exit 0; fi
+          cd sol
+          echo "pins=$(sha256sum go.mod go.sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Test candidate without signing credentials
+        if: steps.plan.outputs.changed == 'true'
+        working-directory: sol
+        env:
+          SOL_NO_BROWSER: '1'
+        run: |
+          go mod verify
+          make check
+          bash android/test/run.sh
   release:
-    if: github.repository == 'apv022/sol' && github.ref_name == github.event.repository.default_branch && github.actor == 'apv022'
+    needs: check
+    if: needs.check.outputs.changed == 'true' && inputs.stop != 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     # The signing keys and the sol-mobile token are secrets of the protected `release`
@@ -40,17 +86,18 @@ jobs:
       - uses: actions/checkout@v6
         with:
           path: sol
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/checkout@v6
         with:
           repository: apv022/sol-mobile
-          token: ${{ secrets.SOL_MOBILE_TOKEN }}
           path: sol-mobile
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version-file: sol/go.mod
-          cache-dependency-path: '**/go.sum'
+          cache: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -59,6 +106,7 @@ jobs:
         run: '"${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Check, package, sign, verify draft and publish
         env:
+          TESTED_PINS: ${{ needs.check.outputs.pins }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           STOP: ${{ inputs.stop || 'publish' }}
           GH_TOKEN: ${{ github.token }}

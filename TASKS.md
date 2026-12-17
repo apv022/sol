@@ -618,3 +618,18 @@ Passed make check, browser-test, real daemon UI smoke and signed test upgrade 0.
 
 v0.3.0 db3a095 and generated Mobile f8f5fce are Latest. All four hosted CI jobs passed. Downloaded 8 + 3 assets and rechecked signatures, checksums and byte equality. The released Linux binary used the Home admin endpoints on a synthetic older Raygent manifest to install the real signed GitHub package. A second check reported current.
 The owner push workflow skips docs and unchanged trees, checks both drafts before promotion, and uses the existing Android and channel publishers. Local actionlint, bash syntax and packaging checks passed. Hosted signing is blocked pending ANDROID_STORE_B64, ANDROID_STORE_PASS, ANDROID_STORE_ALIAS, CHANNEL_KEY_B64, MOBILE_CHANNEL_KEY_B64 and SOL_MOBILE_TOKEN. The four bundle repos need SOL_DISPATCH_TOKEN. No keys uploaded. No hosted promotion exercised. Cross-repo promotion is sequential, so an interruption between GitHub API calls can leave different Latest versions.
+
+## Patch automation verification
+
+Signed Latest on main accepts stop=check (read-only), draft or publish. Bundle dispatch
+resolves canonical app heads, tests the exact module files before the release job and
+uses the built-in GitHub token for the pin commit to avoid another push run. Mobile
+remains a generated subtree. Both drafts must stage before promotion. GitHub has no
+atomic cross-repo promotion, so inspect both releases on interruption and reconcile
+a mismatch before another run. Stable tags and drafts reserve patch slots. Stop at .99.
+Local make check, Android tests, scripts/release/test and actionlint passed. Downloaded
+v0.3.2 passed releasecheck (8 + 3 assets), APKs identical, damaged APK rejected.
+- [ ] Before enabling signing, complete the Pixel gate above and review 78c66c0 (Notes
+  recorder and pin). The release environment exists without rules or secrets. Configure
+  the reviewer, branch and six secrets listed above. Each bundled app also lacks
+  SOL_DISPATCH_TOKEN scoped to Sol Contents write. Test the signed draft after approval.

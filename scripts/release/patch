@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Read reserved tags (including drafts and the paired mirror) from stdin.
+set -euo pipefail
+[[ $1 =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
+major=${BASH_REMATCH[1]}
+minor=${BASH_REMATCH[2]}
+patch=${BASH_REMATCH[3]}
+while read -r tag; do
+ [[ $tag =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || continue
+ [[ ${BASH_REMATCH[1]} == "$major" && ${BASH_REMATCH[2]} == "$minor" ]] || continue
+ if (( BASH_REMATCH[3] > patch )); then patch=${BASH_REMATCH[3]}; fi
+done
+(( ++patch < 100 && minor < 100 )) || { echo 'Android version range exhausted. Explicit version decision required.' >&2; exit 1; }
+echo "$major.$minor.$patch" "$((major*1000000+minor*10000+patch*100+99))"
