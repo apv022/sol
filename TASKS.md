@@ -16,6 +16,11 @@ APV's direction (Dec 17): install Sol once on Homelab, laptop and phone. In Sol 
 
 **App rule:** apps can release independently as Sol bundles and still open in the same Sol Mobile APK. Files, Notes, Tasks, Calendar, Gitbox and RayTube use the Sol launcher by default; use scoped native bridges where needed (for example, Notes recording). Keep existing SolCrypt, Raychat and Raygent APKs; a separate Android app is optional and should earn its own install with a distinct OS role or an independently useful experience (autofill, calling, or a real offline/lock-screen player). Let ordinary Raygent chat work from Sol without rebundling the runner. Ares should work through Sol by default; any standalone player is optional. Do not remove existing apps or APKs as part of this task.
 
+## Linux host restart drill
+
+- On disposable Linux amd64 loopback devices, TestReleasedRestart verified Sol's signed 0.3.8 and 0.3.9 records and binaries, rejected a wrong digest, upgraded to 0.3.9 and explicitly restored the retained 0.3.8 executable. Each restart required a new PID, the expected running version, unchanged device and person IDs, a retained app-data marker and the same paired client session reconnecting. To repeat, set `SOL_RESTART_FIXTURE` to an absolute directory containing `0.3.8/` and `0.3.9/`, each with `sol-channel.bin` and `sol-linux-amd64`. Run `go test -race -count=1 -run '^Test(ReleasedRestart|RejectedRestartImage)$' ./internal/daemon`.
+- TestRejectedRestartImage checks immediate restoration when Linux rejects the worker executable. Still open are automatic recovery after a worker starts but the new daemon fails its health check, and initiating the Sol upgrade from a paired phone. Keep remote daemon replacement disabled until recovery is proven.
+
 ## Current rollout checks against v0.3.6
 
 - **Release compatibility.** Both published channels passed releasecheck

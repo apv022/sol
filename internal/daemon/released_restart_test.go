@@ -1,0 +1,170 @@
+//go:build linux && amd64
+
+package daemon
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/apv022/sol/internal/channels"
+	"github.com/apv022/sol/internal/identity"
+)
+
+// TestReleasedRestart exercises the updater's swap and restart worker on private copies of
+// signed Linux binaries. A paired client has to regain a session with the original identity.
+// SOL_RESTART_FIXTURE contains {0.3.8,0.3.9}/{sol-channel.bin,sol-linux-amd64}.
+func TestReleasedRestart(t *testing.T) {
+	root := os.Getenv("SOL_RESTART_FIXTURE")
+	if root == "" {
+		t.Skip("set SOL_RESTART_FIXTURE to local signed Linux releases")
+	}
+	artifact := func(version string) (identity.Artifact, []byte) {
+		t.Helper()
+		dir := filepath.Join(root, version)
+		raw, err := os.ReadFile(filepath.Join(dir, "sol-channel.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := identity.ParseRelease(raw)
+		if err != nil || r.Version != version {
+			t.Fatalf("invalid record for %s: %v", version, err)
+		}
+		a, err := selectUpdate(r, "sol", "sol", "0.3.7", "linux-amd64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "sol-linux-amd64"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256(b)
+		if uint64(len(b)) != a.Size || !bytes.Equal(digest[:], a.SHA256) {
+			t.Fatal("unverified executable")
+		}
+		return a, b
+	}
+	old, previous := artifact("0.3.8")
+	next, candidate := artifact("0.3.9")
+	tmp := t.TempDir()
+	bin, blob := filepath.Join(tmp, "sol"), filepath.Join(tmp, "next")
+	if err := os.WriteFile(bin, previous, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blob, candidate, 0600); err != nil {
+		t.Fatal(err)
+	}
+	host := filepath.Join(tmp, "host")
+	initNode := func(dir, name string, join bool) {
+		t.Helper()
+		cfg := Config{UI: "127.0.0.1:0", Files: filepath.Join(dir, "files"), Transports: []TransportConfig{{Name: "clearnet", Listen: "127.0.0.1:0"}}}
+		if err := Init(dir, InitOptions{Name: "Alice", Device: name, Join: join, Config: cfg}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	initNode(host, "test-host", false)
+	if err := exec.CommandContext(t.Context(), bin, "start", "--dir", host).Run(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := exec.Command(bin, "stop", "--dir", host).Run(); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+	}()
+	before, err := Running(host)
+	if err != nil || before.Version != "0.3.8" {
+		t.Fatalf("initial version %q: %v", before.Version, err)
+	}
+	admin, err := Connect(host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var invite struct{ Link string }
+	if err = admin.Do(t.Context(), "POST", "/admin/v1/invite", map[string]bool{"join": true}, &invite); err != nil {
+		t.Fatal(err)
+	}
+	phone := filepath.Join(tmp, "phone")
+	initNode(phone, "phone", true)
+	client, err := Start(Options{Dir: phone, InProcessApps: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, _, err = client.Pair(t.Context(), invite.Link); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(host, "appdata", "test-state")
+	if err = os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(marker, []byte("kept"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	healthy := func(version string, oldPID int) int {
+		t.Helper()
+		for deadline := time.Now().Add(35 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			st, err := Running(host)
+			if err != nil || st.Version != version || st.PID == oldPID {
+				continue
+			}
+			if st.Me.Person.ID != before.Me.Person.ID || st.Me.Device.ID != before.Me.Device.ID {
+				t.Fatal("identity changed")
+			}
+			if data, e := os.ReadFile(marker); e != nil || string(data) != "kept" {
+				t.Fatal("lost app state")
+			}
+			for _, s := range st.PeerSessions {
+				if s.ID == client.DeviceID() {
+					t.Logf("paired session healthy on %s", version)
+					return st.PID
+				}
+			}
+		}
+		t.Fatalf("no fresh paired session on %s", version)
+		return 0
+	}
+	pid := healthy("0.3.8", 0)
+	if err = replaceSol(bin, blob, old, host); !errors.Is(err, channels.ErrTampered) {
+		t.Fatalf("expected digest rejection, got %v", err)
+	}
+	if b, err := os.ReadFile(bin); err != nil || !bytes.Equal(b, previous) {
+		t.Fatal("digest rejection changed the executable")
+	}
+	if err = replaceSol(bin, blob, next, host); err != nil {
+		t.Fatal(err)
+	}
+	pid = healthy("0.3.9", pid)
+	if err = replaceSol(bin, bin+".previous", old, host); err != nil {
+		t.Fatal(err)
+	}
+	healthy("0.3.8", pid)
+}
+
+// TestRejectedRestartImage verifies recovery when the OS cannot start the worker.
+// The synthetic artifact exercises only the swap primitive, after signature verification.
+func TestRejectedRestartImage(t *testing.T) {
+	dir := t.TempDir()
+	bin, blob := filepath.Join(dir, "sol"), filepath.Join(dir, "next")
+	if err := os.WriteFile(bin, []byte("original"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	bad := []byte("not an executable")
+	if err := os.WriteFile(blob, bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(bad)
+	artifact := identity.Artifact{SHA256: hash[:], Size: uint64(len(bad))}
+	err := replaceSol(bin, blob, artifact, dir)
+	var failed *os.PathError
+	if !errors.As(err, &failed) || failed.Op != "fork/exec" {
+		t.Fatalf("expected worker startup failure, got %v", err)
+	}
+	if data, err := os.ReadFile(bin); err != nil || string(data) != "original" {
+		t.Fatal("original executable was not restored")
+	}
+}
