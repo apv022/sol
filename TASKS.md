@@ -764,10 +764,14 @@ reset the connection. No connection to the live host.
   change to `localhost:7777` bookmarks. This is not a peer/service name.
 - Sol Mobile’s own Home link opens `http://home.sol` entirely inside the shell
   without proxy or DNS settings, and navigates to its authenticated localhost
-  UI. External Android browsers are not covered.
-- [ ] Wire a portless shortcut in direct OS/browser mode without
-  routing the administrative origin to any other device or requiring system
-  changes without approval. Keep the actual localhost UI as fallback.
+  UI. External Android browsers still need device validation.
+- [x] Direct `http://home.sol/` in Linux Firefox and Links. Enable Solnet and
+  System routing with the OS permission, and use the Solnet resolver for .sol.
+  A private host-only TCP stack at the resolver address redirects to localhost.
+  The ordinary local login checks still apply. A disposable Linux guest with a
+  real TUN, proxy disabled and its resolver pointed at Sol verified separate
+  browser sessions. Automatic systemd-resolved setup and browser DNS overrides
+  were outside that drill. Without .sol DNS, use the localhost UI.
 - The local Apps directory reads signed offers from channels already followed.
   Explicitly review the device, publisher and version before installation; a
   changed sequence is refused. A curated default public registry remains open. Add a publisher you trust with its signed channel link

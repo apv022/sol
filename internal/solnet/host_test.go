@@ -253,3 +253,41 @@ func TestHostGone(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestHomeOnlyOnHostTunnel(t *testing.T) {
+	p := newPair(t, func(c *Config) {
+		c.DNS = dnsAddr
+		c.Lookup = func(string) (netip.Addr, bool) { return addrB, true }
+		c.Home = func(c net.Conn) { _, _ = io.WriteString(c, "home") }
+	})
+	a := p.a.answer(query(1, "HOME.SOL", dnsTypeAAAA))
+	expected := dnsAddr.As16()
+	if !bytes.HasSuffix(a, expected[:]) {
+		t.Fatalf("wrong address %x", a)
+	}
+	for range 2 {
+		dev, netw, err := netstack.CreateNetTUN([]netip.Addr{addrA}, nil, MTU)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = p.a.AttachHost(&onceClose{Device: dev}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		c, err := netw.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(dnsAddr, 80))
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(time.Second))
+		b, err := io.ReadAll(c)
+		c.Close()
+		if err != nil || string(b) != "home" {
+			t.Fatalf("home: %s %v", b, err)
+		}
+		p.a.DetachHost()
+	}
+	if _, err := p.b.Dial(t.Context(), netip.AddrPortFrom(dnsAddr, 80)); err == nil {
+		t.Fatal("peer reached local redirect")
+	}
+}

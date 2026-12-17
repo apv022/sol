@@ -102,7 +102,9 @@ func (s *Stack) answer(q []byte) []byte {
 		return reply(q, end, rcodeRefused, nil)
 	}
 	var addr netip.Addr
-	if s.cfg.Lookup != nil {
+	if lname == "home.sol" && s.cfg.Home != nil && s.cfg.DNS.IsValid() {
+		addr, ok = s.cfg.DNS, true
+	} else if s.cfg.Lookup != nil {
 		addr, ok = s.cfg.Lookup(lname)
 	} else {
 		ok = false

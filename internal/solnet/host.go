@@ -34,6 +34,7 @@ var ErrHostAttached = errors.New("solnet: a host interface is already attached")
 
 // host is an attached host interface.
 type host struct {
+	home tun.Device
 	dev  tun.Device
 	done chan struct{}
 	mu   sync.Mutex // serialises writes into dev
@@ -54,6 +55,12 @@ func (s *Stack) AttachHost(dev tun.Device) error {
 		return ErrHostAttached
 	}
 	h := &host{dev: dev, done: make(chan struct{}), buf: make([]byte, hostOffset+maxFrame)}
+	if s.cfg.Home != nil && s.cfg.DNS.IsValid() {
+		if err := s.attachHome(h); err != nil {
+			dev.Close()
+			return err
+		}
+	}
 	s.host = h
 	s.flows.reset()
 	s.wg.Add(1)
@@ -115,6 +122,9 @@ func (s *Stack) toHost(pkt []byte) *host {
 // readHost forwards what the host sends: to a device's stream, or to the resolver in the stack.
 func (s *Stack) readHost(h *host) {
 	defer s.wg.Done()
+	if h.home != nil {
+		defer h.home.Close()
+	}
 	defer func() {
 		// The interface went away (closed here, or by the OS: Android revoking the VPN):
 		// forget it, so status stops claiming system routing.
@@ -156,6 +166,10 @@ func (s *Stack) fromHost(h *host, pkt []byte) {
 		return // link-local chatter, another source: never leaves
 	}
 	if s.cfg.DNS.IsValid() && dst == s.cfg.DNS {
+		if h.home != nil && len(pkt) >= 60 && pkt[6] == protoTCP && binary.BigEndian.Uint16(pkt[42:44]) == 80 {
+			_, _ = h.home.Write([][]byte{append([]byte(nil), pkt...)}, 0)
+			return
+		}
 		s.query(h, pkt)
 		return
 	}

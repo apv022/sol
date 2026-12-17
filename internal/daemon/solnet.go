@@ -400,6 +400,11 @@ func (d *Daemon) solnetApply() {
 		sn.reroute(bundle)
 		st, err := solnet.New(solnet.Config{Addr: sn.addr, Prefix: netip.PrefixFrom(netip.AddrFrom16(sn.prefix), 48),
 			Route: sn.route, Open: d.solnetOpen, OnChange: d.emitStatus, Log: d.log,
+			Home: func(c net.Conn) {
+				if d.UIPort() > 0 {
+					serveSolnetHome(c, d.UIURL())
+				}
+			},
 			DNS: solnetDNS(sn.prefix), Lookup: sn.lookup, Upstream: sn.forwardDNS})
 		if err != nil {
 			d.snErr = "the network stack did not start: " + err.Error()
