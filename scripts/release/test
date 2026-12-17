@@ -1,9 +1,63 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-for script in build-sol prepare run ship standalone patch test pins; do bash -n "$script"; done
+for script in build-sol prepare run ship standalone patch test pins proof check-build; do bash -n "$script"; done
 test "$(bash patch v0.3.2 </dev/null)" = "0.3.3 30399"
 test "$(printf '%s\n' v0.4.0 v0.3.5 v0.3.4 v0.3.7-beta.1 | bash patch v0.3.2)" = "0.3.6 30699"
 test "$(bash patch v0.3.0 </dev/null)" = "0.3.1 30199"
 if bash patch v0.3.99 </dev/null; then exit 1; fi
 if bash patch beta </dev/null; then exit 1; fi
+
+proof_script=$PWD/proof
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/sol/scripts/release" "$tmp/bin"
+cp proof "$tmp/sol/scripts/release/"
+cd "$tmp/sol"
+git init -q
+git config user.name APV
+git config user.email 200345005+apv022@users.noreply.github.com
+touch go.mod go.sum src
+git add go.mod go.sum src scripts/release/proof
+git commit -qm base
+export GITHUB_REPOSITORY=apv022/sol GITHUB_RUN_ID=1 GITHUB_EVENT_NAME=push
+GITHUB_SHA=$(git rev-parse HEAD)
+export GITHUB_SHA RELEASE_SHA=$GITHUB_SHA
+reject() { if bash "$proof_script" verify >/dev/null 2>&1; then exit 1; fi; }
+unset TESTED_SOURCE
+reject
+TESTED_SOURCE=$(bash "$proof_script" capture)
+export TESTED_SOURCE
+bash "$proof_script" verify
+# Exercise the runner's decision with synthetic commands, without signing.
+cat > ../bin/go <<'MOCK'
+#!/bin/bash
+echo "${0##*/} $*"
+MOCK
+chmod +x ../bin/go
+ln -s go ../bin/make
+build_check() (cd .. && PATH="$PWD/bin:$PATH" bash "${proof_script%/*}/check-build" "$1")
+test "$(build_check sol)" = "go mod verify"
+fallback=$'go mod verify\ngo test ./...\nmake browser-test'
+test "$(TESTED_SOURCE= build_check sol 2>/dev/null)" = "$fallback"
+mkdir ../raychat
+test "$(build_check raychat 2>/dev/null)" = "$fallback"
+if TESTED_SOURCE=missing build_check sol; then exit 1; fi
+GITHUB_RUN_ID=2 reject
+echo changed >src
+reject
+: >src
+touch extra
+reject
+rm extra
+export GITHUB_EVENT_NAME=repository_dispatch
+echo pin >go.mod
+TESTED_SOURCE=$(bash "$proof_script" capture)
+git commit -qm pins
+RELEASE_SHA=$(git rev-parse HEAD)
+bash "$proof_script" verify
+echo wrong >go.sum
+reject
+git commit -qam wrong --amend
+RELEASE_SHA=$(git rev-parse HEAD)
+reject

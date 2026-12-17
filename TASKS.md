@@ -626,9 +626,16 @@ Local Firefox passed all 281 tests after pinning the Notes pointer test correcti
 8a4ce97 (no app payload change). Signed self-update passed on Linux. The CI Solnet
 race lost an inbound wake-up during a pending refusal. Reproduced before the fix,
 then passed both affected e2e tests 50 times under race with GOMAXPROCS=2, plus
-50 deterministic regression runs and make check. Run CI and stop=check manually on
-this commit to avoid publishing pending Notes recorder work.
-- [ ] Verify the Pixel flow above with Android confirmation and review the recorder
-  before publishing. Add SOL_MOBILE_TOKEN to Sol's release environment (fine-grained,
-  sol-mobile Contents write only) and SOL_DISPATCH_TOKEN to each bundle sender's
-  Actions secrets (Sol Contents write only). No signed draft or promotion tested.
+50 deterministic regression runs and make check.
+
+Signed Latest 49964376826 published Sol and Mobile v0.3.3 from 28c99fa after APV
+approval. Both APK digests match. Cross-repo tokens are configured through Jan 15,
+2027. A qualifying bundle push still needs end-to-end verification.
+- [ ] Verify the Pixel flow above with Android confirmation and check the recorder.
+
+Signed Latest now runs the full suite once without credentials. A successful job
+passes its run, event, base commit and tested Git tree to packaging. Bundle commits
+must have that parent and exactly the tested tree. Mismatch stops publication.
+Other callers without a proof retain the old test path. Run scripts/release/test
+with bash for the proof and fallback cases, or stop=check for unsigned hosted
+validation. Local make check, Android, 281 browser tests and actionlint passed.

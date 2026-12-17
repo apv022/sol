@@ -26,6 +26,7 @@ jobs:
       contents: read
     outputs:
       pins: ${{ steps.plan.outputs.pins }}
+      source: ${{ steps.tests.outputs.source }}
       changed: ${{ steps.plan.outputs.changed }}
     steps:
       - uses: actions/checkout@v6
@@ -55,14 +56,20 @@ jobs:
           echo "pins=$(sha256sum go.mod go.sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Test candidate without signing credentials
-        if: steps.plan.outputs.changed == 'true'
+        if: steps.plan.outputs.changed == 'true' || inputs.stop == 'check'
+        id: tests
         working-directory: sol
         env:
           SOL_NO_BROWSER: '1'
         run: |
+          export GOWORK=off
+          source_id=$(bash scripts/release/proof capture)
           go mod verify
           make check
           bash android/test/run.sh
+          make browser-test
+          test "$source_id" = "$(bash scripts/release/proof capture)"
+          echo "source=$source_id" >> "$GITHUB_OUTPUT"
   readiness:
     needs: check
     if: inputs.stop == 'check'
@@ -121,6 +128,7 @@ jobs:
         run: '"${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Check, package, sign, verify draft and publish
         env:
+          TESTED_SOURCE: ${{ needs.check.outputs.source || 'missing' }}
           TESTED_PINS: ${{ needs.check.outputs.pins }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           STOP: ${{ inputs.stop || 'publish' }}

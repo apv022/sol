@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Use only after the runner has unexported all signing credentials.
+set -euo pipefail
+r=$1
+if [[ $r == sol && -n ${TESTED_SOURCE:-} ]]; then
+ (cd sol && bash scripts/release/proof verify && go mod verify)
+else
+ time (cd "$r"; go mod verify && go test ./... && make browser-test)
+fi

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Called at the Sol checkout root. Only the successful check job supplies
+# TESTED_SOURCE through needs. Never accept a proof from a dispatch payload.
+set -euo pipefail
+test "${GITHUB_REPOSITORY:?}" = apv022/sol
+head=$(git rev-parse HEAD)
+case $1 in
+ capture)
+  test "$head" = "${GITHUB_SHA:?}"
+  if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
+   git add -- go.mod go.sum
+   git diff --cached --exit-code HEAD -- . ':!go.mod' ':!go.sum'
+  else
+   git diff --cached --exit-code HEAD
+  fi
+  ;;
+ verify)
+  test "$head" = "${RELEASE_SHA:?}"
+  git diff --cached --exit-code HEAD
+  if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
+   test "$(git show -s --format=%P HEAD)" = "${GITHUB_SHA:?}"
+   git diff --exit-code HEAD^ HEAD -- . ':!go.mod' ':!go.sum'
+  else
+   test "$head" = "${GITHUB_SHA:?}"
+  fi
+  ;;
+ *) exit 1 ;;
+esac
+git diff --quiet
+# Fresh runners only. Reject even ignored extras that could affect embedding.
+extra=$(git ls-files --others)
+test -z "$extra"
+tree=$(git write-tree)
+proof="${GITHUB_RUN_ID:?}:${GITHUB_EVENT_NAME:?}:$GITHUB_SHA:$tree"
+if [[ $1 == capture ]]; then
+ printf '%s\n' "$proof"
+else
+ test "$proof" = "${TESTED_SOURCE:?Missing successful Sol check}"
+fi
