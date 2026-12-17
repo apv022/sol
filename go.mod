@@ -6,7 +6,7 @@ require (
 	github.com/apv022/sol-calendar v0.0.0-20261217210519-ec0ef6679bb5
 	github.com/apv022/sol-files v0.0.0-20261217210531-07b97b3d67a3
 	github.com/apv022/sol-notes v0.0.0-20261217210522-ba151cb09f13
-	github.com/apv022/sol-tasks v0.0.0-20261214052709-80ceb5fa11a4
+	github.com/apv022/sol-tasks v0.0.0-20261217215258-4fbe2bfc9333
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
 )
 

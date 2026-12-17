@@ -4,8 +4,8 @@ github.com/apv022/sol-files v0.0.0-20261217210531-07b97b3d67a3 h1:tOmOHfrpCbtDnD
 github.com/apv022/sol-files v0.0.0-20261217210531-07b97b3d67a3/go.mod h1:ocv4HF7RjxDy8NFMXomuWbROU77Zn4y96aLcj8sk094=
 github.com/apv022/sol-notes v0.0.0-20261217210522-ba151cb09f13 h1:gYFjDp7PZdtIxq5A1D0NPATe+iGfnfKupYyRkpUm1u4=
 github.com/apv022/sol-notes v0.0.0-20261217210522-ba151cb09f13/go.mod h1:iKC9sQekFJMps8MyR6Q2xhW4lgxB15rJTU5jl+yRl9w=
-github.com/apv022/sol-tasks v0.0.0-20261214052709-80ceb5fa11a4 h1:dy0Sf5nICtBjfyDx6pJrdDiEesPS0l095pY8ec0cKxg=
-github.com/apv022/sol-tasks v0.0.0-20261214052709-80ceb5fa11a4/go.mod h1:0u770Ljht70IT6dxZYHHWrHyqdgNux0IqzuictHqmBM=
+github.com/apv022/sol-tasks v0.0.0-20261217215258-4fbe2bfc9333 h1:CLJBWC4j+5bAWel0f6vGbJcl3/qpu9WcAdw0sibTIkg=
+github.com/apv022/sol-tasks v0.0.0-20261217215258-4fbe2bfc9333/go.mod h1:0u770Ljht70IT6dxZYHHWrHyqdgNux0IqzuictHqmBM=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=
 github.com/google/btree v1.1.2/go.mod h1:qOPhT0dTNdNzV6Z/lhRX0YXUafgPLFUh+gZMl761Gm4=
 golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=
