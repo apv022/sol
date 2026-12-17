@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -63,8 +64,8 @@ func appTar(t *testing.T, version string, extra ...tarFile) []byte {
 	zw := gzip.NewWriter(&buf)
 	w := tar.NewWriter(zw)
 	files := append([]tarFile{
-		{"app.json", `{"id":"demo","name":"Demo","version":"` + version + `","exec":"run"}`},
-		{"run", "#!/bin/sh\nexit 0\n"},
+		{"app.json", `{"id":"demo","name":"Demo","version":"` + version + `","exec":"run","ui":"/","scopes":["people"]}`},
+		{"run", "#!/bin/sh\nexec \"$CHANNEL_TEST_BINARY\" -test.run '^TestChannelDemoProcess$'\n"},
 		{"VERSION", version},
 	}, extra...)
 	for _, f := range files {
@@ -123,6 +124,37 @@ func version(d *sold.Daemon, app string) string {
 	return ""
 }
 
+// TestChannelDemoProcess serves the signed test bundle as a real child of the host.
+func TestChannelDemoProcess(t *testing.T) {
+	if os.Getenv("CHANNEL_TEST_BINARY") == "" || os.Getenv("SOL_APP_LISTEN") == "" {
+		t.Skip("only runs inside the channel test bundle")
+	}
+	api, err := sol.FromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /write", func(w http.ResponseWriter, r *http.Request) {
+		caller := sol.CallerOf(r)
+		if !caller.Self || r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(os.Getenv("SOL_APP_DATA"), "saved"), []byte(caller.Device), 0600); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		fmt.Fprint(w, caller.Device)
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		v, _ := os.ReadFile("VERSION")
+		w.Write(v)
+	})
+	if err := sol.Serve(t.Context(), api, mux); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestChannels: a developer publishes app releases on their node's public onion; Alice follows
 // the channel from her laptop, which tells her phone through the internal feed while one of
 // them holds the Tor stream; she installs the app, an update is pushed and installed
@@ -130,6 +162,11 @@ func version(d *sold.Daemon, app string) string {
 // path-traversing releases are refused, an Android app gets a notice, and a mirror serves the
 // bytes once the onion is gone.
 func TestChannels(t *testing.T) {
+	exe, exeErr := os.Executable()
+	if exeErr != nil {
+		t.Fatal(exeErr)
+	}
+	t.Setenv("CHANNEL_TEST_BINARY", exe)
 	sold.ChannelRetryMin, sold.ChannelRetryMax = 50*time.Millisecond, 500*time.Millisecond
 	fake := faultnet.NewFakeTor(t.TempDir())
 	p := fake.Provider()
@@ -148,7 +185,7 @@ func TestChannels(t *testing.T) {
 	}))
 	defer mirror.Close()
 
-	dev := startTorNode(t, p, sold.InitOptions{Name: "Dev", Device: "ci"})
+	dev := startChanNode(t, p, mirror.Client(), sold.InitOptions{Name: "Dev", Device: "ci"}, nil)
 	laptop := startChanNode(t, p, mirror.Client(), sold.InitOptions{Name: "Alice", Device: "laptop"}, nil)
 	phone := startChanNode(t, p, mirror.Client(), sold.InitOptions{Join: true, Device: "phone"}, laptop)
 	waitSession(t, laptop, phone)
@@ -222,15 +259,109 @@ func TestChannels(t *testing.T) {
 	}
 	eventually(t, "exactly one device holding the stream", func() bool { l, v := streams(); return l == 1 && v == 1 })
 
-	// Install: pinned, policy auto.
-	if _, err := act(laptop, "sol.apps.install", map[string]string{"id": "demo"}); err != nil {
+	// A stale review must not install a different signed release.
+	staleOffer, _ := available(laptop, "demo")
+	if _, err := act(laptop, "sol.apps.install", map[string]string{"id": "demo", "channel": staleOffer.Channel, "seq": fmt.Sprint(staleOffer.Seq + 1)}); errCode(err) != "conflict" || version(laptop, "demo") != "" {
+		t.Fatalf("stale install: %v", err)
+	}
+	// A one-time install must leave automatic updates off.
+	phoneAdmin, err := sold.Connect(phone.Dir())
+	if err != nil {
 		t.Fatal(err)
+	}
+	endpoint := "/admin/v1/devices/" + laptop.DeviceID() + "/channel-apps"
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, map[string]any{"app": "demo", "channel": "test", "seq": 1}, nil); errCode(err) != "forbidden" {
+		t.Fatalf("non-admin phone managed a paired host: %v", err)
+	}
+	hostAdmin, err := sold.Connect(laptop.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantPath := "/admin/v1/devices/" + phone.DeviceID() + "/channel-app-grant"
+	var hostOffers []sold.AvailableApp
+	eventually(t, "paired host offers", func() bool {
+		return phoneAdmin.Do(ctx, "GET", endpoint, nil, &hostOffers) == nil && len(hostOffers) == 1
+	})
+	offer := hostOffers[0]
+	choice := map[string]any{"app": offer.ID, "channel": offer.Channel, "seq": offer.Seq}
+	review := map[string]any{"app": offer.ID, "channel": offer.Channel, "seq": offer.Seq, "preview": true}
+	var preview struct {
+		ID, Version, Channel string
+		Seq                  uint64
+		Scopes               []string
+	}
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, review, &preview); err != nil || preview.Channel != offer.Channel || preview.Seq != offer.Seq || preview.ID != "demo" || preview.Version != "0.1.0" || len(preview.Scopes) != 1 || preview.Scopes[0] != "people" || version(laptop, "demo") != "" {
+		t.Fatalf("signed preview: %+v, %v", preview, err)
+	}
+	review["seq"] = offer.Seq + 1
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, review, nil); errCode(err) != "conflict" {
+		t.Fatalf("stale preview: %v", err)
+	}
+	if err = phoneAdmin.Do(ctx, "POST", "/admin/v1/devices/"+laptop.DeviceID()+"/channel-app-grant", choice, nil); errCode(err) != "forbidden" {
+		t.Fatalf("non-admin could issue a grant: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err = hostAdmin.Do(ctx, "POST", grantPath, choice, nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, wrong := range []map[string]any{
+			{"app": offer.ID, "channel": offer.Channel, "seq": offer.Seq + 1},
+			{"app": offer.ID, "channel": "different", "seq": offer.Seq},
+			{"app": offer.ID, "channel": offer.Channel, "seq": offer.Seq, "update": true},
+		} {
+			if err = phoneAdmin.Do(ctx, "POST", endpoint, wrong, nil); errCode(err) != "forbidden" {
+				t.Fatalf("wrong scope accepted: %v", err)
+			}
+		}
+		if i == 0 {
+			if err = hostAdmin.Do(ctx, "DELETE", grantPath, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err = phoneAdmin.Do(ctx, "POST", endpoint, choice, nil); errCode(err) != "forbidden" {
+				t.Fatalf("revoked grant accepted: %v", err)
+			}
+		}
+	}
+	var receipt struct{ Policy string }
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, choice, &receipt); err != nil || receipt.Policy != sold.PolicyOff {
+		t.Fatalf("one-time install: %+v %v", receipt, err)
+	}
+	if _, err := act(laptop, "sol.apps.auto", map[string]string{"id": "demo", "policy": "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, choice, nil); errCode(err) != "forbidden" {
+		t.Fatalf("grant replay accepted: %v", err)
+	}
+	if v := version(phone, "demo"); v != "" {
+		t.Fatalf("install copied the app to the initiating device: %q", v)
 	}
 	if v := version(laptop, "demo"); v != "0.1.0" {
 		t.Fatalf("installed %q", v)
 	}
 	if _, err := act(laptop, "sol.apps.install", map[string]string{"id": "demo"}); errCode(err) != "conflict" {
 		t.Fatalf("installing twice: %v", err)
+	}
+
+	if err = phoneAdmin.Do(ctx, "GET", endpoint, nil, &hostOffers); err != nil || len(hostOffers) != 1 || !hostOffers[0].OwnerUI {
+		t.Fatalf("host launcher: %+v %v", hostOffers, err)
+	}
+	app, ok := strings.CutSuffix(strings.TrimPrefix(hostOffers[0].URL, "http://"), fmt.Sprintf(".localhost:%d/", phone.UIPort()))
+	if !ok || !strings.HasPrefix(app, "demo.") {
+		t.Fatalf("bad launch URL %q", hostOffers[0].URL)
+	}
+	openVersion := func(want string) {
+		eventually(t, "phone opens host version "+want, func() bool {
+			code, body := ui(t, phone, app, "GET", "/", "", "", nil)
+			return code == 200 && body == want
+		})
+	}
+	openVersion("0.1.0")
+	code, body := ui(t, phone, app, "POST", "/write", origin(phone, app), "", map[string]string{"Cookie": "fixture=1", "Authorization": "Bearer fixture", "Sol-Device": "forged"})
+	if code != 200 || body != phone.DeviceID() {
+		t.Fatalf("host action: %d %q", code, body)
+	}
+	if code, _ := ui(t, phone, app, "POST", "/_sol/v1/actions/call", origin(phone, app), "{}", nil); code != 404 {
+		t.Fatalf("bridge returned %d", code)
 	}
 
 	// An update is pushed and installed by itself.
@@ -247,6 +378,8 @@ func TestChannels(t *testing.T) {
 		t.Fatalf("app directory holds %q", dirOf())
 	}
 
+	openVersion("0.2.0")
+
 	// Rollback puts 0.1.0 back, and the update rolled back from is not reapplied.
 	if _, err := act(laptop, "sol.apps.rollback", map[string]string{"id": "demo"}); err != nil {
 		t.Fatal(err)
@@ -256,6 +389,12 @@ func TestChannels(t *testing.T) {
 	}
 	if out, err := act(laptop, "sol.apps.update", map[string]string{"id": "demo"}); err != nil || !strings.Contains(string(out), "up_to_date") {
 		t.Fatalf("update after rollback: %s %v", out, err)
+	}
+
+	openVersion("0.1.0")
+	saved, err := os.ReadFile(filepath.Join(laptop.Dir(), "appdata", "demo", "saved"))
+	if err != nil || string(saved) != phone.DeviceID() {
+		t.Fatalf("lost host data: %v", err)
 	}
 
 	// Ask: an Inbox approval; approving installs.
@@ -363,10 +502,45 @@ func TestChannels(t *testing.T) {
 	if err := devc.Do(ctx, "DELETE", "/admin/v1/channels/hosted/demo", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := act(laptop, "sol.apps.update", map[string]string{"id": "demo"}); err != nil {
-		t.Fatalf("update from the mirror: %v", err)
+	upgrade, _ := available(laptop, "demo")
+	update := map[string]any{"app": "demo", "channel": upgrade.Channel, "seq": upgrade.Seq, "update": true}
+	if err = hostAdmin.Do(ctx, "POST", grantPath, update, nil); err != nil {
+		t.Fatal(err)
 	}
+	update["preview"] = true
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, update, &preview); err != nil || preview.Version != "0.6.0" || version(laptop, "demo") != "0.3.0" {
+		t.Fatalf("mirror preview: %+v %v", preview, err)
+	}
+	delete(update, "preview")
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, update, nil); err != nil {
+		t.Fatalf("paired update from mirror: %v", err)
+	}
+	openVersion("0.6.0")
 	if version(laptop, "demo") != "0.6.0" {
 		t.Fatalf("from the mirror: %s", version(laptop, "demo"))
+	}
+
+	// A later paired client gets the very same origin without installing the binary.
+	secondLaptop := startChanNode(t, p, mirror.Client(), sold.InitOptions{Join: true, Device: "second-laptop"}, laptop)
+	waitSession(t, laptop, secondLaptop)
+	otherAdmin, err := sold.Connect(secondLaptop.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "second laptop discovers the updated app", func() bool {
+		var rows []sold.AvailableApp
+		if otherAdmin.Do(ctx, "GET", endpoint, nil, &rows) != nil {
+			return false
+		}
+		for _, row := range rows {
+			if row.ID == "demo" && row.Installed == "0.6.0" && row.URL == origin(secondLaptop, app)+"/" {
+				return true
+			}
+		}
+		return false
+	})
+	code, body = ui(t, secondLaptop, app, "POST", "/write", origin(secondLaptop, app), "", nil)
+	if code != 200 || body != secondLaptop.DeviceID() || version(secondLaptop, "demo") != "" {
+		t.Fatalf("second laptop: %d %q", code, body)
 	}
 }

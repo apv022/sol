@@ -318,16 +318,17 @@ type Options struct {
 
 // Daemon is one running device.
 type Daemon struct {
-	onApps  func([]apphost.MenuApp) // Options.OnApps
-	menuMu  sync.Mutex
-	menuKey string // the last app set OnApps was given
-	dir     string
-	cfg     Config
-	opt     Options
-	notes   notifyBook // inbox items already notified (notify.go)
-	log     *slog.Logger
-	ctx     context.Context
-	cancel  context.CancelFunc
+	onApps          func([]apphost.MenuApp) // Options.OnApps
+	menuMu          sync.Mutex
+	menuKey         string // the last app set OnApps was given
+	dir             string
+	pairedAppGrants sync.Map // device ID -> one host-local, exact release approval
+	cfg             Config
+	opt             Options
+	notes           notifyBook // inbox items already notified (notify.go)
+	log             *slog.Logger
+	ctx             context.Context
+	cancel          context.CancelFunc
 
 	shutdown     chan struct{} // closed by POST /admin/v1/shutdown (sol stop)
 	resetToken   string        // set by POST /admin/v1/reset; guarded by mu
@@ -508,6 +509,9 @@ func Start(o Options) (_ *Daemon, err error) {
 	peerMux.Handle(blobnet.Path, d.Blobnet)
 	peerMux.HandleFunc("GET "+ServicePath+"{name}", func(w http.ResponseWriter, r *http.Request) { d.ports.peerService(w, r) })
 	peerMux.HandleFunc("POST "+ServicesPushPath, func(w http.ResponseWriter, r *http.Request) { d.ports.peerPush(w, r) })
+	peerMux.HandleFunc("GET "+pairedAppsPath, d.peerApps)
+	peerMux.HandleFunc("POST "+pairedAppsPath, d.peerApps)
+	peerMux.HandleFunc("POST "+pairedAppsChanged, d.peerAppsChanged)
 	peerMux.HandleFunc("POST "+UnpairPath, d.peerUnpair)
 	peerMux.HandleFunc("POST "+SolnetPath+"/services", d.peerEditService)
 	peerMux.HandleFunc("GET "+SolnetPath+"/services", d.peerDirectory)
@@ -548,6 +552,7 @@ func Start(o Options) (_ *Daemon, err error) {
 		Log: d.log}); err != nil {
 		return nil, err
 	}
+	peerMux.HandleFunc(pairedAppUIPath, d.servePairedAppUI)
 	peerMux.Handle("/p/", d.API.PeerHandler())
 	if err := d.startNet(); err != nil {
 		return nil, err
@@ -571,7 +576,13 @@ func Start(o Options) (_ *Daemon, err error) {
 	if d.Host, err = apphost.New(apphost.Config{AppsDir: filepath.Join(o.Dir, "apps"),
 		DataDir: filepath.Join(o.Dir, "appdata"), RunDir: filepath.Join(d.runDir, "apps"), Files: files,
 		API: d.apiURL, Tokens: d.API, Builtins: o.Builtins, InProcess: o.InProcessApps, Exe: o.Exe,
-		Bridge: d.API.Handler(), Me: d.me, Anchor: d.anchor, Root: d.rootHandler(), Peer: d.peerHost, Sibling: http.HandlerFunc(d.siblingWebsite), Gate: d.appGate,
+		Bridge: d.API.Handler(), Me: d.me, Anchor: d.anchor, Root: d.rootHandler(), Peer: d.peerHost, Sibling: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if host, _, err := net.SplitHostPort(r.Host); err == nil && strings.HasSuffix(host, ".paired-app.localhost") {
+				d.pairedAppUI(w, r)
+				return
+			}
+			d.siblingWebsite(w, r)
+		}), Gate: d.appGate,
 		OnChange: d.appChanged, Log: d.log}); err != nil {
 		return nil, err
 	}

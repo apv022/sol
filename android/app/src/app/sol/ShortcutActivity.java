@@ -20,7 +20,7 @@ public class ShortcutActivity extends Activity {
         Intent in = getIntent();
         String id = Shortcuts.idOf(in.getData());
         if (id != null) {
-            try { startActivity(AppActivity.intent(this, id, in.getStringExtra(AppActivity.EXTRA_NAME))); }
+            try { startActivity(AppActivity.intent(this, id, in.getStringExtra(AppActivity.EXTRA_NAME), Shortcuts.hostOf(in.getData()))); }
             catch (RuntimeException ignored) { }
         }
         finish();

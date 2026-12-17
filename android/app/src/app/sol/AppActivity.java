@@ -26,6 +26,7 @@ public class AppActivity extends Activity {
 
     private SolWeb sw;
     private String id;
+    private String hostKey;
     private boolean shown;
     private final BroadcastReceiver readyReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { showApp(); }
@@ -33,8 +34,12 @@ public class AppActivity extends Activity {
 
     /** The intent that opens app id in its own task (name may be null). */
     static Intent intent(Context c, String id, String name) {
+        return intent(c,id,name,null);
+    }
+
+    static Intent intent(Context c, String id, String name, String host) {
         Intent i = new Intent(c, AppActivity.class).setAction(Intent.ACTION_VIEW)
-                .setData(Uri.parse("sol-app://" + id))
+                .setData(Uri.parse("sol-app://" + id + (host == null ? "" : "/" + host)))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_NEW_TASK);
         if (name != null) i.putExtra(EXTRA_NAME, name);
         return i;
@@ -44,6 +49,7 @@ public class AppActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         id = Shortcuts.idOf(getIntent().getData());
+        hostKey = Shortcuts.hostOf(getIntent().getData());
         if (id == null || !NodeService.initialised(this)) {
             // Not set up yet (or a broken shortcut): the Sol app knows what to do.
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -56,7 +62,7 @@ public class AppActivity extends Activity {
         sw = new SolWeb(this, root);
         sw.edgeToEdge();
         sw.build();
-        String name = Shortcuts.appName(this, id);
+        String name = hostKey == null ? Shortcuts.appName(this, id) : null;
         if (name == null) name = getIntent().getStringExtra(EXTRA_NAME);
         label(name == null ? id : name);
         registerReceiver(readyReceiver, new IntentFilter(NodeService.ACTION_READY), Context.RECEIVER_NOT_EXPORTED);
@@ -81,7 +87,7 @@ public class AppActivity extends Activity {
     private void showApp() {
         if (shown || sw == null || sw.web == null) return;
         shown = true;
-        sw.show(SolWeb.appUrl(id));
+        sw.show(hostKey == null ? SolWeb.appUrl(id) : "http://" + id + "." + hostKey + ".paired-app.localhost:" + NodeService.PORT + "/");
     }
 
     @Override

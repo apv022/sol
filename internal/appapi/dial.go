@@ -103,6 +103,9 @@ func (s *Server) dial(q req, w http.ResponseWriter, r *http.Request) (any, error
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), dialTimeout)
 	defer cancel()
+	if err := q.authorizeUse(); err != nil {
+		return nil, err
+	}
 	var stream net.Conn
 	var err error
 	me, dev := s.me()
@@ -112,6 +115,10 @@ func (s *Server) dial(q req, w http.ResponseWriter, r *http.Request) (any, error
 		stream, err = s.dialPeer(ctx, b)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := q.authorizeUse(); err != nil {
+		stream.Close()
 		return nil, err
 	}
 	conn, rw, err := http.NewResponseController(w).Hijack()
@@ -129,7 +136,7 @@ func (s *Server) dial(q req, w http.ResponseWriter, r *http.Request) (any, error
 	if rw.Reader.Buffered() > 0 {
 		c = &bufConn{Conn: conn, r: rw.Reader}
 	}
-	pipe(c, stream)
+	pipeRevocable(c, stream, q.revoked)
 	return nil, done
 }
 
@@ -201,4 +208,19 @@ func pipe(a, b net.Conn) {
 	}()
 	_, _ = io.Copy(b, a)
 	end()
+}
+
+// pipeRevocable closes both directions when the initiating app token is retired.
+func pipeRevocable(a, b net.Conn, revoked <-chan struct{}) {
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		select {
+		case <-revoked:
+			a.Close()
+			b.Close()
+		case <-finished:
+		}
+	}()
+	pipe(a, b)
 }

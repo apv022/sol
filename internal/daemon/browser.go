@@ -471,6 +471,8 @@ func (d *Daemon) sameUserAddrs(remote, local netip.AddrPort) bool {
 const AppCookie = "sol_app"
 
 // appHostRE matches the part of an app or peer origin's host before ".localhost".
+var pairedAppHostRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}\.[0-9a-f]{16}\.paired-app$`)
+
 var appHostRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}(\.[a-z0-9][a-z0-9-]{0,62})?$`)
 
 // safeNext returns p if it is a path on the same origin ("/..." but not "//..." or "/\..."),
@@ -534,7 +536,7 @@ func (d *Daemon) openApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub := r.URL.Query().Get("to")
-	if !appHostRE.MatchString(sub) {
+	if !appHostRE.MatchString(sub) && !pairedAppHostRE.MatchString(sub) {
 		sol.WriteError(w, sol.Errorf("bad_request", "bad app"))
 		return
 	}

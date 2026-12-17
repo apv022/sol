@@ -61,7 +61,18 @@ final class Shortcuts {
     static String idOf(Uri u) {
         if (u == null || !"sol-app".equals(u.getScheme())) return null;
         String id = u.getHost();
-        return validId(id) ? id : null;
+        return validId(id) && (u.getPath() == null || u.getPath().isEmpty() || hostOf(u) != null) ? id : null;
+    }
+
+    static boolean validHostKey(String key) {
+        return key != null && key.matches("[0-9a-f]{16}");
+    }
+
+    static String hostOf(Uri u) {
+        if (u == null) return null;
+        String path = u.getPath();
+        if (path == null || !path.startsWith("/") || !validHostKey(path.substring(1))) return null;
+        return path.substring(1);
     }
 
     /** What a shortcut fires: the trampoline, which opens the app's own task. */
@@ -142,6 +153,7 @@ final class Shortcuts {
             List<String> gone = new ArrayList<>();
             for (ShortcutInfo s : sm.getPinnedShortcuts()) {
                 String id = s.getId();
+                if (id.startsWith("host:")) continue; // the host origin reports offline/removal
                 if (ids.contains(id)) update.add(info(c, id, appName(c, id), 0));
                 else gone.add(id);
             }
@@ -213,6 +225,19 @@ final class Shortcuts {
             }
         }, "sol-pin").start();
         return true;
+    }
+
+    static boolean pinHosted(Activity a, String id, String host, String name) {
+        ShortcutManager sm = a.getSystemService(ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
+        String raw = name == null ? "" : name.trim();
+        String label = raw.isEmpty() ? id : raw.substring(0, Math.min(64, raw.length()));
+        Intent i = shortcutIntent(a, id, label).setData(Uri.parse("sol-app://" + id + "/" + host));
+        ShortcutInfo shortcut = new ShortcutInfo.Builder(a, "host:" + host + ":" + id)
+                .setShortLabel(label).setLongLabel(label).setIntent(i)
+                .setIcon(Icon.createWithAdaptiveBitmap(icon(a, id, label))).build();
+        try { return sm.requestPinShortcut(shortcut, null); }
+        catch (RuntimeException e) { return false; }
     }
 
     // ---- icons ----

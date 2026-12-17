@@ -11,6 +11,9 @@ APV's direction (Dec 17): install Sol once on Homelab, laptop and phone. In Sol 
 
 **One place to manage it:** use one Sol Settings → Apps & devices surface for install, update, permissions and removal. An app or device should tell APV where it runs, what version it has, what access it can use, and what to do if it is offline. Keep ordinary setup to one clear confirmation; optional grants stay off until needed and can be turned on or off from the same screen. Keep app-specific settings in that app, but show their link here rather than duplicating controls. VPN configuration belongs in the existing SolNet/Network settings, with status and Off together, not in a second setup wizard.
 
+**Working prototype:** targeted install and signed app update through paired admin sessions; host-specific private browser origins and launcher shortcuts. Default non-admin paired devices can list/open apps, but cannot manage code on another device. A host admin can instead approve one exact signed install or update for a paired phone for five minutes and revoke it before use; the phone gains no device admin role. Before confirmation the host verifies the signed artifact and previews its scopes, feed reads and folder access. Exact installs start with automatic updates off. TestChannels uses temporary daemons, a test publisher and a local mirror. A paired phone installs on the approved host and writes through its private UI. A rollback preserves the write, a phone-approved update uses the mirror, and a second laptop opens the updated app and writes without installing it. Still verify physical Pixel shortcuts, the complete browser confirmation flow and offline launcher persistence across restarts. Remote Sol self-upgrade remains gated on tested post-restart rollback; local updater's retained backup alone is not a health guarantee.
+- [ ] **Enforce app grants beyond the browser.** App-token retirement closes existing event and app-dial streams as well as denying new API calls. This is API enforcement only; same-user native processes still require OS containment before untrusted installs.
+
 **App rule:** apps can release independently as Sol bundles and still open in the same Sol Mobile APK. Files, Notes, Tasks, Calendar, Gitbox and RayTube use the Sol launcher by default; use scoped native bridges where needed (for example, Notes recording). Keep existing SolCrypt, Raychat and Raygent APKs; a separate Android app is optional and should earn its own install with a distinct OS role or an independently useful experience (autofill, calling, or a real offline/lock-screen player). Let ordinary Raygent chat work from Sol without rebundling the runner. Ares should work through Sol by default; any standalone player is optional. Do not remove existing apps or APKs as part of this task.
 
 ## Current rollout checks against v0.3.6
@@ -747,3 +750,20 @@ explicitly shared HTTP service. Unshared was unreachable and a stopped listener
 reset the connection. No connection to the live host.
 - [ ] Confirm active Sol VPN, peer reachability, listener on loopback and explicit
   sharing of TCP 3690. Compare private IPv6 literal and .sol in Brave on the Pixel.
+
+## Local Sol home address
+
+- In the existing Linux same-user SOCKS proxy (remote hostname resolution), open
+  `http://home.sol` to reach this device’s localhost Sol UI. It redirects to the
+  actual listening port and keeps the existing authentication. TestSolnetHomeProxy checks new daemon sessions with a same-user fixture and optional SOL_TEST_HOME_FIREFOX. No added port or
+  change to `localhost:7777` bookmarks. This is not a peer/service name.
+- Sol Mobile’s own Home link opens `http://home.sol` entirely inside the shell
+  without proxy or DNS settings, and navigates to its authenticated localhost
+  UI. External Android browsers are not covered.
+- [ ] Wire a portless shortcut in direct OS/browser mode without
+  routing the administrative origin to any other device or requiring system
+  changes without approval. Keep the actual localhost UI as fallback.
+- The local Apps directory reads signed offers from channels already followed.
+  Explicitly review the device, publisher and version before installation; a
+  changed sequence is refused. A curated default public registry remains open. Add a publisher you trust with its signed channel link
+  in the Apps directory or with `sol do sol.apps.follow --link …`.

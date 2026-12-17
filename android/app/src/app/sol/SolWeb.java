@@ -203,6 +203,15 @@ final class SolWeb {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
+                // The reserved home name is never fetched or handed to an external
+                // browser here. A user-initiated top-level link opens the actual
+                // local UI, keeping the authenticated localhost origin.
+                if ("home.sol".equalsIgnoreCase(u.getHost())) {
+                    if (HomeShortcut.allowed(u.toString(), r.getMethod(), r.isForMainFrame(), r.hasGesture())) {
+                        v.loadUrl(HOME);
+                    }
+                    return true;
+                }
                 if (isLocal(u) && ORIGIN_SUFFIX.equals(u.getHost()) && "/_sol/open".equals(u.getPath())) {
                     openApp(u); // an app origin asks the root to sign this WebView in there
                     return true;
@@ -692,7 +701,9 @@ final class SolWeb {
     private final class Bridge {
         private boolean local() {
             String u = pageUrl;
-            return u != null && isLocal(Uri.parse(u));
+            if (u == null) return false;
+            Uri uri = Uri.parse(u);
+            return isLocal(uri) && !uri.getHost().endsWith(".paired-app.localhost");
         }
 
         /** True inside the Android app: the page can hide what makes no sense here (Sign out). */
@@ -925,6 +936,14 @@ final class SolWeb {
             if (!local() || !Shortcuts.validId(appId) || !validPerson(personId)) return false;
             new Thread(() -> launchExternal(appId, personId), "sol-open-app").start();
             return true;
+        }
+
+        @android.webkit.JavascriptInterface
+        public boolean pinHostedApp(String appId, String hostKey, String label) {
+            String u = pageUrl;
+            if (!local() || u == null || !"localhost".equals(Uri.parse(u).getHost())
+                    || !Shortcuts.validId(appId) || !Shortcuts.validHostKey(hostKey)) return false;
+            return Shortcuts.pinHosted(act, appId, hostKey, label);
         }
 
         @android.webkit.JavascriptInterface

@@ -244,6 +244,9 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 	if err != nil {
 		return nil, err
 	}
+	if err := q.authorizeUse(); err != nil {
+		return nil, err
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -260,6 +263,11 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 	for {
 		batch, wake, closed := s.events.since(cur)
 		for _, ev := range batch {
+			select {
+			case <-q.revoked:
+				return nil, done
+			default:
+			}
 			cur = ev.n
 			if themeOnly && ev.kind != "theme" || !s.visible(ev, f) {
 				continue
@@ -281,6 +289,8 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 				return nil, done
 			}
 			_ = rc.Flush()
+		case <-q.revoked:
+			return nil, done
 		case <-r.Context().Done():
 			return nil, done
 		}

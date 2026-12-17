@@ -254,6 +254,20 @@ all work unchanged: `sol do sol.theme.list`, `sol do sol.theme.set --name graphi
 `sol do sol.theme.settings --density compact` (no arguments shows the settings). They run on this
 device only (`person` must be empty or me). An installed app may not use the id `sol`.
 
+Channel apps on paired hosts use a deliberately narrow separate admin endpoint:
+`GET /admin/v1/devices/{device}/channel-apps` fetches the target's followed release offers;
+`POST` acknowledges one exact offer with `app`, `channel` and its nonzero `seq`. Both
+ends confirm same-owner membership (admin or one-time grant for remote writes); no app or third party can supply a
+URL, shell command or raw package. The target resolves the release from its own followed
+channels and rejects a changed sequence before installing. Exact installs leave
+automatic updates off until separately enabled. A completed install is on that
+host only; these endpoints do not share the app or change its permissions. The
+optional `update` flag accepts only the host's installed channel and an exact current
+release through the existing app rollback path. Hosted UIs use per-app/per-host local
+origins inside the browser gate; an Android shortcut uses that same host identity.
+There is no general remote shell or implicit public web listener.
+
+
 ### Output hint: `columns`
 An action entry may carry `"columns": ["name","type","size","mtime"]`: the fields of each result
 row `sol do` shows as table columns, in that order. Without it the CLI shows the first five scalar
@@ -459,3 +473,20 @@ The new app never signs a second feed namespace. Remove the legacy registration 
 after checking an encrypted backup, recovery password and drained outboxes on every
 device. Keep the old installer, signer and local data. Roll back by stopping and
 removing the new registration and reauthorizing the old one. No grants transfer.
+
+
+### One-time paired host app approval
+
+On an admin host, `POST /admin/v1/devices/{device}/channel-app-grant`
+authorizes a listed same-person device to perform one install or update on
+this host. Body: `{"app":"demo","channel":"…","seq":1,"update":false}`.
+A review request posts the same choice with `preview: true` to `channel-apps`.
+The selected host checks the signed artifact and returns its manifest scopes,
+feed reads and folder access without running it or consuming a grant.
+The tuple must match a currently available signed offer for this host.
+The grant does not elevate device roles or authorize any other endpoint;
+it expires after five minutes, is not persisted, and is consumed atomically
+before the operation starts. A failed attempt after consumption requires a
+new approval. `DELETE` on the same endpoint revokes an unconsumed grant,
+without undoing an already started operation. This controls who can request
+installation; host binaries still require a trusted publisher.

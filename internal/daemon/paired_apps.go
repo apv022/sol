@@ -1,0 +1,324 @@
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/apv022/sol/internal/appapi"
+	"github.com/apv022/sol/internal/feeds"
+	"github.com/apv022/sol/internal/identity"
+	"github.com/apv022/sol/internal/session"
+	"github.com/apv022/sol/sdk/go/sol"
+)
+
+const pairedAppsPath = "/p/channel-apps"
+const pairedAppsChanged = pairedAppsPath + "/changed"
+const pairedAppUIPath = "/p/paired-app-ui/"
+
+type pairedAppChoice struct {
+	App     string `json:"app"`
+	Channel string `json:"channel"`
+	Seq     uint64 `json:"seq"`
+	Preview bool   `json:"preview,omitempty"`
+	Update  bool   `json:"update,omitempty"`
+}
+
+func (d *Daemon) pairedOffers() []AvailableApp {
+	rows := d.chans.Available()
+	for i := range rows {
+		app, ok := d.Host.Manifest(rows[i].ID)
+		rows[i].OwnerUI = ok && app.UI != "" && rows[i].Installed != ""
+	}
+	return rows
+}
+
+func (d *Daemon) applyPairedApp(ctx context.Context, c pairedAppChoice) (any, error) {
+	if c.App == "" || c.Channel == "" || c.Seq == 0 {
+		return nil, sol.Errorf("bad_request", "choose a specific app, publisher and release")
+	}
+	if c.Preview {
+		cs := d.chans
+		cs.fold()
+		r, ok := cs.latest(c.Channel, c.App)
+		if !ok || r.Seq != c.Seq {
+			return nil, sol.Errorf("conflict", "release changed, refresh the app list")
+		}
+		art, ok := pickArtifact(r)
+		if !ok {
+			return nil, noBuild(r)
+		}
+		var prev *appBinding
+		if c.Update {
+			b, ok := cs.binding(c.App)
+			if !ok || b.Channel != c.Channel || b.Seq >= c.Seq {
+				return nil, sol.Errorf("conflict", "no matching upgrade on this host")
+			}
+			prev = &b
+		}
+		return cs.applyRelease(ctx, r, art, prev, "", true, PolicyOff)
+	}
+	var out any
+	var err error
+	if c.Update {
+		out, err = d.chans.updateExpected(ctx, c.App, c.Channel, c.Seq, false)
+	} else {
+		out, err = d.chans.installExpected(ctx, c.App, c.Channel, c.Seq, false)
+	}
+	if err == nil {
+		go d.notifyPairedApps()
+	}
+	return out, err
+}
+
+// A grant is specific to this host, a paired device, and one operation on one
+// verified release. It is consumed before installation, and never persists.
+type pairedAppGrant struct {
+	Choice  pairedAppChoice
+	Expires time.Time
+}
+
+func (d *Daemon) setPairedAppGrant(device string, c *pairedAppChoice) error {
+	if !d.serviceAdmin(d.Keyring.DevicePublic()) {
+		return sol.Errorf("forbidden", "approve app management on this host's admin device")
+	}
+	ref, err := identity.ParseID(device)
+	if err != nil || identity.ID(ref) != device || device == d.DeviceID() || !d.listedSibling(device) {
+		return sol.Errorf("forbidden", "choose another of your paired devices")
+	}
+	if c == nil {
+		d.pairedAppGrants.Delete(device)
+		return nil
+	}
+	if c.Preview {
+		return sol.Errorf("bad_request", "only installs and updates need approval")
+	}
+	for _, row := range d.pairedOffers() {
+		if row.ID == c.App && row.Channel == c.Channel && row.Seq == c.Seq && row.Installable &&
+			(row.Installed != "") == c.Update && row.Installed != row.Version {
+			d.pairedAppGrants.Store(device, pairedAppGrant{Choice: *c, Expires: time.Now().Add(5 * time.Minute)})
+			return nil
+		}
+	}
+	return sol.Errorf("conflict", "that signed release is no longer available on this host")
+}
+
+func (d *Daemon) usePairedAppGrant(device string, c pairedAppChoice, now time.Time) bool {
+	v, ok := d.pairedAppGrants.Load(device)
+	if !ok {
+		return false
+	}
+	g := v.(pairedAppGrant)
+	if !now.Before(g.Expires) {
+		d.pairedAppGrants.CompareAndDelete(device, g)
+		return false
+	}
+	return c == g.Choice && d.pairedAppGrants.CompareAndDelete(device, g)
+}
+
+func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
+	p, ok := session.PeerFrom(r.Context())
+	if !ok || p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(identity.ID(p.Device)) {
+		panic(http.ErrAbortHandler)
+	}
+	if r.Method == http.MethodGet {
+		sol.WriteJSON(w, http.StatusOK, d.pairedOffers())
+		return
+	}
+	var c pairedAppChoice
+	body, err := io.ReadAll(io.LimitReader(r.Body, 2049))
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err != nil || len(body) > 2048 || dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
+		sol.WriteError(w, sol.Errorf("bad_request", "invalid app choice"))
+		return
+	}
+	if !c.Preview && !d.serviceAdmin(p.Device) && !d.usePairedAppGrant(identity.ID(p.Device), c, time.Now()) {
+		sol.WriteError(w, sol.Errorf("forbidden", "this host has not approved this exact release for your device"))
+		return
+	}
+	result, err := d.applyPairedApp(r.Context(), c)
+	if err != nil {
+		sol.WriteError(w, err)
+		return
+	}
+	sol.WriteJSON(w, http.StatusOK, result)
+}
+
+func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoice) (any, error) {
+	if target == d.DeviceID() {
+		if c == nil {
+			return d.pairedOffers(), nil
+		}
+		return d.applyPairedApp(ctx, *c)
+	}
+	ref, err := identity.ParseID(target)
+	if err != nil || !d.listedSibling(target) {
+		return nil, sol.Errorf("forbidden", "choose one of your paired devices")
+	}
+	ss, ok := d.Sessions.Session(ref)
+	if !ok {
+		return nil, sol.Errorf("unavailable", "host offline")
+	}
+	p := ss.Peer()
+	if p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !p.Device.Equal(ref) {
+		return nil, sol.Errorf("forbidden", "not your paired device")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	method := http.MethodGet
+	var data []byte
+	if c != nil {
+		method = http.MethodPost
+		data, _ = json.Marshal(c)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://peer"+pairedAppsPath, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := *ss.HTTPClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, sol.Errorf("unavailable", "could not confirm host response; check its apps before retrying")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && c == nil {
+		return nil, sol.Errorf("not_found", "host does not support app management; update Sol on the host")
+	}
+	if resp.StatusCode != http.StatusOK {
+		var failure struct {
+			Error struct{ Code, Message string }
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&failure) == nil && failure.Error.Code != "" {
+			return nil, sol.Errorf(failure.Error.Code, failure.Error.Message)
+		}
+		return nil, sol.Errorf("unavailable", "host refused app management")
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil || len(raw) > 1<<20 || !json.Valid(raw) {
+		return nil, sol.Errorf("unavailable", "invalid host response")
+	}
+	if c != nil {
+		return json.RawMessage(raw), nil
+	}
+	var rows []AvailableApp
+	if json.Unmarshal(raw, &rows) != nil {
+		return nil, sol.Errorf("unavailable", "invalid host app list")
+	}
+	for i := range rows {
+		rows[i].URL = ""
+		if rows[i].OwnerUI && feeds.ValidApp(rows[i].ID) {
+			rows[i].URL = "http://" + rows[i].ID + "." + websiteDevice(target) + ".paired-app.localhost:" + strconv.Itoa(d.UIPort()) + "/"
+		}
+	}
+	return rows, nil
+}
+
+// pairedAppUI proxies exactly one listed sibling's app on its own browser origin.
+func (d *Daemon) pairedAppUI(w http.ResponseWriter, r *http.Request) {
+	host, _, err := net.SplitHostPort(r.Host)
+	app, label, ok := strings.Cut(strings.TrimSuffix(host, ".paired-app.localhost"), ".")
+	if err != nil || !ok || !feeds.ValidApp(app) || len(label) != 16 || r.Method == http.MethodConnect || r.URL.IsAbs() {
+		http.NotFound(w, r)
+		return
+	}
+	if d.Host.ServeShared(w, r) {
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/_sol/") {
+		http.NotFound(w, r)
+		return
+	}
+	for _, device := range d.Devices() {
+		if device.This || websiteDevice(device.ID) != label || !d.listedSibling(device.ID) {
+			continue
+		}
+		ref, err := identity.ParseID(device.ID)
+		if err != nil {
+			break
+		}
+		ss, ok := d.Sessions.Session(ref)
+		if !ok {
+			break
+		}
+		peer := ss.Peer()
+		if peer.Relation != session.Self || !peer.Person.Equal(d.Keyring.Person()) || !peer.Device.Equal(ref) {
+			break
+		}
+		proxy := &httputil.ReverseProxy{
+			Rewrite: func(pr *httputil.ProxyRequest) {
+				pr.Out.URL = &url.URL{Scheme: "http", Host: "peer", Path: pairedAppUIPath + app + pr.In.URL.Path, RawQuery: pr.In.URL.RawQuery}
+				pr.Out.Host = "peer"
+				pr.Out.Header.Del("Cookie")
+				pr.Out.Header.Del("Authorization")
+			},
+			ModifyResponse: func(resp *http.Response) error {
+				resp.Header.Del("Set-Cookie")
+				resp.Header.Del("Content-Security-Policy")
+				return nil
+			},
+			Transport: ss.HTTPClient().Transport,
+		}
+		proxy.ServeHTTP(w, r)
+		return
+	}
+	http.Error(w, "App host offline or no longer paired", http.StatusServiceUnavailable)
+}
+
+func (d *Daemon) peerAppsChanged(w http.ResponseWriter, r *http.Request) {
+	p, ok := session.PeerFrom(r.Context())
+	if !ok || p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(identity.ID(p.Device)) {
+		panic(http.ErrAbortHandler)
+	}
+	d.emit("paired-apps", map[string]string{"device": identity.ID(p.Device)})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *Daemon) notifyPairedApps() {
+	for _, device := range d.Devices() {
+		if device.This || !device.Online {
+			continue
+		}
+		ref, err := identity.ParseID(device.ID)
+		if err != nil {
+			continue
+		}
+		ss, ok := d.Sessions.Session(ref)
+		if !ok {
+			continue
+		}
+		p := ss.Peer()
+		if p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !p.Device.Equal(ref) {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://peer"+pairedAppsChanged, nil)
+		client := *ss.HTTPClient()
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := client.Do(req)
+		if err == nil {
+			resp.Body.Close()
+		}
+		cancel()
+	}
+}
+
+func (d *Daemon) servePairedAppUI(w http.ResponseWriter, r *http.Request) {
+	p, ok := session.PeerFrom(r.Context())
+	if !ok || p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(identity.ID(p.Device)) {
+		panic(http.ErrAbortHandler)
+	}
+	r.URL.Path = appapi.PeerUIPath + strings.TrimPrefix(r.URL.Path, pairedAppUIPath)
+	r.URL.RawPath = ""
+	d.API.PeerHandler().ServeHTTP(w, r)
+}

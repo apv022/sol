@@ -85,7 +85,7 @@ func (h *Host) UI(port int) http.Handler {
 		if h.cfg.Gate != nil && !h.cfg.Gate(w, r, origin) {
 			return
 		}
-		if h.cfg.Sibling != nil && strings.HasSuffix(peer, ".solnet") {
+		if h.cfg.Sibling != nil && (strings.HasSuffix(peer, ".solnet") || strings.HasSuffix(peer, ".paired-app")) {
 			h.cfg.Sibling.ServeHTTP(w, r)
 			return
 		}

@@ -114,8 +114,9 @@ type Builtin struct {
 
 // principal is who a token belongs to.
 type principal struct {
-	app   string
-	admin bool
+	app     string
+	admin   bool
+	revoked chan struct{} // closed when this exact credential is retired
 }
 
 // Server is the app API. Safe for concurrent use.
@@ -184,7 +185,7 @@ func newToken() string {
 func (s *Server) Issue(app string) string {
 	t := newToken()
 	s.mu.Lock()
-	s.tokens[sha256.Sum256([]byte(t))] = principal{app: app}
+	s.tokens[sha256.Sum256([]byte(t))] = principal{app: app, revoked: make(chan struct{})}
 	s.mu.Unlock()
 	return t
 }
@@ -194,7 +195,8 @@ func (s *Server) Issue(app string) string {
 // hash at every start (apphost.RegisterExternal). Revoke drops it like any other.
 func (s *Server) Grant(app string, sum [32]byte) {
 	s.mu.Lock()
-	s.tokens[sum] = principal{app: app}
+	s.retireLocked(sum)
+	s.tokens[sum] = principal{app: app, revoked: make(chan struct{})}
 	s.mu.Unlock()
 }
 
@@ -202,7 +204,7 @@ func (s *Server) Grant(app string, sum [32]byte) {
 func (s *Server) IssueAdmin() string {
 	t := newToken()
 	s.mu.Lock()
-	s.tokens[sha256.Sum256([]byte(t))] = principal{admin: true}
+	s.tokens[sha256.Sum256([]byte(t))] = principal{admin: true, revoked: make(chan struct{})}
 	s.mu.Unlock()
 	return t
 }
@@ -210,7 +212,7 @@ func (s *Server) IssueAdmin() string {
 // RevokeToken drops one token.
 func (s *Server) RevokeToken(token string) {
 	s.mu.Lock()
-	delete(s.tokens, sha256.Sum256([]byte(token)))
+	s.retireLocked(sha256.Sum256([]byte(token)))
 	s.mu.Unlock()
 }
 
@@ -220,8 +222,16 @@ func (s *Server) Revoke(app string) {
 	defer s.mu.Unlock()
 	for k, p := range s.tokens {
 		if p.app == app {
-			delete(s.tokens, k)
+			s.retireLocked(k)
 		}
+	}
+}
+
+// retireLocked invalidates a credential and wakes its open streams. Hold s.mu.
+func (s *Server) retireLocked(sum [32]byte) {
+	if p, ok := s.tokens[sum]; ok {
+		delete(s.tokens, sum)
+		close(p.revoked)
 	}
 }
 
@@ -246,8 +256,19 @@ func (s *Server) me() (person, device string) {
 
 // req is one authenticated API request: the calling app and its manifest.
 type req struct {
-	app string
-	m   *sol.Manifest
+	revoked <-chan struct{}
+	app     string
+	m       *sol.Manifest
+}
+
+// authorizeUse rejects a retired token before an initial response or stream handoff.
+func (q req) authorizeUse() error {
+	select {
+	case <-q.revoked:
+		return sol.Errorf("unauthorized", "app token was revoked")
+	default:
+		return nil
+	}
 }
 
 func (q req) has(scope string) bool { return slices.Contains(q.m.Scopes, scope) }
@@ -315,7 +336,7 @@ func (s *Server) wrap(scope string, h handler) http.HandlerFunc {
 			sol.WriteError(w, sol.Errorf("unauthorized", "app is not installed"))
 			return
 		}
-		q := req{app: p.app, m: a.Manifest}
+		q := req{app: p.app, m: a.Manifest, revoked: p.revoked}
 		if scope != "" && !q.has(scope) {
 			sol.WriteError(w, sol.Errorf("forbidden", "the app's manifest lacks the "+scope+" scope"))
 			return

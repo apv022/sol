@@ -107,9 +107,9 @@ func solActions() ActionApp {
 			Input: &sol.Schema{Type: "object"}, Columns: []string{"channel", "apps", "stream"}},
 		{Name: "sol.apps.available", Description: "List the apps of the channels I follow: the latest release of each, and the version installed here", Effect: sol.EffectRead,
 			Input: &sol.Schema{Type: "object"}, Columns: []string{"id", "version", "installed", "installable", "channel"}},
-		{Name: "sol.apps.install", Description: "Install an app from a followed channel (channel: which one, when several offer it); its channel key is pinned for updates",
+		{Name: "sol.apps.install", Description: "Install an app from a followed channel (channel: which one, when several offer it); its channel key is pinned for updates (optional seq pins an exact reviewed release and requires channel)",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*sol.Schema{
-				"id": {Type: "string"}, "channel": {Type: "string"}}}},
+				"id": {Type: "string"}, "channel": {Type: "string"}, "seq": {Type: "string"}}}},
 		{Name: "sol.apps.updates", Description: "List the apps installed from channels that have a newer release", Effect: sol.EffectRead,
 			Input: &sol.Schema{Type: "object"}, Columns: []string{"id", "installed", "version", "policy"}},
 		{Name: "sol.apps.update", Description: "Update an app installed from a channel to its newest release (the version it replaces is kept for rollback)",
@@ -373,7 +373,14 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 	case "sol.apps.available":
 		res = d.chans.Available()
 	case "sol.apps.install":
-		if res, err = d.chans.Install(ctx, args["id"], args["channel"], c.DryRun); err != nil {
+		var seq uint64
+		if args["seq"] != "" {
+			seq, err = strconv.ParseUint(args["seq"], 10, 64)
+			if err != nil || seq == 0 || args["channel"] == "" {
+				return nil, true, sol.Errorf("bad_request", "A reviewed install needs its publisher and positive release sequence")
+			}
+		}
+		if res, err = d.chans.installExpected(ctx, args["id"], args["channel"], seq, c.DryRun); err != nil {
 			return nil, true, err
 		}
 	case "sol.apps.updates":

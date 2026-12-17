@@ -139,6 +139,8 @@ type AvailableApp struct {
 	Installable bool `json:"installable"`
 	// Installed is the version installed here ("" when it is not).
 	Installed string `json:"installed,omitempty"`
+	OwnerUI   bool   `json:"owner_ui,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 // UpdateInfo is one row of sol.apps.updates.
@@ -789,6 +791,10 @@ func (cs *chanState) Updates() []UpdateInfo {
 
 // Install installs app from a followed channel (channel "" means the only one offering it).
 func (cs *chanState) Install(ctx context.Context, app, channel string, dry bool) (any, error) {
+	return cs.installExpected(ctx, app, channel, 0, dry)
+}
+
+func (cs *chanState) installExpected(ctx context.Context, app, channel string, seq uint64, dry bool) (any, error) {
 	cs.fold()
 	if _, ok := cs.d.Host.Manifest(app); ok {
 		if _, bound := cs.binding(app); bound {
@@ -811,12 +817,19 @@ func (cs *chanState) Install(ctx context.Context, app, channel string, dry bool)
 		return nil, sol.Errorf("conflict", "several followed channels offer "+app+"; choose one with --channel")
 	}
 	r := cands[0]
+	if seq != 0 && r.Seq != seq {
+		return nil, sol.Errorf("conflict", "release changed; review the new offer before installing")
+	}
 	art, ok := pickArtifact(r)
 	if !ok {
 		return nil, noBuild(r)
 	}
 	if dry {
 		return map[string]any{"dry_run": true, "would_install": app, "version": r.Version, "channel": identity.ID(r.Channel.Ref()), "size": art.Size}, nil
+	}
+	if seq != 0 {
+		// Reviewing a specific release does not authorize future releases.
+		return cs.applyRelease(ctx, r, art, nil, "", false, PolicyOff)
 	}
 	return cs.apply(ctx, r, art, nil)
 }
@@ -831,6 +844,10 @@ func noBuild(r identity.Release) error {
 
 // Update installs the newest release of app from its pinned channel.
 func (cs *chanState) Update(ctx context.Context, app string, dry bool) (any, error) {
+	return cs.updateExpected(ctx, app, "", 0, dry)
+}
+
+func (cs *chanState) updateExpected(ctx context.Context, app, channel string, seq uint64, dry bool) (any, error) {
 	cs.fold()
 	b, ok := cs.binding(app)
 	if !ok {
@@ -839,6 +856,9 @@ func (cs *chanState) Update(ctx context.Context, app string, dry bool) (any, err
 	r, ok := cs.latest(b.Channel, app)
 	if !ok {
 		return nil, sol.Errorf("not_found", "the channel "+app+" was installed from is not followed any more")
+	}
+	if seq != 0 && (r.Seq != seq || b.Channel != channel) {
+		return nil, sol.Errorf("conflict", "update changed; review the host's pinned publisher and release")
 	}
 	if r.Seq <= b.Seq {
 		return map[string]any{"id": app, "version": b.Version, "up_to_date": true}, nil
@@ -899,16 +919,21 @@ func (cs *chanState) fetch(ctx context.Context, r identity.Release, art identity
 // apply downloads, checks, unpacks and installs r, keeping the version it replaces for
 // rollback. prev is the app's binding when this is an update.
 func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding) (any, error) {
-	return cs.applyRelease(ctx, r, art, prev, "")
+	return cs.applyRelease(ctx, r, art, prev, "", false, PolicyAuto)
 }
 
 func (cs *chanState) applyManual(ctx context.Context, r identity.Release, art identity.Artifact, installed string) (any, error) {
-	return cs.applyRelease(ctx, r, art, nil, installed)
+	return cs.applyRelease(ctx, r, art, nil, installed, false, PolicyOff)
 }
 
-func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string) (any, error) {
+func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string) (any, error) {
 	cs.installMu.Lock()
 	defer cs.installMu.Unlock()
+	if prev == nil && manual == "" {
+		if _, exists := cs.d.Host.Manifest(r.App); exists {
+			return nil, sol.Errorf("conflict", "app already installed on this host")
+		}
+	}
 	if prev != nil { // re-check under the lock: another update may have won
 		b, ok := cs.binding(r.App)
 		if !ok || b.Channel != identity.ID(r.Channel.Ref()) {
@@ -966,6 +991,9 @@ func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art i
 	if err := cs.d.Host.Validate(m, root); err != nil {
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": "+err.Error())
 	}
+	if preview {
+		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders}, nil
+	}
 	// Keep what is installed now for rollback: snapshot first, swap it in once the install
 	// worked.
 	snap := ""
@@ -985,7 +1013,7 @@ func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art i
 		}
 		return nil, err
 	}
-	b := appBinding{App: r.App, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindSolApp, Policy: PolicyAuto}
+	b := appBinding{App: r.App, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindSolApp, Policy: initialPolicy}
 	if prev != nil {
 		b = *prev
 	}

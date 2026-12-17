@@ -616,16 +616,40 @@ func (d *Daemon) adminHandler() http.Handler {
 		}
 		return map[string]any{"app": rec.App, "version": rec.Version, "seq": rec.Seq, "channel": identity.ID(rec.Channel.Ref())}, nil
 	})
+	j("GET /admin/v1/devices/{device}/channel-apps", "", func(r *http.Request) (any, error) {
+		return d.pairedApps(r.Context(), r.PathValue("device"), nil)
+	})
+	j("POST /admin/v1/devices/{device}/channel-apps", "apps.install", func(r *http.Request) (any, error) {
+		var choice pairedAppChoice
+		if err := body(r, &choice); err != nil {
+			return nil, err
+		}
+		return d.pairedApps(r.Context(), r.PathValue("device"), &choice)
+	})
+	j("POST /admin/v1/devices/{device}/channel-app-grant", "apps.install", func(r *http.Request) (any, error) {
+		var choice pairedAppChoice
+		if err := body(r, &choice); err != nil {
+			return nil, err
+		}
+		return nil, d.setPairedAppGrant(r.PathValue("device"), &choice)
+	})
+	j("DELETE /admin/v1/devices/{device}/channel-app-grant", "apps.install", func(r *http.Request) (any, error) {
+		return nil, d.setPairedAppGrant(r.PathValue("device"), nil)
+	})
 	j("GET /admin/v1/channels/apps", "", func(r *http.Request) (any, error) { return d.chans.Available(), nil })
 	j("GET /admin/v1/channels/updates", "", func(r *http.Request) (any, error) { return d.chans.Updates(), nil })
 	j("POST /admin/v1/channels/apps/{id}/install", "apps.install", func(r *http.Request) (any, error) {
 		var b struct {
 			Channel string `json:"channel"`
+			Seq     uint64 `json:"seq"`
 		}
 		if err := body(r, &b); err != nil {
 			return nil, err
 		}
-		return d.chans.Install(r.Context(), r.PathValue("id"), b.Channel, false)
+		if b.Seq != 0 && b.Channel == "" {
+			return nil, sol.Errorf("bad_request", "Choose a publisher for the reviewed release")
+		}
+		return d.chans.installExpected(r.Context(), r.PathValue("id"), b.Channel, b.Seq, false)
 	})
 	j("POST /admin/v1/apps/{id}/update", "apps.update", func(r *http.Request) (any, error) {
 		return d.chans.Update(r.Context(), r.PathValue("id"), false)

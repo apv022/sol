@@ -1,11 +1,13 @@
 package daemon
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"time"
 
@@ -24,7 +26,8 @@ import (
 //
 // What it reaches: only Solnet destinations (solnetDial): .sol names of my listed devices and
 // addresses in my /48. IPv4 and every other name are refused with "not allowed by ruleset", so
-// it never becomes an open proxy to the internet.
+// it never becomes an open proxy to the internet. The reserved home.sol shortcut
+// writes a fixed redirect to the local UI and is never dialed over Solnet.
 
 // socksHandshakeTimeout bounds the SOCKS negotiation (not the connection after it).
 const socksHandshakeTimeout = 30 * time.Second
@@ -123,8 +126,19 @@ func (sn *solnetNet) socks(c net.Conn) {
 		socksReply(c, socksBadCommand)
 		return
 	}
+	port := int(binary.BigEndian.Uint16(pb[:]))
+	if strings.EqualFold(strings.TrimSuffix(host, "."), solnetHomeHost) {
+		if port != 80 || sn.d.UIPort() <= 0 {
+			socksReply(c, socksNotAllowed)
+			return
+		}
+		if socksReply(c, socksOK) == nil {
+			serveSolnetHome(c, sn.d.UIURL())
+		}
+		return
+	}
 	ctx, cancel := context.WithTimeout(sn.d.ctx, solnetDialTimeout)
-	up, err := sn.d.solnetDial(ctx, host, int(binary.BigEndian.Uint16(pb[:])))
+	up, err := sn.d.solnetDial(ctx, host, port)
 	cancel()
 	if err != nil {
 		code := byte(socksFailure)
@@ -159,4 +173,26 @@ func socksReply(c net.Conn, code byte) error {
 	b[0], b[1], b[3] = 5, code, 4
 	_, err := c.Write(b)
 	return err
+}
+
+// solnetHomeHost is a reserved local shortcut, never a device alias.
+const solnetHomeHost = "home.sol"
+
+// serveSolnetHome sends a one-shot redirect, not an admin reverse proxy. The
+// browser reconnects to the real localhost UI as itself, keeping its session,
+// origin and OS-user checks intact. The caller has gated the SOCKS connection.
+func serveSolnetHome(c net.Conn, localUI string) {
+	req, err := http.ReadRequest(bufio.NewReader(io.LimitReader(c, 8192)))
+	if err != nil {
+		return
+	}
+	host := strings.ToLower(req.Host)
+	if (host != solnetHomeHost && host != solnetHomeHost+":80") ||
+		(req.Method != http.MethodGet && req.Method != http.MethodHead) ||
+		req.RequestURI != "/" || req.ContentLength != 0 || len(req.TransferEncoding) != 0 ||
+		req.Header.Get("Upgrade") != "" || req.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+		(req.Header.Get("Origin") != "" && req.Header.Get("Origin") != "http://"+solnetHomeHost) {
+		return
+	}
+	_, _ = io.WriteString(c, "HTTP/1.1 302 Found\r\nLocation: "+localUI+"\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }

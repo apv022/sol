@@ -49,6 +49,7 @@ async function load(key) {
     if (n !== loadSeq[key]) return; // a newer load of this key is on its way
     state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
     if (key === 'theme' || key === 'wallpapers') applyTheme();
+    if (key === 'devices') for (const d of list(state.devices)) refreshPairedLauncher(d);
     saveCache(); draw();
   } catch (e) { if (e.status !== 401) console.warn('load', key, e.message); }
 }
@@ -574,7 +575,7 @@ function solnetView(network) {
     ${d.this ? '' : html`<button type="button" data-copy-solnet="${cmd.ssh}" aria-label="Copy the ssh command for ${d.name}">${ic('copy')}Copy ssh</button>`}</div>`;
   };
   const proxyOn = network.proxy_port > 0;
-  const proxySub = network.proxy ? html`Listening on <code>${network.proxy}</code> for your OS user only, for .sol names and addresses on your network only. curl: <code>${solnetCommands('NAME.sol', network.proxy).curl}</code>`
+  const proxySub = network.proxy ? html`Listening on <code>${network.proxy}</code> for your OS user only. Browsers using SOCKS5 hostname resolution can open <code>http://home.sol</code> to reach this device’s Sol home. curl: <code>${solnetCommands('NAME.sol', network.proxy).curl}</code>`
     : network.proxy_error ? `Not running: ${network.proxy_error}.` : proxyOn ? `Port ${network.proxy_port}, starts with Solnet.`
     : 'A SOCKS5 proxy on this computer for programs that support one (browsers, curl, git). ssh needs no proxy: use sol nc.';
   return html`<section class="section"><h3 class="group-title">Private network <span class="badge">Preview</span></h3><div class="list">
@@ -733,16 +734,89 @@ function homeView() {
       ${st ? html`<a class="widget" data-var-i="2" href="#/settings"><span class="widget-title">${ic('storage')}Storage</span><span class="widget-body"><span class="widget-value">${st.value}</span><span class="widget-sub">${st.sub}</span></span></a>` : ''}
     </div>
     <div class="home-cols">
-      <section aria-label="Apps">${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}</section>
+      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}</section>
       <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">${items.length > preview.length ? `See all (${items.length})` : 'See all'}</a></h2>${preview.length ? preview.map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
     </div></div>`;
+}
+
+// Last discovered private launcher entries stay visible while a host is offline.
+const pairedLaunchers = new Map();
+const pairedReq = new Map();
+async function refreshPairedLauncher(d) {
+  if (d.this || !d.online) return;
+  const request = {};
+  pairedReq.set(d.id, request);
+  try {
+    const rows = await admin.hostApps(d.id);
+    if (pairedReq.get(d.id) === request) {
+      pairedLaunchers.set(d.id, list(rows).filter((a) => a.installed && a.url)); draw();
+    }
+  } catch { /* Keep old entries through intermittent disconnects. */ }
+}
+function pairedLauncher() {
+  return list(state.devices).filter((d) => !d.this).map((d) => list(pairedLaunchers.get(d.id)).map((a) =>
+    d.online ? html`<a class="side-item" href="${a.url}">${ic('grid')}${a.id}<small>${d.name}</small></a>` : html`<span class="side-item" aria-disabled="true">${ic('grid')}${a.id}<small>${d.name} · Offline</small></span>`));
+}
+let hostApps = null;
+async function loadHostApps(id) {
+  const current = hostApps = {id, pending: true};
+  draw();
+  try { current.rows = await admin.hostApps(id); }
+  catch (error) { current.error = error.message; }
+  finally { current.pending = false; if (hostApps === current) draw(); }
+}
+function hostApprovalControls(devices) {
+  const others = devices.filter((d) => !d.this);
+  return others.length ? html`<div data-host-grants><label>Approve on this host for
+    <select aria-label="Paired device" data-grant-device>${others.map((d) => html`<option value="${d.id}">${d.name}</option>`)}</select>
+    </label><button type="button" data-act="host-grant">Allow one install or update</button>
+    <button type="button" data-act="host-revoke">Revoke pending approval</button></div>` : '';
+}
+function requestedAccess(review) {
+  const access = [...list(review.scopes), ...list(review.reads).map((id) => `read ${id} feeds`),
+    ...list(review.folders).map((f) => `${f.mode} folder ${f.path}`)];
+  return 'Requested Sol access: ' + (access.join(', ') || 'none');
+}
+function appHostView() {
+  const devices = list(state.devices);
+  const host = hostApps && devices.find((d) => d.id === hostApps.id);
+  return html`<section class="section"><h3 class="group-title">Install on a device</h3><div class="list">
+    ${devices.map((d) => html`<button type="button" data-item data-act="app-host" data-id="${d.id}" aria-pressed="${host?.id === d.id}">${d.name}${d.anchor ? ' · Anchor' : ''}</button>`)}
+    </div>${host ? html`<p role="status">${hostApps.pending ? 'Checking available releases…' : (hostApps.error || hostApps.notice || (!list(hostApps.rows).length ? 'No releases from followed channels.' : ''))}</p>
+    <div class="list">${list(hostApps.rows).map((a, index) => html`<div data-item><span class="grow">${a.id} · ${a.version}</span>
+    ${a.installed ? html`<span>Installed: ${a.installed}</span>${a.url ? html`<a class="btn" href="${a.url}">Open on ${host.name}</a>${window.SolAndroid?.pinHostedApp ? html`<button type="button" data-act="pin-hosted-app" data-index="${index}">Add to home screen</button>` : ''}` : ''}` : ''}
+    ${!a.installable ? html`<span>No compatible build</span>` : a.installed === a.version ? '' :
+    hostApps.confirm?.row === a ? html`<span>Publisher: ${a.channel} · Release ${a.seq}</span><span>${requestedAccess(hostApps.confirm.review)}</span><span>Only proceed if you trust this publisher. Native apps run as your OS user on ${host.name}.</span><button type="button" class="primary" data-act="host-install" data-index="${index}">Confirm ${a.installed ? 'update' : 'install'}</button>${host.this ? hostApprovalControls(devices) : ''}<button type="button" data-act="host-cancel">Cancel</button>` :
+    html`<button type="button" data-act="host-review" data-index="${index}">${a.installed ? 'Update' : 'Install'} on ${host.name}</button>`}</div>`)}</div>` : ''}</section>`;
+}
+
+let appDirectory = null;
+async function openAppDirectory() {
+  const next = { rows: [], pending: true, error: '' };
+  appDirectory = next;
+  draw();
+  try { next.rows = list(await admin.availableApps()); }
+  catch (err) { next.error = err.message || 'Cannot load signed releases.'; }
+  finally { next.pending = false; draw(); }
+}
+function appDirectoryView() {
+  if (!appDirectory) return html`<button type="button" data-act="open-app-directory">Browse app directory</button>`;
+  return html`<section class="section" aria-label="App directory"><h2>App directory</h2>
+    <p>Browse signed releases from channels you follow. No external account required.</p>
+    <button type="button" data-act="open-app-directory" ${appDirectory.pending ? raw('disabled') : ''}>Refresh releases</button>
+    <p role="status">${appDirectory.pending ? 'Checking signed releases…' : (appDirectory.error || (!appDirectory.rows.length ? 'No signed releases from followed channels yet.' : ''))}</p>
+    <div class="list">${appDirectory.rows.map((r, i) => html`<div data-item class="wrap"><span class="grow"><strong>${r.id}</strong> ${r.version}<span class="row-sub wraps">Publisher <code>${r.channel}</code></span><span class="row-sub wraps">${list(r.platforms).join(', ')} · ${r.installed ? 'Installed '+r.installed : (r.installable ? 'Compatible with this device' : 'No build for this device')}</span></span>${r.installable && !r.installed && Number.isSafeInteger(r.seq) && r.seq > 0 && r.channel ? html`<button type="button" data-act="install-directory-app" data-row="${i}">Install here</button>` : ''}</div>`)}</div>
+    <p class="muted">Only install from publishers you trust. Following a channel does not install an app.</p>
+    <button type="button" data-act="follow-directory-channel">Follow a channel</button>
+
+  </section>`;
 }
 
 function appsView() {
   const apps = gridApps(state.apps), web = uiApps();
   // Android app only: pin an app to the phone's home screen (window.SolAndroid, android/README.md).
   const pin = window.SolAndroid?.addToHomeScreen && web.length ? html`<section class="section"><div class="list">${web.map((a) => html`<button type="button" data-item data-act="pin-app" data-id="${a.id}" data-name="${a.name}">${ic('plus')}Add ${a.name} to home screen</button>`)}</div></section>` : '';
-  return html`<div class="page">${pageHead('Apps')}${apps.length ? html`<div class="app-grid in-page">${apps.map((a, i) => appTile(a, i))}</div>` : html`<div class="empty"><h3>No apps yet</h3><p>Apps you install show up here.</p></div>`}${pin}</div>`;
+  return html`<div class="page">${pageHead('Apps')}${apps.length ? html`<div class="app-grid in-page">${apps.map((a, i) => appTile(a, i))}</div>` : html`<div class="empty"><h3>No apps yet</h3><p>Apps you install show up here.</p></div>`}${pairedLauncher()}${appHostView()}${pin}${appDirectoryView()}</div>`;
 }
 
 const NAV = [['home', 'Home', 'home', '#/'], ['people', 'People', 'people', '#/people'], ['devices', 'Devices', 'device', '#/devices'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['sharing', 'Sharing', 'share', '#/sharing'], ['settings', 'Settings', 'settings', '#/settings']];
@@ -756,12 +830,12 @@ const solLogo = (cls) => html`<svg class="${cls}" aria-hidden="true" focusable="
 
 function chrome() {
   const apps = gridApps(state.apps);
-  render($('side'), html`<a class="brand" href="#/" aria-label="Sol home" aria-current="${route.name === 'home' ? 'page' : 'false'}">${solLogo("brand-sun")}Sol</a>
-    <div class="side-group" role="group" aria-label="Apps"><div class="side-label">Apps</div>${apps.length ? apps.map((a) => sideApp(a)) : html`<span class="side-none">None installed</span>`}</div>
+  render($('side'), html`<a class="brand" href="${isAndroidApp() ? 'http://home.sol' : '#/'}" aria-label="Sol home" aria-current="${route.name === 'home' ? 'page' : 'false'}">${solLogo("brand-sun")}Sol</a>
+    <div class="side-group" role="group" aria-label="Apps"><div class="side-label"><a href="#/apps">Apps</a></div>${apps.length ? apps.map((a) => sideApp(a)) : html`<span class="side-none">None installed locally</span>`}${pairedLauncher()}</div>
     <div class="side-sep"></div>
     ${NAV.filter((n) => SIDE.includes(n[0])).map(([n, l, i, h]) => html`<a class="side-item" href="${h}" aria-current="${n === route.name ? 'page' : 'false'}">${ic(i)}${l}${n === 'inbox' ? badge(inboxCount(), 'badge tint') : ''}</a>`)}<span class="spacer"></span>
     <div class="me"><sol-avatar name="${meName() || '?'}" id="${meView(state.status).id}" src="${meAvatar()}"></sol-avatar><span><strong>${meName()}</strong><small class="muted">${state.status?.me?.device?.name || ''}</small></span></div>`);
-  render($('tabs'), html`${TABS.map(([n, l, i, h]) => html`<a href="${h}" aria-current="${current(n)}">${ic(i)}${l}${n === 'inbox' ? badge(inboxCount(), 'badge') : ''}</a>`)}`);
+  render($('tabs'), html`${TABS.map(([n, l, i, h]) => html`<a href="${n === 'home' && isAndroidApp() ? 'http://home.sol' : h}" aria-current="${current(n)}">${ic(i)}${l}${n === 'inbox' ? badge(inboxCount(), 'badge') : ''}</a>`)}`);
 }
 
 // ---------- render loop ----------
@@ -882,7 +956,7 @@ async function setSetting(patch) {
   }
 }
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-route-setup]')) {
     const toggle = $('main').querySelector('[data-solnet-system]');
     if (toggle && !toggle.checked) toggle.click();
@@ -898,8 +972,89 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act],[data-set]');
   if (!t) return;
   if (t.dataset.set) { setSetting({ [t.dataset.set]: t.dataset.v }); return; }
+  if (t.dataset.act === 'open-app-directory') return openAppDirectory();
+  if (t.dataset.act === 'follow-directory-channel') {
+    return dialog('Follow an app channel', html`<form><label>Publisher’s Sol channel link <input name="channel" type="text" placeholder="sol://channel?…" maxlength="8192" required></label><p>Follow a link from a publisher you trust. This will not install their apps.</p><div class="dlg-actions"><button type="submit" class="primary">Follow</button></div></form>`, (root, close) => {
+      root.querySelector('form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const link = event.currentTarget.elements.channel.value.trim();
+        if (!link.startsWith('sol://channel?')) { fail(new Error('Enter a sol://channel link.')); return; }
+        const button = event.currentTarget.querySelector('button');
+        button.disabled = true;
+        act(async () => { await admin.followAppChannel(link); close(); await openAppDirectory(); }, 'Channel followed').finally(() => { button.disabled = false; });
+      });
+    });
+  }
+
+  if (t.dataset.act === 'install-directory-app') {
+    const offer = appDirectory?.rows[Number(t.dataset.row)];
+    if (!offer?.installable || offer.installed || !offer.channel || !Number.isSafeInteger(offer.seq) || offer.seq < 1) return;
+    const directory = appDirectory;
+    let review;
+    try { review = await admin.previewApp(list(state.devices).find((d) => d.this)?.id, offer); }
+    catch (err) { fail(err); return; }
+    if (directory !== appDirectory) return;
+    return confirmDialog({ title: `Install ${offer.id} ${offer.version} here?`,
+      text: `On ${state.status?.me?.device?.name || 'this device'} from publisher ${offer.channel}. ${requestedAccess(review)}. Native apps run as software on this device and are not isolated from your OS user. Continue only if you trust this publisher and app.`,
+      action: 'Install', danger: false, run: async () => {
+        await admin.installReviewedApp(offer.id, offer.channel, offer.seq);
+        await Promise.all([openAppDirectory(), load('apps')]);
+        toast('App installed');
+      } });
+  }
   if (t.dataset.act === 'check-latest') return manualUpdate();
   if (t.dataset.act === 'install-latest') return manualUpdate(t.dataset.id);
+  if (t.dataset.act === 'app-host') { await loadHostApps(t.dataset.id); return; }
+  if (t.dataset.act === 'pin-hosted-app') {
+    const a = hostApps?.rows?.[Number(t.dataset.index)];
+    const key = a?.url && /^http:\/\/[a-z0-9-]+\.([0-9a-f]{16})\.paired-app\.localhost:\d+\/$/.exec(a.url)?.[1];
+    if (!key || !window.SolAndroid?.pinHostedApp?.(a.id, key, a.id)) toast('Could not add the shortcut', {kind:'error'});
+    return;
+  }
+  if (t.dataset.act === 'host-review' || t.dataset.act === 'host-cancel') {
+    if (!hostApps || hostApps.pending) return;
+    const row = hostApps.rows?.[Number(t.dataset.index)];
+    const current = hostApps;
+    current.confirm = null;
+    if (t.dataset.act === 'host-review' && row?.installable) {
+      current.pending = true;
+      current.error = '';
+      draw();
+      try {
+        const review = await admin.previewApp(current.id, row);
+        current.confirm = { row, host: current.id, app: row.id, channel: row.channel, seq: row.seq, update: !!row.installed, review };
+      } catch (err) { current.error = err.message; }
+      finally { current.pending = false; }
+    }
+    draw(); return;
+  }
+  if (t.dataset.act === 'host-grant' || t.dataset.act === 'host-revoke') {
+    const current = hostApps, approval = current?.confirm;
+    const self = list(state.devices).find((d) => d.this);
+    const device = t.closest('[data-host-grants]')?.querySelector('[data-grant-device]')?.value;
+    if (!approval || approval.host !== self?.id || current.pending || !device || device === self.id) return;
+    const {app, channel, seq, update} = approval;
+    const revoke = t.dataset.act === 'host-revoke';
+    await act(() => revoke ? admin.revokeHostGrant(device) : admin.hostGrant(device, {app, channel, seq, update}),
+      revoke ? 'Pending approval revoked' : 'Approved once for five minutes');
+    return;
+  }
+  if (t.dataset.act === 'host-install') {
+    const current = hostApps, choice = current?.rows?.[Number(t.dataset.index)];
+    const host = list(state.devices).find((d) => d.id === current?.id);
+    if (!host || !choice?.installable || choice.installed === choice.version || current.pending) return;
+    const approval = current.confirm;
+    if (!approval || approval.host !== host.id || approval.row !== choice) return;
+    current.confirm = null;
+    current.pending = true; current.error = ''; current.notice = ''; draw();
+    try {
+      await admin.hostInstall(approval.host, {app: approval.app, channel: approval.channel, seq: approval.seq, update: approval.update});
+      await loadHostApps(host.id); refreshPairedLauncher(host);
+    } catch (error) {
+      current.error = error.message;
+    } finally { current.pending = false; draw(); }
+    return;
+  }
   if (t.dataset.act === 'pin-app') { window.SolAndroid?.addToHomeScreen?.(t.dataset.id, t.dataset.name); return; }
   if (t.dataset.act === 'open-native') { e.preventDefault(); openNative(t.dataset.id, t.dataset.peer); return; }
   ACTIONS[t.dataset.act]?.(t);
@@ -956,7 +1111,12 @@ phoneQ.addEventListener('change', draw);
 
 let stream = null, wasDown = false;
 function connect() {
-  stream = admin.events((type) => {
+  stream = admin.events((type, data) => {
+    if (type === 'paired-apps') {
+      const host = list(state.devices).find((d) => d.id === data?.device);
+      if (host) refreshPairedLauncher(host);
+    }
+    if (type === 'session') load('devices');
     if (type === 'solnet-services' && directory) showServices(directory.id);
     for (const k of EVENT_KEYS[type] || []) load(k);
     if (type === 'theme') { load('themes'); swapThemeCss(); }

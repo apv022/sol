@@ -66,7 +66,7 @@ func shortHost(full string) string {
 	if len(slug) > 16 && slug[len(slug)-17] == '-' && strings.Trim(slug[len(slug)-16:], "abcdef0123456789") == "" {
 		return ""
 	}
-	if strings.HasPrefix(slug, "xn--") {
+	if strings.HasPrefix(slug, "xn--") || slug+".sol" == solnetHomeHost {
 		return ""
 	}
 	return slug + ".sol"

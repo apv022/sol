@@ -371,3 +371,30 @@ test('Services uses a signed short alias, a private default and a guarded remove
   paint();
   assert.equal(box.querySelector('a'), null);
 });
+
+
+test('app directory reads signed offers and submits the reviewed publisher and sequence', async () => {
+  const s = stub(), a = createAdmin({fetch:s.fetch});
+  await a.availableApps();
+  await a.installReviewedApp('git', 'issuer', 19);
+  assert.equal(s.calls[0].url, '/admin/v1/channels/apps');
+  assert.equal(s.calls[1].url, '/admin/v1/channels/apps/git/install');
+  assert.deepEqual(s.calls[1].body, {channel: 'issuer', seq: 19});
+  await a.followAppChannel('sol://channel?fixture=1');
+  assert.equal(s.calls[2].url, '/admin/v1/channels');
+  assert.deepEqual(s.calls[2].body, {link:'sol://channel?fixture=1'});
+});
+
+test('review on the chosen host requires an exact signed offer', async () => {
+  const offer = { id: 'demo', version: '1', channel: 'issuer', seq: 7 };
+  const body = { ...offer, scopes: ['people'] };
+  const s = stub({'POST /admin/v1/devices/laptop/channel-apps': {status: 200, body}});
+  const admin = createAdmin({fetch: s.fetch});
+  assert.deepEqual(await admin.previewApp('laptop', offer), body);
+  assert.deepEqual(s.calls[0].body, {app: 'demo', channel: 'issuer', seq: 7, update: false, preview: true});
+  for (const change of [{seq: 8}, {channel: 'other'}, {version: '2'}, {id: 'bad'}]) {
+    let refused = false;
+    try { await admin.previewApp('laptop', {...offer, ...change}); } catch { refused = true; }
+    assert.ok(refused);
+  }
+});

@@ -62,6 +62,22 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     invite: (join = false, anonymous = false) => post('invite', { join, anonymous }),
     pair: (link) => post('pair', { link }),
     apps: () => get('apps'),
+    hostGrant: (id, choice) => post(`devices/${enc(id)}/channel-app-grant`, choice),
+    revokeHostGrant: (id) => req('DELETE', `devices/${enc(id)}/channel-app-grant`),
+    hostApps: (id) => get(`devices/${enc(id)}/channel-apps`),
+    async previewApp(host, offer) {
+      if (!host || !offer.channel || !Number.isSafeInteger(offer.seq) || offer.seq < 1) throw new Error('Refresh the release list.');
+      const result = await post(`devices/${enc(host)}/channel-apps`, {
+        app: offer.id, channel: offer.channel, seq: offer.seq, update: !!offer.installed, preview: true,
+      });
+      if (result?.id !== offer.id || result.version !== offer.version || result.channel !== offer.channel || result.seq !== offer.seq)
+        throw new Error('The release changed. Refresh before confirming.');
+      return result;
+    },
+    hostInstall: (id, choice) => post(`devices/${enc(id)}/channel-apps`, choice),
+    availableApps: () => get('channels/apps'),
+    followAppChannel: (link) => post('channels', { link }),
+    installReviewedApp: (id, channel, seq) => post(`channels/apps/${enc(id)}/install`, { channel, seq }),
     checkLatest: () => post('updates/check'),
     installLatest: (ID, Offer) => post('updates/install', { ID, Offer }),
     installApp: (dir) => post('apps/install', { dir }),
@@ -127,7 +143,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
      * itself. Returns the EventSource so the caller can close it.
      */
     events(onEvent, { onError, onOpen } = {}) {
-      const types = ['status', 'person', 'device', 'session', 'app', 'inbox', 'service', 'solnet-services', 'tunnel', 'theme'];
+      const types = ['status', 'person', 'device', 'session', 'app', 'paired-apps', 'inbox', 'service', 'solnet-services', 'tunnel', 'theme'];
       const src = new (ES || globalThis.EventSource)(base + '/events', { withCredentials: true });
       for (const t of types) {
         src.addEventListener(t, (e) => {
