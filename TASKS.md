@@ -1,6 +1,32 @@
 # TASKS.md
 
+## Current rollout checks against v0.3.6
+
+- **Storage held for mixed versions.** A paired desktop using the released
+  Files revision f119c17de668 materialized a 32 MiB synthetic upload during
+  catalog sync without an open or pin (33,673,563 encrypted bytes received).
+  Updated replicas cached zero payload bytes in the same exercise. Keep both
+  storage patches out of releases until every replica can honor online-only
+  placement, including reconnect and rollback. Test Notes folder access,
+  existing pins and old disk copies. Never use personal files for the drill.
+- **Updater evidence.** TestAndroidUpdateTargets covers authenticated app
+  version selection. The Android 14 drill below covers in-place upgrade
+  with a test signer. Check a signed patch in Settings on hardware, approve
+  Android's confirmation, reopen and compare pairing, data and app versions.
+- **Private sharing.** TestSolnetSiblingServices and TestSolnetPrivateManagement
+  cover the paired paths. On Arch and Pixel confirm open, rename and removal
+  using a disposable service, including a client without split DNS.
+- **Android networking.** A Dot call worked with VPN off. Compare public voice,
+  DNS and HTTPS with VPN off and on while opening a paired .sol service.
+  Repeat across Wi-Fi and cellular. Cause unknown.
+- **Proposals.** Navigation, app splitting, gallery and identity model changes
+  remain outside this rollout.
+
 ## Anchor-only internet exit (open)
+
+[Test-only authorization and routing model](design/ANCHOR_EXIT_REVIEW.md)
+covers signed membership, missing safeguards, offline and revocation cases.
+No production routes, exit advertisement or toggle are installed.
 
 - [ ] Add an opt-in **Internet via Anchor** mode to Solnet. Only an explicitly configured and authorized Anchor can advertise WireGuard internet exit capability. Ordinary laptops and peers cannot be exits. Keep **Solnet only** as the default and keep private `.sol` traffic reachable in both modes. No public relay.
 - [ ] Put setup, health, and an obvious off switch in the same Solnet/Services flow on mobile and desktop. Explain the OS permission in place, show the chosen Anchor and offline state, and never silently fall back to direct public routing. Preserve control-plane connectivity for recovery. Route IPv4, IPv6 and DNS together, or block unsupported paths in exit mode. Verify captive/reconnect behavior, public voice calls, and private services with real-device checks called out separately from emulation.
