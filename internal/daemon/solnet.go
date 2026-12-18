@@ -187,8 +187,13 @@ func (d *Daemon) solnetStatus() solnetStatus {
 		sn.mu.Unlock()
 		if sn.stack.HostAttached() {
 			status.Routing, status.Interface, status.Resolver = "system", sys.name, sys.resolver
-			if sys.name == "sol0" && sys.resolver != "systemd-resolved" {
+			// Link settings are transient. A resolver restart can discard
+			// them while the TUN and our last setup result survive.
+			if sys.name == "sol0" {
 				status.DNSAction = splitAction()
+				if status.DNSAction != "apply" && sys.resolver == "systemd-resolved" {
+					status.Resolver = "systemd-resolved unavailable"
+				}
 			}
 		} else if system {
 			status.SystemError = sys.err

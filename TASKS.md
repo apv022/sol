@@ -1,5 +1,12 @@
 # TASKS.md
 
+## Private names in Brave (#8)
+
+- [x] Keep Devices → Apply .sol DNS available after initial setup. Check the exact sol0 AAAA answer and NSS lookup. Use the existing authenticated local consent flow to start an inactive resolver. Do not enable it at boot or edit upstream DNS.
+- [x] Offer Open without DNS on reachable registered sibling sites through the existing per-site localhost origin. Brave's [Ask mode](https://github.com/brave/brave-core/blob/442e7f3bb2826cd609f1b12ac79c6cfc4f30803e/components/decentralized_dns/content/decentralized_dns_navigation_throttle.cc#L68-L83) defers .sol navigation. Devices explains the optional SNS choice. Sol does not change browser settings.
+- [x] Offline QEMU with Arch userspace, Linux 6.12.117, resolved 262.2, real TUN and two disposable Sol nodes. Authenticated repair passed on setup, resolver restart and TUN recreation. Ordinary DNS and HTTP stayed on the fixture upstream. Headless Brave 1.101.66 with SNS Disabled reached a shared HTTP site by portless name. Separate offline Arch container with paired nodes reached the isolated site origin with fresh, strict Secure DNS and SNS-disabled profiles. Synthetic tests used supplemental Debian libraries and disposable browser profiles.
+- [ ] Keep #8 open for physical desktop acceptance. Test graphical consent, reboot and the affected browser profile. Home still redirects to the authenticated localhost origin. Do not expose the admin API on the shared .sol namespace.
+
 ## Linux permission recovery, names and disposable exit
 
 - [x] APV reported that replacing the Linux binary with 0.3.11 lost CAP_NET_ADMIN again. Devices showed System routing as Not running until manual setcap and restart. Keep fresh installs and replacements unprivileged. Offer **Authorize system routing** from the local signed-in browser for the signed current personal installation. Recheck the process and kernel route after approval. Disposable VM tested signed 0.3.10 → 0.3.11 → 0.3.10, simulated consent with the real kernel capability writer, and unprivileged versus authorized TUN creation.

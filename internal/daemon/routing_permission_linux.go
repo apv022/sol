@@ -169,11 +169,14 @@ func splitAction() string {
 	if androidShell() {
 		return ""
 	}
-	if _, err := os.Stat("/run/systemd/resolve/resolv.conf"); err == nil {
+	if info, err := os.Stat("/run/systemd/resolve/io.systemd.Resolve"); err == nil && info.Mode()&os.ModeSocket != 0 {
 		return "apply"
 	}
+	if _, err := lookTool("resolvectl"); err != nil {
+		return "missing"
+	}
 	if _, err := os.Stat("/usr/lib/systemd/system/systemd-resolved.service"); err != nil {
-		return ""
+		return "missing"
 	}
 	if _, err := os.Stat("/usr/bin/pkexec"); err != nil || os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return "terminal"
@@ -187,7 +190,7 @@ func (d *Daemon) repairSplit(r *http.Request) (any, error) {
 	}
 	defer d.routePrompt.Store(false)
 	st := d.solnetStatus()
-	if st.Interface != "sol0" || st.Routing != "system" || st.DNSAction == "" || st.DNSAction == "terminal" {
+	if st.Interface != "sol0" || st.Routing != "system" || (st.DNSAction != "apply" && st.DNSAction != "start") {
 		return nil, errors.New("no resolver action available")
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
@@ -207,6 +210,10 @@ func (d *Daemon) repairSplit(r *http.Request) (any, error) {
 			return nil, errors.New("could not confirm resolver state")
 		}
 	}
+	// Authorization may have taken long enough to outlive the session.
+	if !d.localRoutingRequest(r) {
+		return nil, sol.Errorf("forbidden", "local authorization expired")
+	}
 	d.snMu.Lock()
 	sn := d.sn
 	if sn == nil || !sn.stack.HostAttached() || solnetDNS(sn.prefix).String() != st.DNS {
@@ -215,10 +222,18 @@ func (d *Daemon) repairSplit(r *http.Request) (any, error) {
 	}
 	resolver := configureSplit(solnetIfName, solnetDNS(sn.prefix), privileged)
 	if resolver == "systemd-resolved" {
-		out, err := exec.CommandContext(ctx, "/usr/bin/resolvectl", "query", "--type=AAAA", "home.sol").Output()
-		if err != nil || !hasWord(string(out), st.DNS) {
-			resolver = "split DNS applied but home.sol lookup was not confirmed"
-		}
+		// Verify resolved before asking NSS so an unconfigured link
+		// cannot turn the diagnostic into a query to the default DNS.
+		check, stop := context.WithTimeout(ctx, 10*time.Second)
+		resolver = verifySplit(st.DNS, func(tool string, args ...string) (string, error) {
+			path, err := lookTool(tool)
+			if err != nil {
+				return "", err
+			}
+			out, err := exec.CommandContext(check, path, args...).Output()
+			return string(out), err
+		})
+		stop()
 	}
 	sn.setSys(sysState{name: solnetIfName, resolver: resolver})
 	d.snMu.Unlock()
@@ -227,6 +242,24 @@ func (d *Daemon) repairSplit(r *http.Request) (any, error) {
 		return nil, errors.New(resolver)
 	}
 	return d.checkPrivateRoute(r)
+}
+
+func verifySplit(dns string, run func(string, ...string) (string, error)) string {
+	out, err := run("resolvectl", "query", "--interface=sol0", "--type=AAAA", "home.sol.")
+	if err != nil || !hasWord(out, dns) {
+		return "split DNS applied but resolved did not confirm home.sol on sol0"
+	}
+	out, err = run("getent", "ahostsv6", "home.sol.")
+	if err != nil || len(strings.Fields(out)) == 0 {
+		return "resolved answered but the system lookup failed. Check NSS integration or use Open without DNS"
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != dns {
+			return "system lookup returned an unexpected home.sol address"
+		}
+	}
+	return "systemd-resolved"
 }
 
 func hasWord(output, expected string) bool {

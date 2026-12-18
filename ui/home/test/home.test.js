@@ -365,6 +365,18 @@ test('Services uses a signed short alias, a private default and a guarded remove
   svc.local_site = 'a'.repeat(56);
   paint();
   assert.equal(box.querySelector('a').href, 'http://git.homelab.sol/');
+  const fallback = () => [...box.querySelectorAll('a')].find(a => a.textContent === 'Open without DNS');
+  assert.equal(fallback().href, 'http://web.' + svc.local_site + '.solnet.localhost:' + location.port + '/');
+  for (const invalid of ['x.invalid', '', 'a'.repeat(57)]) {
+    svc.local_site = invalid;
+    paint();
+    assert.ok(!fallback());
+  }
+  svc.local_site = 'a'.repeat(56);
+  peer.reachable = false;
+  paint();
+  assert.ok(!fallback());
+  peer.reachable = true;
   net.resolver = 'vpn';
   svc.contacts = true;
   peer.alias = 'wrong.sol';
@@ -465,4 +477,15 @@ test('Inactive resolved requires a separate click and reapply does not request s
     assert.equal(s.calls[0].url, '/admin/v1/solnet/split-dns');
     assert.equal(s.calls[0].headers['X-Sol-Start-Resolved'], action === 'start' ? 'yes' : undefined);
   }
+});
+
+test('Linux retry and Brave guidance stay available after a resolver restart', () => {
+  const box = document.createElement('div');
+  const route = {routing:'system', interface:'sol0', resolver:'systemd-resolved', dns_action:'apply'};
+  render(box, routingControls(route));
+  assert.ok(box.querySelector('[data-routing="apply"]'));
+  assert.ok(box.textContent.includes('Solana Name Service'));
+  render(box, routingControls({...route, dns_action:'missing'}));
+  assert.equal(box.querySelector('button'), null);
+  assert.ok(box.textContent.includes('Open without DNS'));
 });

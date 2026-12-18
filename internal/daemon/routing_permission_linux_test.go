@@ -108,3 +108,32 @@ func TestSplitReapply(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifySplit(t *testing.T) {
+	const dns = "fd00::53"
+	for _, tc := range []struct {
+		resolved, nss string
+		ok            bool
+	}{
+		{"home.sol IN AAAA " + dns, dns + " STREAM home.sol\n" + dns + " DGRAM", true},
+		{"fd00::530", dns, false},
+		{dns, "", false},
+		{dns, dns + " STREAM\nfd00::54 STREAM", false},
+	} {
+		var calls []string
+		got := verifySplit(dns, func(tool string, args ...string) (string, error) {
+			calls = append(calls, tool+" "+strings.Join(args, " "))
+			if tool == "resolvectl" {
+				return tc.resolved, nil
+			}
+			return tc.nss, nil
+		})
+		want := []string{"resolvectl query --interface=sol0 --type=AAAA home.sol."}
+		if hasWord(tc.resolved, dns) {
+			want = append(want, "getent ahostsv6 home.sol.")
+		}
+		if (got == "systemd-resolved") != tc.ok || !reflect.DeepEqual(calls, want) {
+			t.Fatal(got, calls)
+		}
+	}
+}
