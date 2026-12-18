@@ -387,6 +387,8 @@ Paired manager → fresh device passed twice for Graphite, dark/custom accent an
 
 ## Solnet (design/SOLNET.md)
 
+- [ ] **Private, portless Solnet names in ordinary browsers.** On a paired Arch laptop, `home.sol` should open the local Sol UI, `homelab.sol` should resolve to the paired device, and `git.homelab.sol` / `raytube.homelab.sol` should open only the corresponding explicitly shared services. No manually typed IPv6, port, `/etc/hosts` entry, per-app proxy, or SSH tunnel. Set up `.sol` lookup separately from normal DNS and internet exit routing; surface resolver errors and preserve normal internet DNS. Keep existing service permissions and localhost fallback. Physical acceptance: in Brave on Arch, try direct URLs after restart and on an unapproved device. APV confirmed direct IPv6 reached private RayTube Studio, but normal `.sol` lookup failed; raw connectivity is not acceptance.
+
 - [ ] Verify private sharing on physical Arch and Pixel with both devices upgraded.
   Sharing → Share a service defaults to My devices. Devices → Homelab → Services
   permits signed admins to add and remove private registrations. Tested with paired
