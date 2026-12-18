@@ -1,5 +1,12 @@
 # TASKS.md
 
+## Split release recovery and Ubuntu CI
+
+- [x] Restored Mobile v0.3.10 from the original draft 487133101 of run 50174571205. Both public signed channels verified through Sol’s updater with the identical APK. The one-use script in scripts/release/recover-mobile-0310.py records the exact reviewed pins. It rejects any new head, tag, draft, inventory, signer or prior version. No change to ordinary signing, branch or release checks.
+- [x] Reproduced the Ubuntu publishing-phase test failure with a delayed ADD_ONION response. Allow a slow controller in this phase test only. The frozen controller deadline and production behavior are unchanged. Ten race-enabled repetitions and make check passed locally.
+- [ ] Keep the two-part publication window under review. The ordinary runner must still stop on any version split. The one-use recovery cannot handle another build.
+
+
 ## Targeted review after ba35cf9
 
 - [x] In a disposable Linux TUN guest without resolved, dnsmasq routed only .sol to Sol. Links opened home.sol and git.anchor.sol with SOCKS off. Removing git blocked the cached name. See [resolver setup](design/SOLNET.md#private-service-links-and-management).

@@ -78,6 +78,9 @@ type TorPlan struct {
 	// HangControlAfterMS stops answering control commands this long after
 	// starting (a frozen process), without closing anything.
 	HangControlAfterMS int `json:"hang_control_after_ms,omitempty"`
+	// AddOnionDelayMS delays only the publication reply, independently of
+	// descriptor upload. This models a slow but responsive control socket.
+	AddOnionDelayMS int `json:"add_onion_delay_ms,omitempty"`
 	// NoUpload never reports an onion's descriptor as uploaded, and makes
 	// connections to this tor's onions fail: the address never goes live.
 	NoUpload bool `json:"no_upload,omitempty"`
@@ -470,6 +473,9 @@ func (ft *fakeTor) serveControl(c net.Conn) {
 				go ft.upload(sid)
 			}
 		case "ADD_ONION":
+			if ft.plan.AddOnionDelayMS > 0 {
+				time.Sleep(time.Duration(ft.plan.AddOnionDelayMS) * time.Millisecond)
+			}
 			f := strings.Fields(rest)
 			if len(f) < 2 {
 				reply("512 Bad arguments to ADD_ONION")

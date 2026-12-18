@@ -320,7 +320,10 @@ func TestTorStopWhileRetrying(t *testing.T) {
 // Bootstrapped but not yet announced is "publishing", not "ready"; the
 // publication survives a restart with the same address.
 func TestTorPublishingPhase(t *testing.T) {
-	s := newSupervised(t, faultnet.TorPlan{NoUpload: true}, faultnet.TorPlan{})
+	s := newSupervised(t, faultnet.TorPlan{NoUpload: true, AddOnionDelayMS: 400}, faultnet.TorPlan{})
+	// This test asserts phase transitions, not a 300 ms control deadline.
+	// Leave short deadlines in tests that deliberately freeze the controller.
+	setVar(t, &torControlTimeout, 5*time.Second)
 	if err := s.start(t); err != nil {
 		t.Fatal(err)
 	}
