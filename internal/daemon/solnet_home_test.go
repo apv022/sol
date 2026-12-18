@@ -111,3 +111,30 @@ user_pref("extensions.update.enabled", false);
 	}
 
 }
+
+func TestPrivateServiceDNS(t *testing.T) {
+	if !siblingBrowserEnabled() {
+		t.Skip("no Linux web bridge")
+	}
+	sn := &solnetNet{}
+	addr := netip.MustParseAddr("fd01::1")
+	names := map[string]netip.Addr{"homelab.sol": addr}
+	routes := map[netip.Addr]string{addr: "peer"}
+	sn.names.Store(&names)
+	sn.routes.Store(&routes)
+	if a, ok := sn.lookup("homelab.sol"); !ok || a != addr {
+		t.Fatal(a)
+	}
+	if a, ok := sn.lookup("git.homelab.sol"); !ok || a != solnetDNS(sn.prefix) {
+		t.Fatal(a)
+	}
+	for _, name := range []string{"git.home.sol", "git.other.sol", "git.foo.homelab.sol", "-a.homelab.sol", "git.homelab.sol:80"} {
+		if _, ok := sn.lookup(name); ok {
+			t.Fatal(name)
+		}
+	}
+	sn.routes.Store(&map[netip.Addr]string{})
+	if _, ok := sn.lookup("git.homelab.sol"); ok {
+		t.Fatal("retired peer")
+	}
+}

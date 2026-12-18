@@ -26,6 +26,11 @@ function serviceAddress(net, device, service) {
   if (!/^[a-z0-9][a-z0-9-]{0,45}-[a-f0-9]{16}\.sol$/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) return null;
   const system = net.routing === 'system';
   const target = system && !namesConfigured(net) ? literal(net, device) : (device.alias === host.slice(0, -21) + '.sol' ? device.alias : host);
+  if (system && net.resolver === 'systemd-resolved' && device.reachable && service.http === true &&
+      /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(service.name) && /^[0-9a-f]{56}$/.test(service.local_site)) {
+    const address = service.name + '.' + target;
+    return {address, url: 'http://' + address + '/'};
+  }
   const address = (target || host) + ':' + port;
   if (net.routing === 'user' && device.reachable && service.http === true && /^[0-9a-f]{56}$/.test(service.local_site) && ['localhost', '127.0.0.1'].includes(location.hostname) && location.port) {
     return { address, url: 'http://web.' + service.local_site + '.solnet.localhost:' + location.port + '/' };
@@ -47,7 +52,7 @@ export function servicePanel(device, net, directory) {
   if (device.this) return html`${add}${services.map((s) => serviceRow(device, net, s, true, list(s.people).length ? 'My devices + contacts' : 'My devices'))}`;
   const hint = !peer.reachable ? 'Connected to Sol, but the Solnet route is unavailable.'
     : net.routing !== 'system' ? services.some((s) => s.local_site) ? 'Open here without changing network settings.' : 'Enable system routing to open websites.'
-    : !namesConfigured(net) ? 'Split DNS is unavailable. Links use private IPv6.'
+    : !namesConfigured(net) ? 'Sol could not confirm split DNS. Links use private IPv6.'
     : 'If a name fails, check that your browser uses system DNS for .sol.';
   return html`${add}<div data-item><span class="grow">Registered on ${device.name}<span class="row-sub">Apps may be stopped. ${hint} ${net.system_error || ''}</span>
       ${net.routing === 'user' && services.some((s) => s.http && !s.local_site) ? html`<button type="button" data-route-setup>Enable system routing</button>` : ''}</span></div>

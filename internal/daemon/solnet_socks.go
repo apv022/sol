@@ -182,17 +182,27 @@ const solnetHomeHost = "home.sol"
 // browser reconnects to the real localhost UI as itself, keeping its session,
 // origin and OS-user checks intact. The caller has gated the SOCKS connection.
 func serveSolnetHome(c net.Conn, localUI string) {
+	servePrivateLanding(c, localUI, nil)
+}
+
+func servePrivateLanding(c net.Conn, localUI string, service func(string) string) {
 	req, err := http.ReadRequest(bufio.NewReader(io.LimitReader(c, 8192)))
 	if err != nil {
 		return
 	}
-	host := strings.ToLower(req.Host)
-	if (host != solnetHomeHost && host != solnetHomeHost+":80") ||
+	host := strings.TrimSuffix(strings.ToLower(req.Host), ":80")
+	if (host != solnetHomeHost && service == nil) ||
 		(req.Method != http.MethodGet && req.Method != http.MethodHead) ||
 		req.RequestURI != "/" || req.ContentLength != 0 || len(req.TransferEncoding) != 0 ||
 		req.Header.Get("Upgrade") != "" || req.Header.Get("Sec-Fetch-Site") == "cross-site" ||
-		(req.Header.Get("Origin") != "" && req.Header.Get("Origin") != "http://"+solnetHomeHost) {
+		(req.Header.Get("Origin") != "" && req.Header.Get("Origin") != "http://"+host) {
 		return
+	}
+	if host != solnetHomeHost {
+		localUI = service(host)
+		if localUI == "" {
+			return
+		}
 	}
 	_, _ = io.WriteString(c, "HTTP/1.1 302 Found\r\nLocation: "+localUI+"\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }

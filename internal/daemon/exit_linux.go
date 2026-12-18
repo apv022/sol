@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ type exitState struct {
 	dev          *device.Device
 	stream       net.Conn
 	tx           *exitTransaction
+	serving      bool
 }
 
 func exitActions() []sol.ActionSpec {
@@ -69,6 +71,11 @@ func (x *exitState) closeTunnel() {
 		x.dev = nil
 	}
 	x.peer = ""
+	if x.serving {
+		if exec.Command("nft", "delete", "table", "inet", "sol_transit").Run() == nil {
+			x.serving = false
+		}
+	}
 }
 
 func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, error) {
@@ -78,9 +85,12 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 	x := &d.exit
 	x.Lock()
 	defer x.Unlock()
-	if x.grant.Enabled && (!time.Now().Before(x.expires) || !x.grantSession.Alive()) {
-		x.grantSession = nil
-		x.grant = exitGrant{}
+	if x.grant.Enabled {
+		b, err := d.Keyring.Bundle()
+		if err != nil || b.Devices.Seq != x.grantSeq || !time.Now().Before(x.expires) || !x.grantSession.Alive() {
+			x.grantSession = nil
+			x.grant = exitGrant{}
+		}
 	}
 	status := func() (any, error) {
 		guard, err := labGuard()
@@ -94,10 +104,28 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 		if x.grant.Enabled {
 			mode = "granted"
 		}
+		result := map[string]any{"peer": x.peer, "grant": x.grant.ClientID, "guard": guard}
+		if x.grant.Enabled {
+			result["expires"] = x.expires
+		}
+		if x.serving {
+			mode = "cleanup_required"
+		}
 		if x.dev != nil {
 			mode = "configured"
+			if x.serving {
+				mode = "serving"
+			} else if !guard {
+				mode = "guard_missing"
+			}
+			// Do not expose the IPC response, which also contains key material.
+			result["handshake"] = "unknown"
+			if state, e := x.dev.IpcGet(); e == nil {
+				result["handshake"] = exitHandshake(state, time.Now())
+			}
 		}
-		return map[string]any{"mode": mode, "peer": x.peer, "grant": x.grant.ClientID}, nil
+		result["mode"] = mode
+		return result, nil
 	}
 	switch op {
 	case "status":
@@ -109,6 +137,9 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 		x.grantSession = nil
 		x.grant = exitGrant{}
 		x.closeTunnel()
+		if x.serving {
+			return nil, fmt.Errorf("exit forwarding cleanup failed, retry Off")
+		}
 		guard, err := labGuard()
 		if err != nil {
 			return nil, err
@@ -136,7 +167,7 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 	if err != nil {
 		return nil, err
 	}
-	if x.dev != nil || x.grant.Enabled || guard {
+	if x.serving || x.dev != nil || x.grant.Enabled || guard {
 		return nil, sol.Errorf("conflict", "switch Off before a new selection")
 	}
 	if op == "grant" {
@@ -240,7 +271,10 @@ func (d *Daemon) startExit(ss *session.Session, c net.Conn, anchor bool) error {
 	}
 	x.dev, x.stream, x.peer = dev, c, identity.ID(ss.Peer().Device)
 	if anchor {
-		err = labAddresses("10.90.0.1/30", "fd90::1/64")
+		if err = installTransit(); err == nil {
+			x.serving = true
+			err = labAddresses("10.90.0.1/30", "fd90::1/64")
+		}
 	} else {
 		x.tx = newExitTransaction(&labPlatform{x: x}, false)
 		err = x.tx.enable(valid)
@@ -326,4 +360,43 @@ func (p *labPlatform) clearExitCapture() error {
 }
 func (p *labPlatform) removeExitGuard() error {
 	return exec.Command("nft", "delete", "table", "inet", "sol_guard").Run()
+}
+
+// The host owns an independent deny-by-default boundary for the lifetime
+// of the single grant. Other forwarding, NAT and host policy stay untouched.
+func installTransit() error {
+	cmd := exec.Command("nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(`create table inet sol_transit
+add chain inet sol_transit local { type filter hook input priority -10; policy accept; }
+add rule inet sol_transit local iifname "sole0" drop
+add chain inet sol_transit forward { type filter hook forward priority -10; policy accept; }
+add rule inet sol_transit forward iifname "sole0" oifname "ao" ip saddr 10.90.0.2 ip daddr 198.18.0.53 accept
+add rule inet sol_transit forward iifname "sole0" oifname "ao" ip6 saddr fd90::2 ip6 daddr 2001:db8:53::53 accept
+add rule inet sol_transit forward iifname "sole0" drop
+add rule inet sol_transit forward iifname "ao" oifname "sole0" ct state established,related accept
+add rule inet sol_transit forward oifname "sole0" drop
+`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("restrict transit: %w %s", err, out)
+	}
+	return nil
+}
+
+func exitHandshake(state string, now time.Time) string {
+	for _, line := range strings.Split(state, "\n") {
+		if v, ok := strings.CutPrefix(line, "last_handshake_time_sec="); ok {
+			sec, e := strconv.ParseInt(v, 10, 64)
+			if e != nil || sec < 0 || sec > now.Unix() {
+				return "unknown"
+			}
+			if sec == 0 {
+				return "pending"
+			}
+			if now.Sub(time.Unix(sec, 0)) > 3*time.Minute {
+				return "stale"
+			}
+			return "recent"
+		}
+	}
+	return "unknown"
 }

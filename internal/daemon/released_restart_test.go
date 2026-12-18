@@ -139,6 +139,17 @@ func TestReleasedRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid = healthy("0.3.9", pid)
+	// Simulate a failed post-restart health check. Recovery must also work
+	// when the candidate daemon is gone and cannot answer an admin request.
+	if err = exec.CommandContext(t.Context(), bin, "stop", "--dir", host).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Running(host); err == nil {
+		t.Fatal("candidate did not shut down")
+	}
+	if err = replaceSol(bin, bin+".previous", next, host); !errors.Is(err, channels.ErrTampered) {
+		t.Fatalf("mismatched recovery artifact: %v", err)
+	}
 	if err = replaceSol(bin, bin+".previous", old, host); err != nil {
 		t.Fatal(err)
 	}

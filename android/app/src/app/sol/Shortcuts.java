@@ -122,7 +122,7 @@ final class Shortcuts {
      * Re-reads the app list from the node and brings the launcher's shortcuts in line with it.
      * Runs `libsol.so apps --json`, so call it off the UI thread (refreshAsync).
      */
-    static void refresh(Context c) {
+    static synchronized void refresh(Context c) {
         String[] r = NodeService.cli(c, "apps", "--json");
         if (!r[0].equals("0")) return;
         String json = r[1].substring(Math.max(0, r[1].indexOf('[')));
@@ -133,7 +133,7 @@ final class Shortcuts {
         StringBuilder sig = new StringBuilder();
         for (App a : apps) {
             fetchIcon(c, a.id);
-            sig.append(a.id).append('=').append(a.name).append('/').append(new File(iconDir(c), a.id + ".png").length()).append(';');
+            sig.append(a.id).append('=').append(a.name).append('/').append(ShortcutIcon.fingerprint(new File(iconDir(c), a.id + ".png"))).append(';');
         }
         if (sig.toString().equals(sp.getString("sig", null))) return;
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
@@ -146,7 +146,7 @@ final class Shortcuts {
             if (menu.size() < max) menu.add(info(c, a.id, a.name, menu.size()));
         }
         try {
-            sm.setDynamicShortcuts(menu);
+            if (!sm.setDynamicShortcuts(menu)) return;
             // Pinned icons follow renames; an app that is gone greys its icon out, and comes back
             // when it is installed again.
             List<ShortcutInfo> update = new ArrayList<>();
@@ -161,7 +161,7 @@ final class Shortcuts {
                 List<String> back = new ArrayList<>();
                 for (ShortcutInfo s : update) back.add(s.getId());
                 sm.enableShortcuts(back);
-                sm.updateShortcuts(update);
+                if (!sm.updateShortcuts(update)) return;
             }
             if (!gone.isEmpty()) sm.disableShortcuts(gone, "This app is no longer in Sol");
             sp.edit().putString("sig", sig.toString()).apply();

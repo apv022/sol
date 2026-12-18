@@ -761,7 +761,11 @@ let hostApps = null;
 async function loadHostApps(id) {
   const current = hostApps = {id, pending: true};
   draw();
-  try { current.rows = await admin.hostApps(id); }
+  try {
+    const [rows, health] = await Promise.all([admin.hostApps(id), admin.hostStatus(id).catch(() => null)]);
+    current.rows = rows;
+    current.health = health;
+  }
   catch (error) { current.error = error.message; }
   finally { current.pending = false; if (hostApps === current) draw(); }
 }
@@ -782,9 +786,14 @@ function appHostView() {
   const host = hostApps && devices.find((d) => d.id === hostApps.id);
   return html`<section class="section"><h3 class="group-title">Install on a device</h3><div class="list">
     ${devices.map((d) => html`<button type="button" data-item data-act="app-host" data-id="${d.id}" aria-pressed="${host?.id === d.id}">${d.name}${d.anchor ? ' · Anchor' : ''}</button>`)}
-    </div>${host ? html`<p role="status">${hostApps.pending ? 'Checking available releases…' : (hostApps.error || hostApps.notice || (!list(hostApps.rows).length ? 'No releases from followed channels.' : ''))}</p>
+    </div>${host ? html`<h4>${host.name}</h4>
+    ${hostApps.health ? html`<p data-host-health>Sol ${hostApps.health.version} · ${hostApps.health.channels} followed channels</p>` : ''}
+    <p role="status">${hostApps.pending ? 'Checking available releases…' : (hostApps.error || hostApps.notice || (!list(hostApps.rows).length ? (hostApps.health?.channels === 0 ? 'This host follows no channels yet.' : 'No signed offers on this host yet.') : ''))}</p>
+    ${!hostApps.pending ? html`<button type="button" data-act="app-host" data-id="${host.id}">Refresh ${host.name}</button>
+    <button type="button" data-act="follow-directory-channel" data-host="${host.id}">Follow a publisher</button>
+    <p class="muted">Channels sync across your devices. A publisher must offer a signed build for this host. Sol itself uses a separate updater.</p>` : ''}
     <div class="list">${list(hostApps.rows).map((a, index) => html`<div data-item><span class="grow">${a.id} · ${a.version}</span>
-    ${a.installed ? html`<span>Installed: ${a.installed}</span>${a.url ? html`<a class="btn" href="${a.url}">Open on ${host.name}</a>${window.SolAndroid?.pinHostedApp ? html`<button type="button" data-act="pin-hosted-app" data-index="${index}">Add to home screen</button>` : ''}` : ''}` : ''}
+    ${a.installed ? html`<span>Installed: ${a.installed}${a.process ? ' · '+a.process : ''}${a.previous ? ' · Previous version kept on host: '+a.previous : ''}</span>${a.url ? html`<a class="btn" href="${a.url}">Open on ${host.name}</a>${window.SolAndroid?.pinHostedApp ? html`<button type="button" data-act="pin-hosted-app" data-index="${index}">Add to home screen</button>` : ''}` : ''}` : ''}
     ${!a.installable ? html`<span>No compatible build</span>` : a.installed === a.version ? '' :
     hostApps.confirm?.row === a ? html`<span>Publisher: ${a.channel} · Release ${a.seq}</span><span>${requestedAccess(hostApps.confirm.review)}</span><span>Only proceed if you trust this publisher. Native apps run as your OS user on ${host.name}.</span><button type="button" class="primary" data-act="host-install" data-index="${index}">Confirm ${a.installed ? 'update' : 'install'}</button>${host.this ? hostApprovalControls(devices) : ''}<button type="button" data-act="host-cancel">Cancel</button>` :
     html`<button type="button" data-act="host-review" data-index="${index}">${a.installed ? 'Update' : 'Install'} on ${host.name}</button>`}</div>`)}</div>` : ''}</section>`;
@@ -974,14 +983,18 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.set) { setSetting({ [t.dataset.set]: t.dataset.v }); return; }
   if (t.dataset.act === 'open-app-directory') return openAppDirectory();
   if (t.dataset.act === 'follow-directory-channel') {
-    return dialog('Follow an app channel', html`<form><label>Publisher’s Sol channel link <input name="channel" type="text" placeholder="sol://channel?…" maxlength="8192" required></label><p>Follow a link from a publisher you trust. This will not install their apps.</p><div class="dlg-actions"><button type="submit" class="primary">Follow</button></div></form>`, (root, close) => {
+    const selected = t.dataset.host;
+    return dialog('Follow an app channel', html`<form><label>Publisher’s Sol channel link <input name="channel" type="text" placeholder="sol://channel?…" maxlength="8192" required></label><p>Follow a trusted publisher across your devices. Review each signed release before installing. A GitHub URL is not a Sol channel link.</p><div class="dlg-actions"><button type="submit" class="primary">Follow</button></div></form>`, (root, close) => {
       root.querySelector('form').addEventListener('submit', (event) => {
         event.preventDefault();
         const link = event.currentTarget.elements.channel.value.trim();
         if (!link.startsWith('sol://channel?')) { fail(new Error('Enter a sol://channel link.')); return; }
         const button = event.currentTarget.querySelector('button');
         button.disabled = true;
-        act(async () => { await admin.followAppChannel(link); close(); await openAppDirectory(); }, 'Channel followed').finally(() => { button.disabled = false; });
+        act(async () => { await admin.followAppChannel(link); close();
+          if (!selected) await openAppDirectory();
+          else if (hostApps?.id === selected) await loadHostApps(selected);
+         }, 'Channel followed').finally(() => { button.disabled = false; });
       });
     });
   }
@@ -1049,7 +1062,8 @@ document.addEventListener('click', async (e) => {
     current.pending = true; current.error = ''; current.notice = ''; draw();
     try {
       await admin.hostInstall(approval.host, {app: approval.app, channel: approval.channel, seq: approval.seq, update: approval.update});
-      await loadHostApps(host.id); refreshPairedLauncher(host);
+      if (hostApps === current) await loadHostApps(host.id);
+      refreshPairedLauncher(host);
     } catch (error) {
       current.error = error.message;
     } finally { current.pending = false; draw(); }
@@ -1152,6 +1166,13 @@ async function selftest() {
   for (const r of ['', 'apps', 'people', 'devices', 'sharing', 'inbox', 'settings']) {
     location.hash = '#/' + r; await settle(r);
     const main = $('main');
+    if (r === 'apps') {
+      const local = list(state.devices).find((d) => d.this);
+      if (local) {
+        await loadHostApps(local.id); await settle(r);
+        if (!main.querySelector('[data-host-health]') || !main.querySelector('[data-host]')) out.errors.push('Missing host status or channel onboarding');
+      }
+    }
     if (r === 'settings' && !main.querySelector('details.adv [data-act="new-agent"]')?.closest('section')?.textContent.includes('Automation keys')) out.errors.push('Missing Advanced automation keys');
     out.screens[r || 'home'] = {
       title: txt(main.querySelector('h1.greet, .page-head h1')),

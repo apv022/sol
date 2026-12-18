@@ -520,6 +520,26 @@ func TestChannels(t *testing.T) {
 		t.Fatalf("from the mirror: %s", version(laptop, "demo"))
 	}
 
+	var health struct {
+		Device, Version string
+		Channels        int
+	}
+	if err = phoneAdmin.Do(ctx, "GET", endpoint+"/status", nil, &health); err != nil || health.Device != laptop.DeviceID() || health.Version != sold.Version || health.Channels < 1 {
+		t.Fatalf("wrong paired host status: %+v %v", health, err)
+	}
+	var offers []sold.AvailableApp
+	if err = phoneAdmin.Do(ctx, "GET", endpoint, nil, &offers); err != nil {
+		t.Fatal(err)
+	}
+	matched := false
+	for _, row := range offers {
+		if row.ID == "demo" && row.Installed == "0.6.0" && row.Previous == "0.3.0" && row.Process == "running" {
+			matched = true
+		}
+	}
+	if !matched {
+		t.Fatalf("updated app status: %+v", offers)
+	}
 	// A later paired client gets the very same origin without installing the binary.
 	secondLaptop := startChanNode(t, p, mirror.Client(), sold.InitOptions{Join: true, Device: "second-laptop"}, laptop)
 	waitSession(t, laptop, secondLaptop)

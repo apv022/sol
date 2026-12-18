@@ -361,6 +361,11 @@ test('Services uses a signed short alias, a private default and a guarded remove
   assert.equal(box.querySelector('[data-act="add-service"]').dataset.device, 'dev');
   assert.equal(box.querySelector('[data-act="rm-service"]').dataset.device, 'dev');
   assert.ok(box.textContent.includes('My devices'));
+  net.resolver = 'systemd-resolved';
+  svc.local_site = 'a'.repeat(56);
+  paint();
+  assert.equal(box.querySelector('a').href, 'http://git.homelab.sol/');
+  net.resolver = 'vpn';
   svc.contacts = true;
   peer.alias = 'wrong.sol';
   paint();
@@ -397,4 +402,15 @@ test('review on the chosen host requires an exact signed offer', async () => {
     try { await admin.previewApp('laptop', {...offer, ...change}); } catch { refused = true; }
     assert.ok(refused);
   }
+});
+
+test('host status binds channel counts to the selected device', async () => {
+  const h = {device:'lab',version:'1.2.3',channels:0};
+  const s = stub({'GET /admin/v1/devices/lab/channel-apps/status': {status:200,body:h},
+    'GET /admin/v1/devices/other/channel-apps/status': {status:200,body:h}});
+  const admin = createAdmin({fetch:s.fetch});
+  assert.deepEqual(await admin.hostStatus('lab'), h);
+  let rejected = false;
+  try { await admin.hostStatus('other'); } catch { rejected = true; }
+  assert.ok(rejected);
 });

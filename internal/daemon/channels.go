@@ -128,6 +128,8 @@ type FollowedChannel struct {
 // AvailableApp is one row of sol.apps.available: the latest release of an app in a followed
 // channel.
 type AvailableApp struct {
+	Process   string    `json:"process,omitempty"`
+	Previous  string    `json:"previous,omitempty"`
 	ID        string    `json:"id"`
 	Version   string    `json:"version"`
 	Seq       uint64    `json:"seq"`

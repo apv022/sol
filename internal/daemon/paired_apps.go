@@ -24,7 +24,18 @@ const pairedAppsPath = "/p/channel-apps"
 const pairedAppsChanged = pairedAppsPath + "/changed"
 const pairedAppUIPath = "/p/paired-app-ui/"
 
+type pairedHostHealth struct {
+	Device   string `json:"device"`
+	Version  string `json:"version"`
+	Channels int    `json:"channels"`
+}
+
+func (d *Daemon) hostHealth() pairedHostHealth {
+	return pairedHostHealth{Device: d.DeviceID(), Version: Version, Channels: len(d.chans.Channels())}
+}
+
 type pairedAppChoice struct {
+	Status  bool   `json:"status,omitempty"`
 	App     string `json:"app"`
 	Channel string `json:"channel"`
 	Seq     uint64 `json:"seq"`
@@ -36,12 +47,26 @@ func (d *Daemon) pairedOffers() []AvailableApp {
 	rows := d.chans.Available()
 	for i := range rows {
 		app, ok := d.Host.Manifest(rows[i].ID)
+		if ok && rows[i].Installed != "" {
+			if b, found := d.chans.binding(rows[i].ID); found && b.Channel == rows[i].Channel && b.Version == app.Version {
+				rows[i].Previous = b.PrevVersion
+				if live, found := d.Host.App(rows[i].ID); found {
+					rows[i].Process = "stopped"
+					if live.Addr != "" {
+						rows[i].Process = "running"
+					}
+				}
+			}
+		}
 		rows[i].OwnerUI = ok && app.UI != "" && rows[i].Installed != ""
 	}
 	return rows
 }
 
 func (d *Daemon) applyPairedApp(ctx context.Context, c pairedAppChoice) (any, error) {
+	if c.Status {
+		return nil, sol.Errorf("bad_request", "use the host status endpoint")
+	}
 	if c.App == "" || c.Channel == "" || c.Seq == 0 {
 		return nil, sol.Errorf("bad_request", "choose a specific app, publisher and release")
 	}
@@ -98,7 +123,7 @@ func (d *Daemon) setPairedAppGrant(device string, c *pairedAppChoice) error {
 		d.pairedAppGrants.Delete(device)
 		return nil
 	}
-	if c.Preview {
+	if c.Preview || c.Status {
 		return sol.Errorf("bad_request", "only installs and updates need approval")
 	}
 	for _, row := range d.pairedOffers() {
@@ -129,6 +154,10 @@ func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
 	if !ok || p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(identity.ID(p.Device)) {
 		panic(http.ErrAbortHandler)
 	}
+	if r.Method == http.MethodGet && r.URL.Path == pairedAppsPath+"/status" {
+		sol.WriteJSON(w, http.StatusOK, d.hostHealth())
+		return
+	}
 	if r.Method == http.MethodGet {
 		sol.WriteJSON(w, http.StatusOK, d.pairedOffers())
 		return
@@ -154,7 +183,11 @@ func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoice) (any, error) {
+	status := c != nil && *c == (pairedAppChoice{Status: true})
 	if target == d.DeviceID() {
+		if status {
+			return d.hostHealth(), nil
+		}
 		if c == nil {
 			return d.pairedOffers(), nil
 		}
@@ -176,11 +209,14 @@ func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoi
 	defer cancel()
 	method := http.MethodGet
 	var data []byte
-	if c != nil {
+	path := pairedAppsPath
+	if status {
+		path += "/status"
+	} else if c != nil {
 		method = http.MethodPost
 		data, _ = json.Marshal(c)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://peer"+pairedAppsPath, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, "http://peer"+path, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -207,6 +243,16 @@ func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoi
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil || len(raw) > 1<<20 || !json.Valid(raw) {
 		return nil, sol.Errorf("unavailable", "invalid host response")
+	}
+	if status {
+		var h pairedHostHealth
+		if json.Unmarshal(raw, &h) != nil || h.Device != target || h.Channels < 0 || len(h.Version) > 128 || !d.listedSibling(target) {
+			return nil, sol.Errorf("unavailable", "host identity or status changed")
+		}
+		if current, ok := d.Sessions.Session(ref); !ok || current != ss {
+			return nil, sol.Errorf("unavailable", "host reconnected, refresh status")
+		}
+		return h, nil
 	}
 	if c != nil {
 		return json.RawMessage(raw), nil

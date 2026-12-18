@@ -68,9 +68,8 @@ on exposes nothing new; `sol service add ssh 22` makes
   `sudo setcap cap_net_admin+ep $(command -v sol)` once; without it status says so and user mode
   keeps working. `ip` and `resolvectl` run with CAP_NET_ADMIN as an ambient capability.
 - **Names.** A resolver at `<prefix>::53` answers `*.sol` from the directory (AAAA, TTL 60;
-  unknown names NXDOMAIN). On Linux systemd-resolved sends it only `~sol`
-  (`resolvectl dns/domain/default-route sol0`); without resolved, addresses still work and names
-  work through the proxy and `sol nc`. Devices cannot reach the resolver: their packets must be
+  unknown devices NXDOMAIN). On Linux systemd-resolved sends it only `~sol`
+  (`resolvectl dns/domain/default-route sol0`); without resolved, see the split DNS option below. Devices cannot reach the resolver: their packets must be
   for this device's address.
 - **Android.** The app's VpnService routes only the /48 with the resolver as its DNS and hands
   the interface to the node over `solnet-vpn.sock` in its private data dir (same uid only);
@@ -162,8 +161,23 @@ on the serving device. Public onion hosting is a separate action.
 
 Unique signed device names also get short aliases such as `homelab.sol`. The local
 `solnet-aliases.json` ledger reserves previously used names across removals and restarts.
-Collisions keep their suffixed names. DNS and the proxy resolve both. Links keep the
-registered HTTP port. System routing without split DNS uses verified private IPv6.
+Collisions keep their suffixed names. DNS and the proxy resolve both. With system routing enabled, Linux can open `http://home.sol/` and
+`http://git.homelab.sol/` without a port. The latter needs a paired device named
+Homelab and a shared HTTP service named git. DNS routes syntactically valid service
+names on listed peers to the host-only landing page. A DNS answer grants no access.
+The page checks the live directory and redirects only the root GET or HEAD to the
+device and registration specific browser origin. Existing port links still work.
+
+If resolved is inactive and the OS already uses a local dnsmasq instance, copy
+the exact `server=/sol/<resolver IPv6>` rule from Devices → System routing into
+that instance's configuration, one rule per line. Reload its configuration by
+restarting that resolver. Leave upstream servers and default routes alone.
+Only use the address from this device's current Solnet status. Remove the rule
+when retiring Solnet. Never set the private resolver as the only global DNS server.
+With NetworkManager use its dnsmasq configuration only if that backend is active.
+Sol does not switch resolver backends. Without confirmed split DNS the UI offers
+verified private IPv6. Check OS lookup with `getent ahostsv6 home.sol`, then open
+the explicit HTTP URL in the browser. Browser-specific DNS can bypass OS rules.
 
 Linux user mode can open a website from Devices without installing anything. A distinct
 `web.<binding>.solnet.localhost` origin on the existing loopback UI listener binds the

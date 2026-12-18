@@ -64,6 +64,12 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     apps: () => get('apps'),
     hostGrant: (id, choice) => post(`devices/${enc(id)}/channel-app-grant`, choice),
     revokeHostGrant: (id) => req('DELETE', `devices/${enc(id)}/channel-app-grant`),
+    async hostStatus(id) {
+      const h = await get(`devices/${enc(id)}/channel-apps/status`);
+      if (!id || h?.device !== id || typeof h.version !== 'string' || !Number.isSafeInteger(h.channels) || h.channels < 0)
+        throw new Error('Cannot confirm the selected host.');
+      return h;
+    },
     hostApps: (id) => get(`devices/${enc(id)}/channel-apps`),
     async previewApp(host, offer) {
       if (!host || !offer.channel || !Number.isSafeInteger(offer.seq) || offer.seq < 1) throw new Error('Refresh the release list.');

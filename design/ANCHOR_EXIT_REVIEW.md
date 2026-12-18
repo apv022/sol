@@ -8,7 +8,7 @@ exit path on a disposable network. Regular builds expose no exit action.
 Use a disposable Linux VM with no external NIC, kernel TUN, nftables,
 connection tracking, NAT, IPv6, mount and network namespaces, /etc/netns,
 and a regular /etc/resolv.conf. Install dash, iproute2, nftables, Links,
-util-linux, procps and coreutils. Build these two binaries for the guest
+dnsmasq, BusyBox with httpd, util-linux, procps and coreutils. Build these two binaries for the guest
 and place them on its PATH along with the fixture.
 
 ```sh
@@ -26,7 +26,11 @@ closed. It checks private Home during transit and after revocation. Killing
 and restarting the client must leave the kernel guard installed until Off.
 Exit 77 means a prerequisite is missing. Discard the VM after the test.
 
-The fixture supplies forwarding, NAT and resolver configuration. Its
+The fixture supplies forwarding, NAT and a loopback dnsmasq split resolver.
+Sol adds independent input and forwarding restrictions before assigning
+the Anchor TUN addresses. Only the synthetic observer is a transit target.
+Off closes the tunnel and removes that table. The fixture retains its own
+network policy. Its
 control exception assumes one established TCP connection on the fixture
 link. It exercises neither public internet reachability nor OS reboot,
 network migration, automatic resolver provisioning or Android lockdown.

@@ -616,6 +616,9 @@ func (d *Daemon) adminHandler() http.Handler {
 		}
 		return map[string]any{"app": rec.App, "version": rec.Version, "seq": rec.Seq, "channel": identity.ID(rec.Channel.Ref())}, nil
 	})
+	j("GET /admin/v1/devices/{device}/channel-apps/status", "", func(r *http.Request) (any, error) {
+		return d.pairedApps(r.Context(), r.PathValue("device"), &pairedAppChoice{Status: true})
+	})
 	j("GET /admin/v1/devices/{device}/channel-apps", "", func(r *http.Request) (any, error) {
 		return d.pairedApps(r.Context(), r.PathValue("device"), nil)
 	})

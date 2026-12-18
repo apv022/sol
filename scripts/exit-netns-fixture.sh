@@ -7,7 +7,7 @@ net=$(readlink /proc/self/ns/net)
 mnt=$(readlink /proc/self/ns/mnt)
 if [ "${1:-}" != "--isolated-worker" ]; then
     [ "$(uname -s)" = Linux ] || skip "requires Linux"
-    for tool in unshare ip nft sol exitprobe links timeout sysctl mount; do
+    for tool in unshare ip nft sol exitprobe links dnsmasq busybox timeout sysctl mount; do
         command -v "$tool" >/dev/null || skip "missing $tool"
     done
     [ "$(id -u)" = 0 ] || skip "requires an authorized disposable Linux root runner"
@@ -35,7 +35,7 @@ cleanup() {
             ip netns exec "$name" sol stop --dir "$tmp/$name" >/dev/null 2>&1 || :
         fi
     done
-    for pid in ${observer_pid:-}; do kill "$pid" 2>/dev/null || :; done
+    for pid in ${dns_pid:-} ${web_pid:-} ${observer_pid:-}; do kill "$pid" 2>/dev/null || :; done
     for ns in client anchor observer; do ip netns del "$ns" 2>/dev/null || :; done
     rm -rf "$tmp"
 }
@@ -121,14 +121,16 @@ cid=$(c sol status --dir "$tmp/client" |sed -n 's/^device.*(\(.*\))$/\1/p')
 client sol.solnet.set --state on --system on --proxy 0 >"$tmp/state"
 dns=$(sed -n 's/.*"dns": *"\([^"]*\)".*/\1/p' "$tmp/state")
 [ -n "$dns" ]
+# Local split DNS with systemd-resolved absent. Links also needs the
+# localhost subdomain handling that Firefox and Chromium provide natively.
+printf 'server=/sol/%s\n' "$dns" >"$tmp/split.conf"
+c dnsmasq --keep-in-foreground --user=root --group=root --no-resolv --no-hosts --bind-interfaces --listen-address=127.0.0.1 --interface=lo --conf-file="$tmp/split.conf" --address=/localhost/127.0.0.1 --server=198.18.0.53 &
+dns_pid=$!
+printf 'nameserver 127.0.0.1\noptions timeout:1 attempts:1\n' >/etc/netns/client/resolv.conf
 home() {
-    # Simulate split DNS on this minimal guest for one browser invocation.
-    cp /etc/netns/client/resolv.conf "$tmp/resolver"
-    printf "nameserver %s\n" "$dns" >/etc/netns/client/resolv.conf
     c timeout 12 links -source http://home.sol/ > "$tmp/home"
     grep -q '<title>Sol</title>' "$tmp/home"
-    cp "$tmp/resolver" /etc/netns/client/resolv.conf
-    echo 'PASS direct browser Home through private TUN, SOCKS off'
+    echo 'PASS direct browser Home through split DNS and private TUN, SOCKS off'
 }
 anchor sol.solnet.set --state on --proxy 0 >/dev/null
 if client sol.solnet.exit --operation on --device "$aid"; then exit 1;fi
@@ -143,6 +145,9 @@ start_exit() {
     grep -q 'udp 53 from 198.51.100.1$' "$tmp/seen"
     grep -q 'tcp 53 from 2001:db8:2::1$' "$tmp/seen"
     if grep -Ev ' from (198\.51\.100\.1|2001:db8:2::1)$' "$tmp/seen"; then exit 1; fi
+    client sol.solnet.exit --operation status | grep -q '"handshake":"recent"'
+    anchor sol.solnet.exit --operation status | grep -q '"mode":"serving"'
+    a nft list table inet sol_transit >/dev/null
     echo 'PASS only Anchor sources at DNS and traffic observer'
 }
 blocked() {
@@ -162,6 +167,21 @@ off() {
     c exitprobe direct
     echo 'PASS explicit Off'
 }
+mkdir "$tmp/site"
+echo PRIVATE_GIT_TEST >"$tmp/site/index.html"
+a busybox httpd -f -p 127.0.0.1:8383 -h "$tmp/site" &
+web_pid=$!
+a sol service add git 8383 --http --dir "$tmp/anchor"
+sleep 1
+home
+c timeout 12 links -source http://git.anchor.sol/ >"$tmp/site-result"
+grep -q PRIVATE_GIT_TEST "$tmp/site-result"
+echo 'PASS portless git.anchor.sol over split DNS'
+a sol service remove git --dir "$tmp/anchor"
+c timeout 8 links -source http://git.anchor.sol/ >"$tmp/removed" 2>/dev/null || :
+if grep -q PRIVATE_GIT_TEST "$tmp/removed"; then exit 1; fi
+home
+echo 'PASS removed service refused with cached name'
 start_exit
 home
 # More-specific OS routes must not bypass the guard, even with a healthy exit.
@@ -173,6 +193,7 @@ c ip -6 route del 2001:db8:53::53/128 via 2001:db8:3::2
 c exitprobe tunnel
 echo 'PASS forced bypass blocked, healthy tunnel recovered'
 anchor sol.solnet.exit --operation off
+if a nft list table inet sol_transit >/dev/null 2>&1; then exit 1; fi
 sleep 1
 client sol.solnet.exit --operation status | grep -q blocked
 blocked

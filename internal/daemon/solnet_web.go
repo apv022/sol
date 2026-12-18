@@ -89,3 +89,32 @@ func (d *Daemon) siblingWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 	http.NotFound(w, r)
 }
+
+// Resolve only the device part here. DNS never causes a peer request, and the
+// host-only landing page rechecks the live service even after a cached lookup.
+func (sn *solnetNet) serviceAlias(host string) (string, string, bool) {
+	name, device, ok := strings.Cut(host, ".")
+	m := sn.names.Load()
+	if !ok || !serviceNameRe.MatchString(name) || m == nil || sn.routes.Load() == nil {
+		return "", "", false
+	}
+	addr, ok := (*m)[device]
+	if !ok {
+		return "", "", false
+	}
+	id, ok := sn.route(addr)
+	return name, id, ok
+}
+
+func (sn *solnetNet) serviceLanding(host string) string {
+	name, id, ok := sn.serviceAlias(host)
+	if !ok || !siblingBrowserEnabled() {
+		return ""
+	}
+	for _, svc := range sn.d.readDirectory(sn.d.ctx, id).Services {
+		if svc.HTTP && svc.Name == name && svc.LocalSite == websiteLabel(id, svc) {
+			return fmt.Sprintf("http://web.%s.solnet.localhost:%d/", svc.LocalSite, sn.d.UIPort())
+		}
+	}
+	return ""
+}

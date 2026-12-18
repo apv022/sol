@@ -162,6 +162,11 @@ func (sn *solnetNet) lookup(name string) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	a, ok := (*m)[name]
+	if !ok && siblingBrowserEnabled() {
+		if _, _, found := sn.serviceAlias(name); found {
+			return solnetDNS(sn.prefix), true
+		}
+	}
 	return a, ok
 }
 

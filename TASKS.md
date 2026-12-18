@@ -1,5 +1,14 @@
 # TASKS.md
 
+## Targeted review after ba35cf9
+
+- [x] In a disposable Linux TUN guest without resolved, dnsmasq routed only .sol to Sol. Links opened home.sol and git.anchor.sol with SOCKS off. Removing git blocked the cached name. See [resolver setup](design/SOLNET.md#private-service-links-and-management).
+- [ ] Retest Arch and Brave after restart. The exact dnsmasq rule appears on resolved setup failure. Sol does not install a resolver, override secure DNS or change NetworkManager.
+- [x] In the isolated exit build, Anchor consent owns a second forwarding boundary. The paired drill verifies a recent handshake, dual-stack DNS and traffic, bypass denial, revocation, crash, restart and Off. Production routing and Android lockdown remain open.
+- [x] Apps shows the selected host’s Sol version, followed-channel count and matching channel app process and retained version. An empty host offers publisher onboarding. Following syncs across devices. A channel can only supply its signed releases.
+- [ ] The signed Linux fixture restored 0.3.8 from a stopped 0.3.9, rejected the wrong recovery digest, preserved data and reconnected. The harness drove recovery. Do not expose remote Sol replacement until an independent supervisor can recover after daemon loss.
+- [x] Local pinned icon regression. Update a local app with unchanged ID, name and PNG byte length but different pixels. The old signature skipped refresh. Fingerprint bytes and retry rejected launcher writes on the next refresh. JVM and Android source compilation checked. Retest on an actual launcher including host pins, which use a separate path.
+
 ## Immediate: one Sol install per device, one app manager
 
 APV's direction (Dec 17): install Sol once on Homelab, laptop and phone. In Sol on the phone, pick an app and its host (default suggestion: a paired Anchor or Homelab). The app installs once on that host and appears in the launcher on the owner's paired devices. Open it from the sidebar, not another setup guide. Manage its updates and Homelab's Sol version from the same UI, without SSH or manually copying files.

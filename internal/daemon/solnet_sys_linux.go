@@ -72,12 +72,13 @@ func (r linuxRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (t
 	}
 	resolver := "systemd-resolved"
 	for _, s := range [][]string{
-		{"resolvectl", "dns", name, dns.String()},
-		{"resolvectl", "domain", name, "~sol"},
 		{"resolvectl", "default-route", name, "false"},
+		{"resolvectl", "domain", name, "~sol"},
+		{"resolvectl", "dns", name, dns.String()},
 	} {
 		if out, err := privileged(s...); err != nil {
-			resolver = "not set (" + strings.TrimSpace(firstLine(out+" "+err.Error())) + "): .sol names work through the proxy and sol nc, addresses work everywhere"
+			_, _ = privileged("resolvectl", "revert", name)
+			resolver = "systemd-resolved setup failed (" + strings.TrimSpace(firstLine(out+" "+err.Error())) + "). For a local dnsmasq resolver, add this split DNS rule and restart it: server=/sol/" + dns.String() + ". Keep normal upstream DNS unchanged"
 			break
 		}
 	}

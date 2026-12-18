@@ -402,7 +402,7 @@ func (d *Daemon) solnetApply() {
 			Route: sn.route, Open: d.solnetOpen, OnChange: d.emitStatus, Log: d.log,
 			Home: func(c net.Conn) {
 				if d.UIPort() > 0 {
-					serveSolnetHome(c, d.UIURL())
+					servePrivateLanding(c, d.UIURL(), sn.serviceLanding)
 				}
 			},
 			DNS: solnetDNS(sn.prefix), Lookup: sn.lookup, Upstream: sn.forwardDNS})

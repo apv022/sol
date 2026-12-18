@@ -500,3 +500,16 @@ exists only inside a disposable network namespace with the drill's explicit
 forwarding rules. No URL, command, secret or replacement route is accepted.
 The session carries fresh WireGuard public keys and framed datagrams.
 Retirement invalidates the tunnel. Explicit Off restores ordinary egress.
+
+Exit status separates the grant deadline, kernel guard, serving role and
+WireGuard handshake age. A recent handshake does not prove internet access.
+
+### Selected app host
+
+`sol.apps.host --device ID` and `GET /admin/v1/devices/{device}/channel-apps/status`
+read the selected device ID, running Sol version and followed-channel count.
+Only the same person's listed devices may query the peer endpoint. Older hosts
+can still return offers without status. Matching installed channel offers may
+include process state and a previous version kept locally. Neither field
+authorizes rollback or establishes application-level health. Channel sync
+does not authorize remote replacement of Sol itself.

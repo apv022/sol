@@ -512,6 +512,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	peerMux.HandleFunc("POST "+ServicesPushPath, func(w http.ResponseWriter, r *http.Request) { d.ports.peerPush(w, r) })
 	d.registerExit(peerMux)
 	peerMux.HandleFunc("GET "+pairedAppsPath, d.peerApps)
+	peerMux.HandleFunc("GET "+pairedAppsPath+"/status", d.peerApps)
 	peerMux.HandleFunc("POST "+pairedAppsPath, d.peerApps)
 	peerMux.HandleFunc("POST "+pairedAppsChanged, d.peerAppsChanged)
 	peerMux.HandleFunc("POST "+UnpairPath, d.peerUnpair)
