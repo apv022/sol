@@ -68,10 +68,13 @@ func solnetDNS(prefix [16]byte) netip.Addr {
 }
 
 // sysState is system mode's state for status.
+var errRoutingPermission = errors.New("Linux needs permission to create a network interface (CAP_NET_ADMIN). After an update this may need reauthorization. Open shared websites directly from Devices without system routing. DNS is separate")
+
 type sysState struct {
-	name     string // the interface (empty: none)
-	resolver string
-	err      string
+	permission bool
+	name       string // the interface (empty: none)
+	resolver   string
+	err        string
 }
 
 // syncSystem brings the host interface in line with want. Called with d.snMu held.
@@ -98,7 +101,7 @@ func (sn *solnetNet) syncSystem(want bool) {
 	prefix := netip.PrefixFrom(netip.AddrFrom16(sn.prefix), 48)
 	dev, name, resolver, err := r.Up(sn.addr, prefix, solnetDNS(sn.prefix))
 	if err != nil {
-		sn.setSys(sysState{err: err.Error()})
+		sn.setSys(sysState{err: err.Error(), permission: errors.Is(err, errRoutingPermission)})
 		if !errors.Is(err, errSolnetPending) {
 			sn.d.log.Warn("solnet: system routing is off", "err", err)
 		}
@@ -106,7 +109,7 @@ func (sn *solnetNet) syncSystem(want bool) {
 	}
 	if err := sn.stack.AttachHost(dev); err != nil {
 		r.Down(name)
-		sn.setSys(sysState{err: err.Error()})
+		sn.setSys(sysState{err: err.Error(), permission: errors.Is(err, errRoutingPermission)})
 		return
 	}
 	sn.setSys(sysState{name: name, resolver: resolver})

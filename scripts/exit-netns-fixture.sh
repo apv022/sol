@@ -26,7 +26,8 @@ mkdir /run/netns
 mount -t tmpfs tmpfs /etc/netns
 mkdir /etc/netns/client
 printf "nameserver 198.18.0.53\noptions timeout:1 attempts:1\n" >/etc/netns/client/resolv.conf
-export SOL_EXIT_DISPOSABLE=1
+export SOL_EXIT_DISPOSABLE=1 SOL_EXIT_CONTROL=cu SOL_EXIT_UPLINK=ao
+export SOL_EXIT_ALLOW4=198.18.0.53/32 SOL_EXIT_ALLOW6=2001:db8:53::53/128
 umask 077
 tmp=$(mktemp -d)
 cleanup() {
@@ -83,11 +84,7 @@ table inet test_exit {
         iifname "sole0" oifname "ao" ip saddr 10.90.0.2 ip daddr 198.18.0.53 accept
         iifname "sole0" oifname "ao" ip6 saddr fd90::2 ip6 daddr 2001:db8:53::53 accept
     }
-    chain postrouting {
-        type nat hook postrouting priority srcnat; policy accept;
-        oifname "ao" ip saddr 10.90.0.2 masquerade
-        oifname "ao" ip6 saddr fd90::2 masquerade
-    }
+
 }
 NFT
 ip netns exec observer exitprobe observe >"$tmp/observer" 2>&1 &
@@ -182,6 +179,15 @@ c timeout 8 links -source http://git.anchor.sol/ >"$tmp/removed" 2>/dev/null || 
 if grep -q PRIVATE_GIT_TEST "$tmp/removed"; then exit 1; fi
 home
 echo 'PASS removed service refused with cached name'
+# Force a capture failure after guard installation. Direct defaults still exist.
+c ip route add default via 203.0.113.2 metric 10
+anchor sol.solnet.exit --operation grant --device "$cid"
+if client sol.solnet.exit --operation on --device "$aid"; then exit 1; fi
+if c ip link show sole0 >/dev/null 2>&1; then exit 1; fi
+blocked
+c ip route del default via 203.0.113.2 metric 10
+off
+echo 'PASS conflicting default rolled back capture under guard'
 start_exit
 home
 # More-specific OS routes must not bypass the guard, even with a healthy exit.
@@ -198,6 +204,12 @@ sleep 1
 client sol.solnet.exit --operation status | grep -q blocked
 blocked
 home
+if client sol.solnet.exit --operation reconnect --device "$aid"; then exit 1; fi
+blocked
+anchor sol.solnet.exit --operation grant --device "$cid"
+client sol.solnet.exit --operation reconnect --device "$aid"
+c exitprobe tunnel
+echo 'PASS same-session guarded recovery required a new host grant'
 off
 start_exit
 # Abrupt loss of the whole client daemon, with the old direct path intact.

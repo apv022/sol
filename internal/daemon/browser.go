@@ -725,3 +725,9 @@ func truncate(s string, n int) string {
 	}
 	return s
 }
+
+func (d *Daemon) localRoutingRequest(r *http.Request) bool {
+	remote, err := netip.ParseAddrPort(r.RemoteAddr)
+	cookie, e := r.Cookie(SessionCookie)
+	return err == nil && remote.Addr().IsLoopback() && r.Method == http.MethodPost && sameUIOrigin(r) && r.Header.Get("Sec-Fetch-Site") == "same-origin" && browserSession(r.Context()) != "" && e == nil && d.browser.live(cookie.Value) && d.sameUser(r)
+}

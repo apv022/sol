@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strconv"
@@ -30,6 +31,7 @@ type exitState struct {
 	grantSeq     uint64
 	expires      time.Time
 	peer         string
+	selected     string
 	dev          *device.Device
 	stream       net.Conn
 	tx           *exitTransaction
@@ -38,7 +40,7 @@ type exitState struct {
 
 func exitActions() []sol.ActionSpec {
 	return []sol.ActionSpec{{Name: "sol.solnet.exit", Effect: sol.EffectDestructive, Approval: sol.ApprovalAgents, Description: "Disposable Linux network only. Grant one paired device on this Anchor, turn on through a chosen Anchor, show status or explicitly turn off", Input: &sol.Schema{Type: "object", Required: []string{"operation"}, Properties: map[string]*sol.Schema{
-		"operation": {Type: "string", Enum: enumOf([]string{"grant", "on", "off", "status"})}, "device": {Type: "string"},
+		"operation": {Type: "string", Enum: enumOf([]string{"grant", "on", "reconnect", "off", "status"})}, "device": {Type: "string"},
 	}}}}
 }
 func (d *Daemon) registerExit(m *http.ServeMux) { m.HandleFunc("GET "+exitPathHTTP, d.acceptExit) }
@@ -56,6 +58,9 @@ func labGuard() (bool, error) {
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.TrimSpace(line) == "table inet sol_guard" {
+			if err := exec.Command("nft", "list", "chain", "inet", "sol_guard", "tunnel").Run(); err != nil {
+				return false, fmt.Errorf("unrecognized exit guard: %w", err)
+			}
 			return true, nil
 		}
 	}
@@ -125,6 +130,7 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 			}
 		}
 		result["mode"] = mode
+		result["selected"] = x.selected
 		return result, nil
 	}
 	switch op {
@@ -136,7 +142,9 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 		}
 		x.grantSession = nil
 		x.grant = exitGrant{}
-		x.closeTunnel()
+		if x.tx == nil {
+			x.closeTunnel()
+		}
 		if x.serving {
 			return nil, fmt.Errorf("exit forwarding cleanup failed, retry Off")
 		}
@@ -144,7 +152,7 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 		if err != nil {
 			return nil, err
 		}
-		if x.tx == nil && guard {
+		if guard && (x.tx == nil || !x.tx.guarded) {
 			x.tx = newExitTransaction(&labPlatform{x: x}, true)
 		}
 		if x.tx != nil {
@@ -153,6 +161,7 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 			}
 			x.tx = nil
 		}
+		x.selected = ""
 		return status()
 	}
 	ref, err := identity.ParseID(id)
@@ -167,10 +176,14 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 	if err != nil {
 		return nil, err
 	}
-	if x.serving || x.dev != nil || x.grant.Enabled || guard {
+	retry := op == "reconnect" && guard && x.selected == id && x.tx != nil && x.tx.guarded
+	if x.serving || x.dev != nil || x.grant.Enabled || (guard && !retry) || (op == "reconnect" && !retry) {
 		return nil, sol.Errorf("conflict", "switch Off before a new selection")
 	}
 	if op == "grant" {
+		if _, err := transitPolicy(); err != nil {
+			return nil, err
+		}
 		g := exitGrant{Enabled: true, ClientID: id}
 		if !d.Keyring.IsAdmin() || !g.permits(d.Keyring, ss.Peer()) {
 			return nil, errExitUnauthorized
@@ -193,7 +206,7 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 		return nil, err
 	}
 	anchor, ok := b.Devices.Find(ref)
-	if op != "on" || !ok || !anchor.Anchor() {
+	if (op != "on" && !retry) || !ok || !anchor.Anchor() {
 		return nil, errExitUnauthorized
 	}
 	if dry {
@@ -276,8 +289,17 @@ func (d *Daemon) startExit(ss *session.Session, c net.Conn, anchor bool) error {
 			err = labAddresses("10.90.0.1/30", "fd90::1/64")
 		}
 	} else {
-		x.tx = newExitTransaction(&labPlatform{x: x}, false)
-		err = x.tx.enable(valid)
+		// A reconnect uses the same authenticated TCP session that the guard
+		// already admits. Never open a direct route to establish a new session.
+		if x.selected != "" && x.tx != nil && x.tx.guarded {
+			err = x.tx.resume(func() bool { return x.selected == x.peer && valid() })
+		} else {
+			x.tx = newExitTransaction(&labPlatform{x: x}, false)
+			err = x.tx.enable(valid)
+			if x.tx.guarded {
+				x.selected = identity.ID(ss.Peer().Device)
+			}
+		}
 	}
 	if err != nil {
 		x.closeTunnel()
@@ -315,17 +337,29 @@ func labAddresses(v4, v6 string) error {
 func (p *labPlatform) installExitGuard() error {
 	local, ok := p.x.stream.LocalAddr().(*net.TCPAddr)
 	remote, rok := p.x.stream.RemoteAddr().(*net.TCPAddr)
-	if !ok || !rok || local.IP.String() != "192.0.2.1" || remote.IP.String() != "192.0.2.2" {
+	if !ok || !rok || local.IP.To4() == nil || remote.IP.To4() == nil || remote.IP.IsLoopback() {
+		return errExitUnauthorized
+	}
+	iface, err := net.InterfaceByName(os.Getenv("SOL_EXIT_CONTROL"))
+	if err != nil || iface.Name == "sol0" || iface.Name == "sole0" {
+		return errExitUnauthorized
+	}
+	// The established connection must be on-link, so installing the default
+	// route cannot recursively send the transport into its own tunnel.
+	out, err := exec.Command("ip", "-4", "route", "get", remote.IP.String(), "from", local.IP.String()).Output()
+	if err != nil || hasWord(string(out), "via") || !strings.Contains(" "+strings.Join(strings.Fields(string(out)), " ")+" ", " dev "+iface.Name+" ") {
 		return errExitUnauthorized
 	}
 	rule := fmt.Sprintf(`create table inet sol_guard
 add chain inet sol_guard output { type filter hook output priority filter; policy drop; }
+add chain inet sol_guard tunnel
+add rule inet sol_guard output jump tunnel
 add rule inet sol_guard output oifname "lo" accept
 add rule inet sol_guard output oifname "sol0" accept
-add rule inet sol_guard output oifname "cu" ip saddr 192.0.2.1 ip daddr 192.0.2.2 tcp sport %d tcp dport %d ct state established accept
+add rule inet sol_guard output meta oif %d ip saddr %s ip daddr %s tcp sport %d tcp dport %d ct state established accept
 add rule inet sol_guard output meta nfproto ipv4 counter drop
 add rule inet sol_guard output meta nfproto ipv6 counter drop
-`, local.Port, remote.Port)
+`, iface.Index, local.IP.String(), remote.IP.String(), local.Port, remote.Port)
 	cmd := exec.Command("nft", "-f", "-")
 	cmd.Stdin = strings.NewReader(rule)
 	if b, e := cmd.CombinedOutput(); e != nil {
@@ -349,10 +383,14 @@ func (p *labPlatform) switchExit() error {
 	if err != nil {
 		return err
 	}
-	return exec.Command("nft", "insert", "rule", "inet", "sol_guard", "output", "meta", "oif", fmt.Sprint(iface.Index), "accept").Run()
+	return exec.Command("nft", "insert", "rule", "inet", "sol_guard", "tunnel", "meta", "oif", fmt.Sprint(iface.Index), "accept").Run()
 }
 func (p *labPlatform) clearExitCapture() error {
+	err := exec.Command("nft", "flush", "chain", "inet", "sol_guard", "tunnel").Run()
 	p.x.closeTunnel()
+	if err != nil {
+		return fmt.Errorf("close guarded tunnel: %w", err)
+	}
 	if _, err := net.InterfaceByName("sole0"); err == nil {
 		return fmt.Errorf("exit interface still present")
 	}
@@ -364,18 +402,46 @@ func (p *labPlatform) removeExitGuard() error {
 
 // The host owns an independent deny-by-default boundary for the lifetime
 // of the single grant. Other forwarding, NAT and host policy stay untouched.
-func installTransit() error {
-	cmd := exec.Command("nft", "-f", "-")
-	cmd.Stdin = strings.NewReader(`create table inet sol_transit
+func transitPolicy() (string, error) {
+	up, err := net.InterfaceByName(os.Getenv("SOL_EXIT_UPLINK"))
+	if err != nil || up.Flags&net.FlagLoopback != 0 || up.Flags&net.FlagUp == 0 || up.Name == "sole0" || up.Name == "sol0" {
+		return "", fmt.Errorf("choose an active disposable exit uplink")
+	}
+	v4, e4 := netip.ParsePrefix(os.Getenv("SOL_EXIT_ALLOW4"))
+	v6, e6 := netip.ParsePrefix(os.Getenv("SOL_EXIT_ALLOW6"))
+	if e4 != nil || e6 != nil || !v4.Addr().Is4() || !v6.Addr().Is6() || v6.Addr().Is4In6() || v4.Bits() != 32 || v6.Bits() != 128 {
+		return "", fmt.Errorf("configure one IPv4 /32 and one IPv6 /128 disposable observer")
+	}
+	for _, path := range []string{"/proc/sys/net/ipv4/ip_forward", "/proc/sys/net/ipv6/conf/all/forwarding"} {
+		b, e := os.ReadFile(path)
+		if e != nil || strings.TrimSpace(string(b)) != "1" {
+			return "", fmt.Errorf("both IP families must already support forwarding")
+		}
+	}
+	return fmt.Sprintf(`create table inet sol_transit
 add chain inet sol_transit local { type filter hook input priority -10; policy accept; }
 add rule inet sol_transit local iifname "sole0" drop
 add chain inet sol_transit forward { type filter hook forward priority -10; policy accept; }
-add rule inet sol_transit forward iifname "sole0" oifname "ao" ip saddr 10.90.0.2 ip daddr 198.18.0.53 accept
-add rule inet sol_transit forward iifname "sole0" oifname "ao" ip6 saddr fd90::2 ip6 daddr 2001:db8:53::53 accept
+add rule inet sol_transit forward iifname "sole0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } drop
+add rule inet sol_transit forward iifname "sole0" ip6 daddr != 2000::/3 drop
+add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 ip daddr %[2]s accept
+add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 ip6 daddr %[3]s accept
 add rule inet sol_transit forward iifname "sole0" drop
-add rule inet sol_transit forward iifname "ao" oifname "sole0" ct state established,related accept
+add rule inet sol_transit forward meta iif %[1]d oifname "sole0" ct state established,related accept
 add rule inet sol_transit forward oifname "sole0" drop
-`)
+add chain inet sol_transit post { type nat hook postrouting priority srcnat; policy accept; }
+add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 ip daddr %[2]s masquerade
+add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 ip6 daddr %[3]s masquerade
+`, up.Index, v4, v6), nil
+}
+
+func installTransit() error {
+	policy, err := transitPolicy()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command("nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(policy)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("restrict transit: %w %s", err, out)
 	}

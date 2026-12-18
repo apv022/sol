@@ -52,7 +52,7 @@ func (r linuxRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (t
 	dev, err := tun.CreateTUN(solnetIfName, 1280)
 	if err != nil {
 		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) || strings.Contains(err.Error(), "operation not permitted") {
-			return nil, "", "", errors.New("Linux needs permission to create a network interface (CAP_NET_ADMIN). After an update this may need reauthorization. Open shared websites directly from Devices without system routing. DNS is separate")
+			return nil, "", "", errRoutingPermission
 		}
 		return nil, "", "", fmt.Errorf("could not create the Solnet interface: %v", err)
 	}
@@ -70,19 +70,23 @@ func (r linuxRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (t
 			return nil, "", "", fmt.Errorf("could not configure %s: %s: %v %s", name, strings.Join(s, " "), err, strings.TrimSpace(out))
 		}
 	}
+	return dev, name, configureSplit(name, dns, privileged), nil
+}
+
+func configureSplit(name string, dns netip.Addr, apply func(...string) (string, error)) string {
 	resolver := "systemd-resolved"
 	for _, s := range [][]string{
 		{"resolvectl", "default-route", name, "false"},
 		{"resolvectl", "domain", name, "~sol"},
 		{"resolvectl", "dns", name, dns.String()},
 	} {
-		if out, err := privileged(s...); err != nil {
-			_, _ = privileged("resolvectl", "revert", name)
+		if out, err := apply(s...); err != nil {
+			_, _ = apply("resolvectl", "revert", name)
 			resolver = "systemd-resolved setup failed (" + strings.TrimSpace(firstLine(out+" "+err.Error())) + "). For a local dnsmasq resolver, add this split DNS rule and restart it: server=/sol/" + dns.String() + ". Keep normal upstream DNS unchanged"
 			break
 		}
 	}
-	return dev, name, resolver, nil
+	return resolver
 }
 
 // Down reverts sol0's resolver settings (the interface goes when its device closes).
@@ -106,9 +110,7 @@ func privileged(args ...string) (string, error) {
 
 // lookTool finds ip or resolvectl, also in the sbin directories a user's PATH may lack.
 func lookTool(name string) (string, error) {
-	if p, err := exec.LookPath(name); err == nil {
-		return p, nil
-	}
+	// Never pass an ambient network capability to a PATH-selected program.
 	for _, dir := range []string{"/usr/sbin", "/sbin", "/usr/bin", "/bin"} {
 		p := dir + "/" + name
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {

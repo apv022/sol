@@ -491,10 +491,24 @@ new approval. `DELETE` on the same endpoint revokes an unconsumed grant,
 without undoing an already started operation. This controls who can request
 installation; host binaries still require a trusted publisher.
 
+### Linux desktop consent
+
+Only an authenticated same-user loopback browser on the pinned settings origin
+can POST to `/admin/v1/solnet/authorize`, `/admin/v1/solnet/split-dns` or
+`/admin/v1/solnet/check-route`. All three require a live cookie, matching
+Origin and same-origin Fetch Metadata. No agent action accepts credentials
+or helper arguments. Status may offer `authorization` (polkit or terminal)
+or `dns_action` (start, apply or terminal). Starting inactive resolved
+requires the separate `X-Sol-Start-Resolved: yes` confirmation. Authorization
+returns the old pid and restarting flag. Confirm the new process and verify
+the kernel route to the private resolver before reporting success.
+
 ### Disposable Linux exit drill
 
 The Linux `sol_exit_lab` build adds `sol.solnet.exit` with operations `grant`,
-`on`, `status` and `off`. Grant and on require an exact paired device ID.
+`on`, `reconnect`, `status` and `off`. Grant, on and reconnect require an exact paired device ID.
+Reconnect requires the original selection, intact guard, surviving paired
+connection and a new one-use grant. Failure leaves direct egress blocked.
 Grant runs on the admin Anchor and on runs on the client. The interface
 exists only inside a disposable network namespace with the drill's explicit
 forwarding rules. No URL, command, secret or replacement route is accepted.

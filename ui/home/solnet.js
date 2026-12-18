@@ -1,4 +1,4 @@
-import { html } from '/sol.js';
+import { html, raw } from '/sol.js';
 
 const list = (v) => Array.isArray(v) ? v : [];
 
@@ -71,4 +71,40 @@ export function serviceRow(device, net, s, manage, audience) {
     ${link.url ? html`<a class="btn tinted" rel="noopener noreferrer" target="_blank" href="${link.url}">Open</a>` : ''}
     <button type="button" data-copy-solnet="${link.address}">Copy address</button>
     ${manage && !s.contacts ? html`<button type="button" class="danger" data-act="rm-service" data-device="${device.id}" data-id="${s.name}">Stop sharing</button>` : ''}</div>`;
+}
+
+// Only Linux offers this broker. The browser never collects credentials.
+export function routingControls(net, busy = false, feedback = '') {
+  const grant = net.enabled && net.system && net.routing === 'user' && net.authorization;
+  const dns = net.routing === 'system' && net.interface === 'sol0' && net.dns_action;
+  const disabled = busy ? raw('disabled') : '';
+  const button = (action, label) => html`<button type="button" class="primary" data-routing="${action}" ${disabled}>${label}</button>`;
+  return html`${grant === 'polkit' ? html`<div data-item class="wrap"><span class="grow">Allow this signed Linux installation to manage network routes (CAP_NET_ADMIN). Sol makes the executable private to you and restarts after approval. Confirm in your desktop’s permission dialog.</span>${button('authorize', 'Authorize system routing')}</div>` : ''}
+    ${grant === 'terminal' ? html`<div data-item class="wrap"><span class="grow">Graphical authorization needs a desktop polkit agent, pkexec and setfattr. For your trusted personal install, run <code>chmod 700 "$(command -v sol)" &amp;&amp; sudo setcap cap_net_admin=ep "$(command -v sol)" &amp;&amp; sol restart</code></span></div>` : ''}
+    ${dns === 'start' || dns === 'apply' ? html`<div data-item class="wrap"><span class="grow">${dns === 'start' ? 'Start systemd-resolved if inactive. This does not enable it at boot.' : 'Retry split DNS on sol0.'} Only .sol names use the Sol resolver. Your normal DNS settings stay in place.</span>${button(dns, dns === 'start' ? 'Start resolver and apply .sol DNS' : 'Apply .sol DNS')}</div>` : ''}
+    ${dns === 'terminal' ? html`<div data-item>Without a desktop authorization agent, start the resolver with <code>sudo systemctl start systemd-resolved</code> and refresh Devices.</div>` : ''}
+    ${feedback ? html`<div data-item role="status">${feedback}</div>` : ''}`;
+}
+
+export async function requestRouting(admin, action, wait = () => new Promise(resolve => setTimeout(resolve, 1000))) {
+  if (action === 'authorize') {
+    const result = await admin.authorizeRouting();
+    if (!result?.restarting || !result.pid) throw Error('Sol did not confirm authorization.');
+    let restarted = false;
+    for (let n = 0; n < 40; n++) {
+      await wait();
+      let st;
+      try { st = await admin.status(); } catch { continue; }
+      if (!st.pid || st.pid === result.pid) continue;
+      if (st.solnet?.routing !== 'system') throw Error(st.solnet?.system_error || 'System routing did not start.');
+      restarted = true;
+      break;
+    }
+    if (!restarted) throw Error('Sol did not return after authorization.');
+  } else if (action === 'start' || action === 'apply') {
+    await admin.repairSplit(action === 'start');
+  } else throw Error('Unknown routing request.');
+  const net = await admin.checkRoute();
+  if (net?.routing !== 'system' || net.interface !== 'sol0') throw Error('Could not verify the private route.');
+  return net;
 }

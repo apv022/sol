@@ -65,8 +65,15 @@ on exposes nothing new; `sol service add ssh 22` makes
 - **Linux.** `sol0`, a TUN holding this device's address as `/48`, so the kernel routes
   exactly my personal prefix to it; the default route is untouched. A route for the /48 or
   inside it on another interface is a conflict and system mode stays off. Creating it needs
-  `sudo setcap cap_net_admin+ep $(command -v sol)` once; without it status says so and user mode
-  keeps working. `ip` and `resolvectl` run with CAP_NET_ADMIN as an ambient capability.
+  CAP_NET_ADMIN on this executable. Replacements require fresh consent.
+  On graphical Linux, Devices → System routing checks the running image against
+  the signed Latest release, restricts it to its owner, and asks polkit to run
+  setfattr on the running image for just that capability. No password enters Sol.
+  Offline verification failure or denial leaves user mode available. A desktop
+  needs pkexec, setfattr and a graphical polkit agent. The routing helpers use
+  fixed system paths. `ip` and `resolvectl` inherit CAP_NET_ADMIN during setup.
+  Starting inactive resolved is a separate decision. Apply only the link rules,
+  check the home.sol answer, and leave boot policy and resolv.conf alone.
 - **Names.** A resolver at `<prefix>::53` answers `*.sol` from the directory (AAAA, TTL 60;
   unknown devices NXDOMAIN). On Linux systemd-resolved sends it only `~sol`
   (`resolvectl dns/domain/default-route sol0`); without resolved, see the split DNS option below. Devices cannot reach the resolver: their packets must be

@@ -24,6 +24,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     const init = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (raw) { init.body = raw.body; init.headers['Content-Type'] = raw.type; }
     else if (json !== undefined) { init.body = JSON.stringify(json); init.headers['Content-Type'] = 'application/json'; }
+    if (path === 'solnet/split-dns' && json?.start === true) init.headers['X-Sol-Start-Resolved'] = 'yes';
     let res;
     try { res = await (f || globalThis.fetch.bind(globalThis))(url, init); } catch (e) {
       throw new AdminError('unavailable', 'Cannot reach Sol: ' + (e && e.message), 0);
@@ -116,6 +117,9 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     /** Sets the Solnet SOCKS5 proxy port on 127.0.0.1 (0 turns it off). */
     setSolnetProxy: (port) => post('actions/call', { action: 'sol.solnet.set', args: { proxy: port } }),
     /** Turns Solnet system routing on or off (an interface for my /48 and the .sol resolver). */
+    authorizeRouting: () => post('solnet/authorize'),
+    checkRoute: () => post('solnet/check-route'),
+    repairSplit: (start) => req('POST', 'solnet/split-dns', {start}),
     setSolnetSystem: (on) => post('actions/call', { action: 'sol.solnet.set', args: { system: on ? 'on' : 'off' } }),
     backup: () => get('backup'),
     confirmBackup: () => post('backup/confirm'),

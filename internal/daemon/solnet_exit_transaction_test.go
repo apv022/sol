@@ -105,3 +105,22 @@ func TestExitTransaction(t *testing.T) {
 		t.Fatal("restart removed guard", err)
 	}
 }
+
+func TestExitResume(t *testing.T) {
+	m := &exitMock{guard: true, fail: "switch"}
+	tx := newExitTransaction(m, true)
+	yes := func() bool { return true }
+	if tx.resume(yes) == nil || !m.guard || m.live || tx.active {
+		t.Fatal("partial switch escaped guard")
+	}
+	m.fail = ""
+	if tx.resume(nil) == nil || !m.guard || m.live {
+		t.Fatal("resumed without authorization")
+	}
+	if tx.resume(yes) != nil || !m.guard || !m.live {
+		t.Fatal("guarded recovery failed")
+	}
+	if tx.disable() != nil || tx.resume(yes) == nil || m.guard || m.live {
+		t.Fatal("resumed after Off")
+	}
+}

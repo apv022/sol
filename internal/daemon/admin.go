@@ -317,6 +317,15 @@ func (d *Daemon) adminHandler() http.Handler {
 		return nil
 	}
 
+	// Physical consent is browser-only. No action, bearer token or peer can invoke pkexec.
+	for name, fn := range map[string]func(*http.Request) (any, error){"authorize": d.authorizeRouting, "split-dns": d.repairSplit, "check-route": d.checkPrivateRoute} {
+		j("POST /admin/v1/solnet/"+name, "solnet."+name, func(r *http.Request) (any, error) {
+			if !d.localRoutingRequest(r) {
+				return nil, sol.Errorf("forbidden", "open System routing in the local Sol browser")
+			}
+			return fn(r)
+		})
+	}
 	j("GET /admin/v1/status", "", func(r *http.Request) (any, error) { return d.status(browserSession(r.Context())), nil })
 
 	// My profile (IDENTITY.md §Profile): name and picture, synced to my devices and contacts.

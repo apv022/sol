@@ -9,7 +9,7 @@ import '/kit/qr.js';
 import { createAdmin } from '/admin.js';
 import { gridApps, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
-import { servicePanel, serviceRow } from '/solnet.js';
+import { servicePanel, serviceRow, routingControls, requestRouting } from '/solnet.js';
 import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -553,6 +553,7 @@ const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], 
 // the OS's permission once) adds an interface for only my /48 and a .sol resolver, so every
 // program does. My devices reach only this device's shared services (the Sharing page), never
 // anything else.
+let routingBusy = false, routingFeedback = '';
 function solnetView(network) {
   if (!network) return '';
   const on = network.enabled, devs = list(network.devices), svcs = list(network.services);
@@ -585,6 +586,7 @@ function solnetView(network) {
       <input type="checkbox" role="switch" data-solnet-proxy aria-label="Solnet proxy" ${proxyOn ? raw('checked') : ''}></div>` : ''}
     <div data-item><span class="grow">System routing<span class="row-sub wraps">${sysSub}</span></span>
       <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${!on ? raw('disabled') : network.routing === 'system' ? raw('checked') : ''}></div>
+    ${routingControls(network, routingBusy, routingFeedback)}
     ${on ? devs.map(row) : ''}</div>
     ${on ? html`<h3 class="group-title">Services shared from this device</h3><div class="list">${svcs.length
       ? svcs.map((v) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${v.name}</span><span class="row-sub">Port ${v.port}</span></span></div>`)
@@ -631,7 +633,10 @@ async function manualUpdate(id) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         try {
           const st = await admin.status();
-          if (st.version?.replace(/^v/, '') === item.Available.replace(/^v/, '')) { location.reload(); return; }
+          if (st.version?.replace(/^v/, '') === item.Available.replace(/^v/, '')) {
+            if (st.solnet?.authorization) location.hash = '#/devices';
+            location.reload(); return;
+          }
         } catch { /* daemon is restarting */ }
       }
       throw Error('Sol did not return. Check restart.log and the saved .previous executable.');
@@ -966,6 +971,20 @@ async function setSetting(patch) {
 }
 
 document.addEventListener('click', async (e) => {
+  const routing = e.target.closest('[data-routing]');
+  if (routing) {
+    if (!e.isTrusted || routingBusy) return;
+    routingBusy = true;
+    routingFeedback = 'Waiting for the system and checking the private route…';
+    draw();
+    try {
+      const net = await requestRouting(admin, routing.dataset.routing);
+      routingFeedback = routing.dataset.routing === 'authorize' ? 'Private route verified on sol0.' : 'Private route and home.sol lookup verified.';
+      state.status = { ...state.status, solnet: net };
+    } catch (err) { routingFeedback = err.message; }
+    finally { routingBusy = false; await load('status'); draw(); }
+    return;
+  }
   if (e.target.closest('[data-route-setup]')) {
     const toggle = $('main').querySelector('[data-solnet-system]');
     if (toggle && !toggle.checked) toggle.click();
@@ -1091,6 +1110,7 @@ document.addEventListener('change', (e) => {
     }).then(draw);
   }
   else if (t.dataset.solnetSystem !== undefined) {
+    routingFeedback = '';
     // On Android the app asks for the VPN permission and hands the interface to the node.
     if (typeof window.SolAndroid?.solnetVpn === 'function') { try { window.SolAndroid.solnetVpn(t.checked); } catch (err) { fail(err); } return; }
     t.disabled = true;

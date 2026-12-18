@@ -12,11 +12,17 @@ dnsmasq, BusyBox with httpd, util-linux, procps and coreutils. Build these two b
 and place them on its PATH along with the fixture.
 
 ```sh
-CGO_ENABLED=0 go build -tags sol_exit_lab -o sol ./cmd/sol
-CGO_ENABLED=0 go build -o exitprobe ./scripts/exitprobe
-# Inside the disposable VM only, as root
-./scripts/exit-netns-fixture.sh
+SOL_EXIT_DISPOSABLE=1 scripts/install-exit-lab.sh /tmp/sol-lab
+# Inside the disposable VM only, as root with a trusted private copy
+PATH=/tmp/sol-lab:$PATH /tmp/sol-lab/exit-netns-fixture.sh
 ```
+
+The installer requires a new directory. The tagged daemon also requires
+SOL_EXIT_DISPOSABLE=1, root and a network namespace distinct from PID 1.
+SOL_EXIT_CONTROL selects the on-link control interface. SOL_EXIT_UPLINK
+selects the Anchor output. SOL_EXIT_ALLOW4 and SOL_EXIT_ALLOW6 must name
+one observer /32 and /128. Forwarding for both families must already be on.
+The fixture supplies these settings. Never install this build over normal Sol.
 
 The fixture sets up three network namespaces and limits Anchor forwarding
 to the synthetic observer. It pairs the daemons, requests an exit before
@@ -26,7 +32,11 @@ closed. It checks private Home during transit and after revocation. Killing
 and restarting the client must leave the kernel guard installed until Off.
 Exit 77 means a prerequisite is missing. Discard the VM after the test.
 
-The fixture supplies forwarding, NAT and a loopback dnsmasq split resolver.
+The fixture supplies forwarding and a loopback dnsmasq split resolver.
+The authorized Anchor installs scoped masquerading for the trial and
+removes it on teardown. A conflicting default must roll back the TUN with
+the guard still up. Reconnect requires a new grant over the surviving
+session to the same Anchor. It keeps the drop policy throughout.
 Sol adds independent input and forwarding restrictions before assigning
 the Anchor TUN addresses. Only the synthetic observer is a transit target.
 Off closes the tunnel and removes that table. The fixture retains its own

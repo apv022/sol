@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"net/http"
 	"net/netip"
 
 	"github.com/apv022/sol/sdk/go/sol"
@@ -26,3 +27,16 @@ func (noSystemRouter) Down(string) {}
 func (d *Daemon) startSolnetVPN() {}
 
 func siblingBrowserEnabled() bool { return false }
+
+func routingBroker() string { return "" }
+func (*Daemon) authorizeRouting(*http.Request) (any, error) {
+	return nil, sol.Errorf("not_implemented", "Linux only")
+}
+
+func splitAction() string { return "" }
+func (*Daemon) checkPrivateRoute(*http.Request) (any, error) {
+	return nil, sol.Errorf("not_implemented", "Linux only")
+}
+func (*Daemon) repairSplit(*http.Request) (any, error) {
+	return nil, sol.Errorf("not_implemented", "Linux only")
+}

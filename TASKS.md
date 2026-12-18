@@ -1,5 +1,14 @@
 # TASKS.md
 
+## Linux permission recovery, names and disposable exit
+
+- [x] APV reported that replacing the Linux binary with 0.3.11 lost CAP_NET_ADMIN again. Devices showed System routing as Not running until manual setcap and restart. Keep fresh installs and replacements unprivileged. Offer **Authorize system routing** from the local signed-in browser for the signed current personal installation. Recheck the process and kernel route after approval. Disposable VM tested signed 0.3.10 → 0.3.11 → 0.3.10, simulated consent with the real kernel capability writer, and unprivileged versus authorized TUN creation.
+- [ ] Physical Linux desktop acceptance still required. Click from Devices with an active graphical polkit agent, cancel, deny, approve, check restart and sol0. Verify unavailable broker guidance. Firefox control tests use stub responses and do not establish that a desktop dialog appeared.
+- [x] APV's Arch case had NetworkManager active, resolved installed but disabled and inactive, dnsmasq inactive and a regular resolv.conf. Starting resolved alone left existing sol0 unconfigured. Offer a separate start and apply action, never enable at boot. A no-NIC guest invoked the authenticated check-route and split-dns endpoints (both HTTP 200). Real resolved and NSS verified the Sol DNS address, ~sol, DefaultRoute=no, resolvectl and getent on home.sol and reapplication after interface recreation with unchanged resolv.conf.
+- [ ] **Keep http://home.sol/ in the browser bar** or use a secure equivalent. Localhost is an explicitly labeled emergency fallback only. On Arch after split DNS, getent succeeded and curl HEAD returned 302 Location localhost:7777. Brave using the OS default resolver still timed out. Diagnose Brave separately. Require same-device authentication, exact Host and Origin, CSRF and rebinding checks, and negative peer/service tests before serving admin there. Verify portless git.homelab.sol and raytube.homelab.sol in Brave. The Links redirect test does not pass this acceptance.
+- [x] Disposable paired Linux exit drill covers denied grants, dual-stack routes and DNS, forced route conflict rollback, bypass denial, revocation, guarded reconnect with fresh permission, client death, restart and explicit Off. See design/ANCHOR_EXIT_REVIEW.md.
+- [ ] Broad internet transit remains disabled. Verify beyond the isolated observer, transport changes, host loss and reboot recovery on disposable nodes before considering general use. No Android or production exit acceptance.
+
 ## Split release recovery and Ubuntu CI
 
 - [x] Restored Mobile v0.3.10 from the original draft 487133101 of run 50174571205. Both public signed channels verified through Sol’s updater with the identical APK. The one-use script in scripts/release/recover-mobile-0310.py records the exact reviewed pins. It rejects any new head, tag, draft, inventory, signer or prior version. No change to ordinary signing, branch or release checks.

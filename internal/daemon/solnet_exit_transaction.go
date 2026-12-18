@@ -64,6 +64,22 @@ func (t *exitTransaction) enable(authorized func() bool) error {
 		}
 		t.guarded = true
 	}
+	return t.activate(allowed)
+}
+
+// resume attaches a fresh transport behind a guard that never opened.
+// Unlike enable it must not tear down the newly prepared device.
+func (t *exitTransaction) resume(allowed func() bool) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.guarded || t.active || allowed == nil || !allowed() {
+		return errExitUnauthorized
+	}
+	return t.activate(allowed)
+}
+
+// Called with mu held and guard installed.
+func (t *exitTransaction) activate(allowed func() bool) error {
 	if err := t.platform.stageExitCapture(); err != nil {
 		return errors.Join(err, t.block())
 	}

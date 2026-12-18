@@ -92,7 +92,9 @@ type solnetService struct {
 // solnetStatus is sol.solnet.status: whether this device opted in, how it routes, and the
 // directory.
 type solnetStatus struct {
-	Enabled bool `json:"enabled"`
+	DNSAction     string `json:"dns_action,omitempty"`
+	Authorization string `json:"authorization,omitempty"`
+	Enabled       bool   `json:"enabled"`
 	// Routing is "off", "user" (the user-space stack is up: proxy and sol nc), "system" (an
 	// interface too: every program reaches my devices by name) or "error" (Detail says why).
 	Routing string `json:"routing"`
@@ -185,8 +187,14 @@ func (d *Daemon) solnetStatus() solnetStatus {
 		sn.mu.Unlock()
 		if sn.stack.HostAttached() {
 			status.Routing, status.Interface, status.Resolver = "system", sys.name, sys.resolver
+			if sys.name == "sol0" && sys.resolver != "systemd-resolved" {
+				status.DNSAction = splitAction()
+			}
 		} else if system {
 			status.SystemError = sys.err
+			if sys.permission {
+				status.Authorization = routingBroker()
+			}
 			if sys.name != "" { // it was up and the OS took it away
 				status.SystemError = "the system interface went away (another VPN, or the permission was withdrawn)"
 			}
