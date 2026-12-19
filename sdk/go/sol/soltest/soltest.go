@@ -208,6 +208,34 @@ func Identity(t *testing.T, w *World) {
 	}
 }
 
+// People:true also subscribes to all readable app feeds. Replication can
+// deliver the existing entry before the two share notifications. Neither
+// catch-up nor a presence change satisfies either required notification.
+type shareProgress struct{ feed, person, initial bool }
+
+func (p *shareProgress) accept(ev sol.Event, owner string, first sol.Entry) bool {
+	if ev.Err != "" {
+		return false
+	}
+	switch {
+	case ev.Type == sol.EventFeed && ev.Feed != nil && ev.Feed.Readable && ev.Feed.Feed == first.Feed:
+		p.feed = true
+	case ev.Type == sol.EventPerson && ev.Person != nil && ev.Person.ID == owner:
+		if len(ev.Person.SharesWithMe) == 0 {
+			return true
+		}
+		if !slices.Equal(ev.Person.SharesWithMe, []string{"docs/tree"}) {
+			return false
+		}
+		p.person = true
+	case ev.Type == sol.EventEntry && ev.Entry != nil && !p.initial && ev.Entry.Feed == first.Feed && ev.Entry.Pos == 1 && ev.Entry.Hash == first.Hash && ev.Entry.Device == first.Device:
+		p.initial = true
+	default:
+		return false
+	}
+	return true
+}
+
 // ShareReadAndEvents: sharing a feed, reading it, live entries from two devices of the owner,
 // Last-Event-ID resume, and unsharing.
 func ShareReadAndEvents(t *testing.T, w *World) {
@@ -233,18 +261,11 @@ func ShareReadAndEvents(t *testing.T, w *World) {
 	if err := w.A.Share(ctx, sol.ShareRequest{Feed: "tree", People: []string{w.BobID}}); err != nil {
 		t.Fatal(err)
 	}
-	// Bob hears about the feed and about Alice's new share, in either order. Person events
-	// without the share are presence changes (Alice's node coming online), which can land first
-	// on a slow runner; they are skipped.
-	for gotFeed, gotShare := false, false; !gotFeed || !gotShare; {
-		switch ev := wait(t, bobEv); {
-		case ev.Type == sol.EventFeed && ev.Feed.Readable && ev.Feed.Feed == addr:
-			gotFeed = true
-		case ev.Type == sol.EventPerson && len(ev.Person.SharesWithMe) == 1 && ev.Person.SharesWithMe[0] == "docs/tree":
-			gotShare = true
-		case ev.Type == sol.EventPerson && len(ev.Person.SharesWithMe) == 0:
-		default:
-			t.Fatalf("%+v %+v", ev, ev.Person)
+	var progress shareProgress
+	for !progress.feed || !progress.person {
+		ev := wait(t, bobEv)
+		if !progress.accept(ev, w.AliceID, e1) {
+			t.Fatalf("unexpected share event %+v person=%+v entry=%+v", ev, ev.Person, ev.Entry)
 		}
 	}
 	shares, _ := w.A.Shares(ctx, "tree")

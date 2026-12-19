@@ -3,8 +3,6 @@ on:
   push:
     branches: [main]
     paths-ignore: ['*.md', '**/TASKS.md', '**/AGENTS.md', '**/README.md', 'docs/**', 'design/**', '**/*_test.go', 'test/**', 'android/test/**', '.github/**', 'scripts/release/**']
-  repository_dispatch:
-    types: [bundle-changed]
   workflow_dispatch:
     inputs:
       stop:
@@ -25,7 +23,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      pins: ${{ steps.plan.outputs.pins }}
       source: ${{ steps.tests.outputs.source }}
       changed: ${{ steps.plan.outputs.changed }}
     steps:
@@ -47,13 +44,7 @@ jobs:
           prior=$(gh api repos/apv022/sol/releases/latest --jq .tag_name)
           git -C sol merge-base --is-ancestor "$prior" HEAD
           git -C sol tag -l | bash sol/scripts/release/patch "$prior"
-          if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
-            bash sol/scripts/release/pins
-            if git -C sol diff --quiet -- go.mod go.sum; then exit 0; fi
-          fi
           if git -C sol diff --quiet "$prior" -- . ':!/*.md' ':!docs/' ':!design/' ':!*_test.go' ':!test/' ':!android/test/' ':!.github/' ':!scripts/release/'; then exit 0; fi
-          cd sol
-          echo "pins=$(sha256sum go.mod go.sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Test candidate without signing credentials
         if: steps.plan.outputs.changed == 'true' || inputs.stop == 'check'
@@ -86,8 +77,14 @@ jobs:
           if [ "$MIRROR" != true ]; then
             echo "::warning::SOL_MOBILE_TOKEN missing. Publication is blocked."
           fi
-  release:
+  platform:
     needs: check
+    if: needs.check.outputs.changed == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: [check, platform]
     if: needs.check.outputs.changed == 'true' && inputs.stop != 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -129,7 +126,6 @@ jobs:
       - name: Check, package, sign, verify draft and publish
         env:
           TESTED_SOURCE: ${{ needs.check.outputs.source || 'missing' }}
-          TESTED_PINS: ${{ needs.check.outputs.pins }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           STOP: ${{ inputs.stop || 'publish' }}
           GH_TOKEN: ${{ github.token }}

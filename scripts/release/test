@@ -50,14 +50,19 @@ reject
 touch extra
 reject
 rm extra
-export GITHUB_EVENT_NAME=repository_dispatch
-echo pin >go.mod
-TESTED_SOURCE=$(bash "$proof_script" capture)
-git commit -qm pins
+# Even an unchanged tree must not sign a dispatch or a generated child commit.
+GITHUB_EVENT_NAME=repository_dispatch reject
+if GITHUB_EVENT_NAME=repository_dispatch bash "$proof_script" capture; then exit 1; fi
+git commit --allow-empty -qm child
 RELEASE_SHA=$(git rev-parse HEAD)
+reject
+echo pin >go.mod
+git commit -qm pins -- go.mod
+RELEASE_SHA=$(git rev-parse HEAD)
+reject
+GITHUB_SHA=$RELEASE_SHA
+export GITHUB_EVENT_NAME=workflow_dispatch
+TESTED_SOURCE=$(bash "$proof_script" capture)
 bash "$proof_script" verify
 echo wrong >go.sum
-reject
-git commit -qam wrong --amend
-RELEASE_SHA=$(git rev-parse HEAD)
 reject

@@ -1,5 +1,11 @@
 # TASKS.md
 
+## Conformance and release checks
+
+- [x] Validate the exact existing entry on Bob’s wide subscription regardless of share notification order. Still require both feed and person events.
+- [x] Require reusable platform CI on the release SHA before signing. App dispatches cannot advance pins. Stage all reviewed app revisions together in a normal Sol commit after validating the tuple.
+- [ ] Confirm macOS, Linux and Windows results against the exact SDK and app set.
+
 ## Native Apps on paired devices
 
 - [x] Generalized signed hosted updates from a492fb0. TestChannels uses a second manifest, a non-Anchor laptop, one-use approval and a signed mirrored update. TestSolnetSiblingServices checks two services and independent authentication. See the [named decision inventory](design/APP_INVENTORY.md) for scope and remaining integration boundaries.

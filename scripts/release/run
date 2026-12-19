@@ -22,20 +22,10 @@ repos=("$r")
 if [[ $r == sol ]]; then
  : "${MOBILE_B64:?Missing mobile publisher}" "${MOBILE_TOKEN:?Missing subtree write token}"
  repos+=(sol-mobile)
- if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
-  env -u STORE_B64 -u STORE_PASS -u STORE_ALIAS -u CHANNEL_B64 -u MOBILE_B64 -u MOBILE_TOKEN -u GH_TOKEN bash "$base/pins"
-  if git -C sol diff --quiet -- go.mod go.sum; then exit 0; fi
-  test "$(cd sol && sha256sum go.mod go.sum | sha256sum | cut -d' ' -f1)" = "${TESTED_PINS:?}"
-  git -C sol commit -m 'Refresh tested bundled app pins' -- go.mod go.sum
- fi
- if [[ -n ${TESTED_SOURCE:-} ]]; then
-  (cd sol && RELEASE_SHA=$(git rev-parse HEAD) bash scripts/release/proof verify)
- fi
- if [[ $GITHUB_EVENT_NAME == repository_dispatch ]]; then
-  current
-  git -C sol push origin HEAD:main
-  RELEASE_SHA=$(git -C sol rev-parse HEAD)
- fi
+ # Only the checked-out workflow SHA may be signed. App dispatches
+ # cannot synthesize a source commit in the privileged runner.
+ [[ $GITHUB_EVENT_NAME == push || $GITHUB_EVENT_NAME == workflow_dispatch ]]
+ (cd sol && bash scripts/release/proof verify)
 fi
 prior=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
 git -C "$r" merge-base --is-ancestor "$prior" HEAD

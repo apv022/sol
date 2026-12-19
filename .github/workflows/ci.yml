@@ -2,10 +2,11 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'validation/**']
   pull_request:
   schedule:
     - cron: "17 6 * * 1" # weekly, so a newly published vulnerability or a runner change turns CI red without a push
+  workflow_call:
   workflow_dispatch:
 
 permissions:
