@@ -319,6 +319,7 @@ type Options struct {
 // Daemon is one running device.
 type Daemon struct {
 	exit            exitState
+	vpn             vpnState                // the Android shell's VPN: what the node wants and holds (solnet_vpn.go)
 	onApps          func([]apphost.MenuApp) // Options.OnApps
 	menuMu          sync.Mutex
 	menuKey         string // the last app set OnApps was given

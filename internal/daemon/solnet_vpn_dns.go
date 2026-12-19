@@ -15,6 +15,8 @@ package daemon
 //     is asked; the first valid answer wins.
 //   - An answer the resolver truncated (TC) is fetched again over TCP, so the solnet resolver
 //     holds the whole answer and can truncate it to the client's packet itself.
+//   - With the exit capture wanted (Internet via Anchor), other names go only through the Anchor's
+//     tunnel to its resolver, never to the phone's network: with no tunnel up the query fails.
 //   - Only addresses from the platform are dialled, always on port 53 (vpnDNSPort), and only
 //     answers whose ID matches the query are accepted.
 
@@ -29,6 +31,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/apv022/sol/internal/solnet"
 	"github.com/apv022/sol/internal/sysdns"
 )
 
@@ -74,6 +77,14 @@ func (sn *solnetNet) vpnUpstreams() []netip.AddrPort {
 // forwardDNS is the resolver's solnet.Config.Upstream on Android: q goes to the current
 // network's resolvers, staggered, and the first valid answer is returned whole.
 func (sn *solnetNet) forwardDNS(ctx context.Context, q []byte) ([]byte, error) {
+	if sn.d != nil && sn.d.vpnExitWanted() {
+		if sn.stack != nil {
+			if p := sn.stack.Exit(); p != nil {
+				return p.Query(ctx, q)
+			}
+		}
+		return nil, solnet.ErrNoExit
+	}
 	ups := sn.vpnUpstreams()
 	if len(ups) == 0 {
 		return nil, errNoUpstream

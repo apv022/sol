@@ -119,6 +119,8 @@ type solnetStatus struct {
 	// entries.
 	Services []solnetService `json:"services"`
 	Devices  []solnetDevice  `json:"devices"`
+	// VPN is what the node wants from the Android shell's VPN and holds (Android only).
+	VPN *solnetVPN `json:"vpn,omitempty"`
 }
 
 // solnetPrefix is the personal /48: fd + 40 bits of a domain-separated hash of the person.
@@ -171,7 +173,7 @@ func (d *Daemon) solnetStatus() solnetStatus {
 	enabled, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
 	status := solnetStatus{ExitLab: labNamespace(), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
-		Devices: []solnetDevice{}}
+		Devices: []solnetDevice{}, VPN: d.solnetVPNStatus()}
 	if !enabled {
 		return status
 	}
@@ -390,6 +392,7 @@ func (d *Daemon) watchSolnet() {
 func (d *Daemon) solnetApply() {
 	d.snMu.Lock()
 	defer d.snMu.Unlock()
+	defer d.solnetVPNSync() // the Android shell follows the wish (solnet_vpn.go)
 	d.trMu.Lock()
 	on, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
