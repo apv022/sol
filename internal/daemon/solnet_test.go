@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"context"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestSolnetDirectory: off by default, opt-in persists across a restart, the address and name
@@ -99,5 +101,27 @@ func TestSolnetAliasHistory(t *testing.T) {
 	bindAliases(dir, names)
 	if _, ok := names["homelab.sol"]; ok || names["solarae.sol"] != a {
 		t.Fatal(names)
+	}
+}
+
+func TestDirectoryRequestFailure(t *testing.T) {
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{"deadline", expired, "timeout"},
+		{"canceled", canceled, "unavailable"},
+		{"other", context.Background(), "unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := directoryRequestFailure(tc.ctx); got.State != tc.want || got.Manage || len(got.Services) != 0 {
+				t.Fatalf("got %+v, want %s with no services or permission", got, tc.want)
+			}
+		})
 	}
 }

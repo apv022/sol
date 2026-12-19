@@ -45,11 +45,16 @@ function serviceAddress(net, device, service) {
 export function servicePanel(device, net, directory) {
   const peer = list(net?.devices).find((d) => d.id === device.id);
   const messages = { loading: 'Loading services…', offline: 'Device offline.', off: `Solnet is off on ${device.name}.`,
-    unsupported: `Update Sol on ${device.name} to list services.`, unavailable: 'Could not load services. Try again.' };
+    unsupported: `Update Sol on ${device.name} to list services.` };
   const message = !net?.enabled ? 'Turn on Solnet below to see services.' : !peer ? 'Solnet directory unavailable.'
     : !peer.online ? 'Device offline.' : messages[directory.state];
   if (!net?.enabled && !device.this) return html`<div data-item><button data-act="enable-solnet">Turn on Solnet here</button></div>`;
   if (message && !device.this) return html`<div data-item class="muted">${message}</div>`;
+  if (!device.this && ['timeout', 'unavailable'].includes(directory.state)) return html`<div data-item class="wrap">
+    <span class="grow"><span class="row-title">${directory.state === 'timeout' ? 'Service list timed out' : 'Could not load services'}</span>
+      <span class="row-sub wraps">${device.name} is online, but Sol could not retrieve the shared port list. This check does not use .sol DNS.</span></span>
+    <button type="button" data-retry-services="${device.id}">Retry services</button>
+  </div>`;
   const services = list(directory.services);
   const add = directory.manage ? html`<div data-item><button class="primary" type="button" data-act="add-service" data-device="${device.id}">Share a service</button></div>` : html`<div data-item class="muted">To manage shares, use an admin device and update Sol on ${device.name}.</div>`;
   if (!services.length) return html`${add}<div data-item class="muted">No services registered on ${device.name}.</div>`;
@@ -84,10 +89,10 @@ export function routingControls(net, busy = false, feedback = '') {
   const active = net.routing === 'system' && net.interface === 'sol0';
   if (!net.enabled || !net.system || (net.authorization !== 'sudo' && net.dns_action !== 'sudo')) return html``;
   const command = 'sol network-setup --sudo';
-  const checked = active && net.resolver === 'systemd-resolved';
+  const configured = active && net.resolver === 'systemd-resolved';
   return html`<div data-item class="wrap">
     <span class="grow">
-      <span class="row-title">${checked ? 'Private DNS passed the last setup check' : 'Finish private routing in a terminal'}</span>
+      <span class="row-title">${configured ? 'Private DNS is configured' : 'Finish private routing in a terminal'}</span>
       <span class="row-sub wraps">Run as your regular user with your trusted Sol installation. One sudo request creates or repairs temporary sol0 and routes only your private /48 and .sol names. Starts systemd-resolved if needed. No change to startup or upstream DNS. Requires Python 3 and resolvectl.</span>
       <span class="row-sub wraps">Review with <code>sol network-setup --review</code>. Repeat after restarting Sol or the resolver. Switching off removes sol0 and its DNS settings.</span>
       <code>${command}</code>

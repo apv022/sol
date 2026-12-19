@@ -350,6 +350,24 @@ test('Devices → Services opens only verified HTTP addresses on routed desktop 
   assert.equal(box.querySelector('[data-copy-solnet]'), null);
 });
 
+test('service directory failure offers a retry without implying a .sol DNS failure', () => {
+  const peer = { id: 'dev', name: 'Homelab', online: true, reachable: false };
+  const net = { enabled: true, devices: [peer], routing: 'user' };
+  const box = document.createElement('div');
+  render(box, servicePanel(peer, net, { state: 'unavailable' }));
+  assert.equal(box.querySelector('[data-retry-services]').dataset.retryServices, 'dev');
+  assert.ok(box.textContent.includes('does not use .sol DNS'));
+  assert.equal(box.querySelector('[data-route-setup]'), null);
+  assert.equal(box.querySelector('a'), null);
+  render(box, servicePanel(peer, net, { state: 'timeout' }));
+  assert.ok(box.textContent.includes('Service list timed out'));
+  assert.equal(box.querySelector('[data-retry-services]').dataset.retryServices, 'dev');
+  peer.online = false;
+  render(box, servicePanel(peer, net, { state: 'unavailable' }));
+  assert.equal(box.querySelector('[data-retry-services]'), null);
+  assert.ok(box.textContent.includes('Device offline'));
+});
+
 test('Services uses a signed short alias, a private default and a guarded remove button', () => {
   const peer = { id: 'dev', name: 'Homelab', host: 'homelab-0123456789abcdef.sol', alias: 'homelab.sol', online: true, reachable: true };
   const net = { enabled: true, devices: [peer], routing: 'system', resolver: 'vpn' };

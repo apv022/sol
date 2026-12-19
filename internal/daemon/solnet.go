@@ -976,7 +976,7 @@ func (d *Daemon) readDirectory(ctx context.Context, id string) serviceDirectory 
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return failed
+		return directoryRequestFailure(ctx)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -989,7 +989,10 @@ func (d *Daemon) readDirectory(ctx context.Context, id string) serviceDirectory 
 		return failed
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
-	if err != nil || len(data) > 65536 || !d.listedSibling(id) {
+	if err != nil {
+		return directoryRequestFailure(ctx)
+	}
+	if len(data) > 65536 || !d.listedSibling(id) {
 		return failed
 	}
 	if cur, _ := d.solnetNow(); cur != sn {
@@ -1007,6 +1010,14 @@ func (d *Daemon) readDirectory(ctx context.Context, id string) serviceDirectory 
 		}
 	}
 	return out
+}
+
+// Report a timeout as such, without exposing transport errors or peer details.
+func directoryRequestFailure(ctx context.Context) serviceDirectory {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return serviceDirectory{State: "timeout"}
+	}
+	return serviceDirectory{State: "unavailable"}
 }
 
 func parseDirectory(data []byte) serviceDirectory {

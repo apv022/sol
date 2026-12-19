@@ -1002,6 +1002,11 @@ document.addEventListener('click', async (e) => {
     if (toggle && !toggle.checked) toggle.click();
     return;
   }
+  const retry = e.target.closest('[data-retry-services]')?.dataset.retryServices;
+  if (retry && directory?.id === retry && ['timeout', 'unavailable'].includes(directory.state)) {
+    showServices(retry);
+    return;
+  }
   const id = e.target.closest('[data-services-for]')?.dataset.servicesFor;
   if (id) {
     if (directory?.id === id) { directory = null; draw(); } else showServices(id);
