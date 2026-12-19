@@ -68,7 +68,7 @@ func solnetDNS(prefix [16]byte) netip.Addr {
 }
 
 // sysState is system mode's state for status.
-var errRoutingPermission = errors.New("Linux needs permission to create a network interface (CAP_NET_ADMIN). After an update this may need reauthorization. Open shared websites directly from Devices without system routing. DNS is separate")
+var errRoutingPermission = errors.New("Use the terminal command below to attach a private interface for this session.")
 
 type sysState struct {
 	permission bool

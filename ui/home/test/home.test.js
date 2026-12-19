@@ -429,63 +429,53 @@ test('host status binds channel counts to the selected device', async () => {
 
 import { routingControls, requestRouting } from '../solnet.js';
 
-test('System routing offers a local click, confirms a new process and checks the route', async () => {
-  const network = {enabled:true, system:true, routing:'user', authorization:'polkit'};
+test('Linux offers a fixed command and a read-only route and lookup check', async () => {
   const box = document.createElement('div');
-  render(box, routingControls(network));
-  assert.ok(!box.textContent.includes('sudo'));
-  const button = box.querySelector('[data-routing="authorize"]');
-  assert.equal(button.textContent, 'Authorize system routing');
-  const route = {routing:'system', interface:'sol0'};
-  const s = stub({
-    'POST /admin/v1/solnet/authorize': {status:200,body:{pid:1,restarting:true}},
-    'GET /admin/v1/status': {status:200,body:{pid:2,solnet:route}},
-    'POST /admin/v1/solnet/check-route': {status:200,body:route},
-  });
-  let result;
-  button.addEventListener('click', () => { result = requestRouting(createAdmin({fetch:s.fetch}), button.dataset.routing, async () => {}); });
-  button.click();
-  assert.deepEqual(await result, route);
-  assert.equal(s.calls.length, 3);
-  render(box, routingControls({...network,authorization:'terminal'}));
-  assert.ok(box.textContent.includes('sudo setcap'));
-  assert.equal(box.querySelector('button'), null);
+  const pending = {enabled:true, system:true, routing:'user', authorization:'sudo'};
+  render(box, routingControls(pending));
+  assert.equal(box.querySelector('[data-copy-solnet]').dataset.copySolnet, 'sol network-setup --sudo');
+  assert.equal(box.querySelector('[data-routing]'), null);
+  const route = {enabled:true,system:true,routing:'system',interface:'sol0',dns_action:'sudo',resolver:'systemd-resolved'};
   render(box, routingControls(route));
-  assert.equal(box.querySelector('button'), null);
-});
-
-test('Denied or ineffective routing consent never reports success', async () => {
-  for (const response of [{status:403,body:{error:{message:'canceled'}}},{status:200,body:{}},{status:200,body:{pid:1,restarting:true}}]) {
-    const s = stub({
-      'POST /admin/v1/solnet/authorize':response,
-      'GET /admin/v1/status':{status:200,body:{pid:2,solnet:{routing:'user'}}}
-    });
-    let rejected = false;
-    try { await requestRouting(createAdmin({fetch:s.fetch}), 'authorize', async () => {}); } catch { rejected = true; }
-    assert.ok(rejected);
-    assert.ok(!s.calls.some(c => c.url.endsWith('check-route')));
-  }
-});
-
-test('Inactive resolved requires a separate click and reapply does not request start', async () => {
-  const box = document.createElement('div');
-  for (const action of ['start','apply']) {
-    const route = {routing:'system',interface:'sol0',dns_action:action};
-    render(box, routingControls(route));
-    const s = stub({'POST /admin/v1/solnet/check-route':{status:200,body:route}});
-    await requestRouting(createAdmin({fetch:s.fetch}),box.querySelector('button').dataset.routing);
-    assert.equal(s.calls[0].url, '/admin/v1/solnet/split-dns');
-    assert.equal(s.calls[0].headers['X-Sol-Start-Resolved'], action === 'start' ? 'yes' : undefined);
-  }
-});
-
-test('Linux retry and Brave guidance stay available after a resolver restart', () => {
-  const box = document.createElement('div');
-  const route = {routing:'system', interface:'sol0', resolver:'systemd-resolved', dns_action:'apply'};
-  render(box, routingControls(route));
-  assert.ok(box.querySelector('[data-routing="apply"]'));
   assert.ok(box.textContent.includes('Solana Name Service'));
-  render(box, routingControls({...route, dns_action:'missing'}));
-  assert.equal(box.querySelector('button'), null);
-  assert.ok(box.textContent.includes('Open without DNS'));
+  const s = stub({'POST /admin/v1/solnet/check-route':{status:200,body:route}});
+  assert.deepEqual(await requestRouting(createAdmin({fetch:s.fetch}),box.querySelector('[data-routing]').dataset.routing),route);
+  assert.equal(s.calls.length,1);
+  assert.equal(s.calls[0].url,'/admin/v1/solnet/check-route');
+  render(box, routingControls({...route,system:false}));
+  assert.equal(box.querySelector('button'),null);
+});
+
+test('A missing interface, failed lookup or rejected check never reports success', async () => {
+  for (const response of [{status:403,body:{error:{message:'denied'}}},{status:200,body:{}},{status:200,body:{routing:'system',interface:'sol0'}}]) {
+    const s = stub({'POST /admin/v1/solnet/check-route':response});
+    let rejected = false;
+    try { await requestRouting(createAdmin({fetch:s.fetch}), 'check'); } catch { rejected = true; }
+    assert.ok(rejected);
+    assert.equal(s.calls.length,1);
+  }
+});
+
+import { exitControls } from '../solnet.js';
+
+test('Exit requires a gated build and separate host consent, grant and selection', async () => {
+  const box = document.createElement('div');
+  const devices = [{this:true,admin:true,anchor:true}, {name:'Lab',id:'a',online:true,anchor:true}, {name:'Phone',id:'b',online:true}];
+  const drawExit = (mode, lab = true) => render(box,exitControls({exit_lab:lab},devices,{mode,selected:'a'},false));
+  drawExit('off',false);
+  assert.equal(box.querySelector('button'),null);
+  drawExit('off');
+  assert.ok(box.querySelector('[data-exit="enable"]'));
+  assert.equal(box.querySelector('[data-exit="grant"]'),null);
+  assert.equal(box.querySelectorAll('[data-exit="on"]').length,1);
+  const route = box.querySelector('[data-exit="on"]');
+  const s = stub({'POST /admin/v1/actions/call':{status:200,body:{mode:'configured'}}});
+  await createAdmin({fetch:s.fetch}).exit(route.dataset.exit,route.dataset.peer);
+  assert.deepEqual(s.calls[0].body,{action:'sol.solnet.exit',args:{operation:'on',device:'a'}});
+  drawExit('ready');
+  assert.ok(box.querySelector('[data-exit="grant"][data-peer="b"]'));
+  drawExit('blocked');
+  assert.ok(box.querySelector('[data-exit="reconnect"][data-peer="a"]'));
+  assert.ok(box.querySelector('[data-exit="off"]'));
+  assert.equal(box.querySelector('[data-exit="on"]'),null);
 });

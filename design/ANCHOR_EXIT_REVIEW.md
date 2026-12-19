@@ -15,6 +15,7 @@ and place them on its PATH along with the fixture.
 SOL_EXIT_DISPOSABLE=1 scripts/install-exit-lab.sh /tmp/sol-lab
 # Inside the disposable VM only, as root with a trusted private copy
 PATH=/tmp/sol-lab:$PATH /tmp/sol-lab/exit-netns-fixture.sh
+SOL_EXIT_DROP_HOST=1 PATH=/tmp/sol-lab:$PATH /tmp/sol-lab/exit-netns-fixture.sh
 ```
 
 The installer requires a new directory. The tagged daemon also requires
@@ -25,11 +26,16 @@ one observer /32 and /128. Forwarding for both families must already be on.
 The fixture supplies these settings. Never install this build over normal Sol.
 
 The fixture sets up three network namespaces and limits Anchor forwarding
-to the synthetic observer. It pairs the daemons, requests an exit before
+to the synthetic observer. It pairs the daemons, rejects grant before local enablement, uses the
+Devices API on localhost for Anchor enablement and client selection, requests an exit before
 and after a one-use grant, and checks the source at the observer for both
 address families, TCP, UDP and DNS. More-specific direct routes must fail
 closed. It checks private Home during transit and after revocation. Killing
 and restarting the client must leave the kernel guard installed until Off.
+The second run kills the Anchor instead. Both runs switch the fixture
+resolver to an IPv6 upstream and check the observer again. A combined
+restart is not covered by these independent tests. Recovered consent
+must never be inferred from an old grant.
 Exit 77 means a prerequisite is missing. Discard the VM after the test.
 
 The fixture supplies forwarding and a loopback dnsmasq split resolver.

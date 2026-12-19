@@ -121,8 +121,13 @@ dns=$(sed -n 's/.*"dns": *"\([^"]*\)".*/\1/p' "$tmp/state")
 # Local split DNS with systemd-resolved absent. Links also needs the
 # localhost subdomain handling that Firefox and Chromium provide natively.
 printf 'server=/sol/%s\n' "$dns" >"$tmp/split.conf"
-c dnsmasq --keep-in-foreground --user=root --group=root --no-resolv --no-hosts --bind-interfaces --listen-address=127.0.0.1 --interface=lo --conf-file="$tmp/split.conf" --address=/localhost/127.0.0.1 --server=198.18.0.53 &
+start_dns() {
+ip netns exec client dnsmasq --keep-in-foreground --user=root --group=root --no-resolv --no-hosts --bind-interfaces --listen-address=127.0.0.1 --interface=lo --conf-file="$tmp/split.conf" --address=/localhost/127.0.0.1 --server="$1" &
 dns_pid=$!
+sleep 1
+kill -0 "$dns_pid"
+}
+start_dns 198.18.0.53
 printf 'nameserver 127.0.0.1\noptions timeout:1 attempts:1\n' >/etc/netns/client/resolv.conf
 home() {
     c timeout 12 links -source http://home.sol/ > "$tmp/home"
@@ -132,9 +137,13 @@ home() {
 anchor sol.solnet.set --state on --proxy 0 >/dev/null
 if client sol.solnet.exit --operation on --device "$aid"; then exit 1;fi
 echo 'PASS no unapproved exit'
+if anchor sol.solnet.exit --operation grant --device "$cid"; then exit 1; fi
+if client sol.solnet.exit --operation enable; then exit 1; fi
+a exitprobe enable
+echo 'PASS only an explicitly enabled local Anchor may grant transit'
 start_exit() {
     anchor sol.solnet.exit --operation grant --device "$cid"
-    client sol.solnet.exit --operation on --device "$aid"
+    c env SOL_TEST_ANCHOR="$aid" exitprobe on
     first=$(wc -l < "$tmp/observer")
     c exitprobe tunnel
     # Check every observer entry including resolver requests, not only echo replies.
@@ -173,7 +182,8 @@ sleep 1
 home
 c timeout 12 links -source http://git.anchor.sol/ >"$tmp/site-result"
 grep -q PRIVATE_GIT_TEST "$tmp/site-result"
-echo 'PASS portless git.anchor.sol over split DNS'
+c exitprobe landing
+echo 'PASS portless git.anchor.sol over split DNS redirects to an isolated origin'
 a sol service remove git --dir "$tmp/anchor"
 c timeout 8 links -source http://git.anchor.sol/ >"$tmp/removed" 2>/dev/null || :
 if grep -q PRIVATE_GIT_TEST "$tmp/removed"; then exit 1; fi
@@ -190,6 +200,16 @@ off
 echo 'PASS conflicting default rolled back capture under guard'
 start_exit
 home
+kill "$dns_pid"
+wait "$dns_pid" || :
+start_dns 2001:db8:53::53
+first=$(wc -l < "$tmp/observer")
+c exitprobe tunnel
+home
+tail -n "+$((first+1))" "$tmp/observer" > "$tmp/restarted"
+grep -q 'udp 53 from 2001:db8:2::1$' "$tmp/restarted"
+if grep -Ev ' from (198\.51\.100\.1|2001:db8:2::1)$' "$tmp/restarted"; then exit 1; fi
+echo 'PASS resolver restart with IPv6 upstream stayed behind Anchor'
 # More-specific OS routes must not bypass the guard, even with a healthy exit.
 c ip route add 198.18.0.53/32 via 203.0.113.2
 c ip -6 route add 2001:db8:53::53/128 via 2001:db8:3::2
@@ -206,12 +226,27 @@ blocked
 home
 if client sol.solnet.exit --operation reconnect --device "$aid"; then exit 1; fi
 blocked
+anchor sol.solnet.exit --operation enable
 anchor sol.solnet.exit --operation grant --device "$cid"
 client sol.solnet.exit --operation reconnect --device "$aid"
 c exitprobe tunnel
 echo 'PASS same-session guarded recovery required a new host grant'
 off
 start_exit
+if [ "${SOL_EXIT_DROP_HOST:-0}" = 1 ]; then
+    # Use a fresh pair so the client still has its original authenticated
+    # session and the host can be lost without a simultaneous client crash.
+    hostpid=$(a sol status --dir "$tmp/anchor" --json | sed -n 's/^  "pid": *\([0-9]*\),$/\1/p')
+    [ -n "$hostpid" ] && [ "$hostpid" -gt 1 ] && ip netns pids anchor | grep -qx "$hostpid" || exit 1
+    [ "/proc/$hostpid/exe" -ef "$(command -v sol)" ] || exit 1
+    kill -KILL "$hostpid"
+    sleep 2
+    client sol.solnet.exit --operation status | grep -q blocked
+    blocked
+    off
+    echo 'PASS lost Anchor did not silently restore direct traffic'
+    exit 0
+fi
 # Abrupt loss of the whole client daemon, with the old direct path intact.
 pid=$(c sol status --dir "$tmp/client" --json | sed -n 's/^  "pid": *\([0-9]*\),$/\1/p')
 [ -n "$pid" ] && [ "$pid" -gt 1 ] && ip netns pids client | grep -qx "$pid" || exit 1

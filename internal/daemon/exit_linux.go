@@ -26,6 +26,7 @@ const exitPathHTTP = "/p/solnet/exit"
 
 type exitState struct {
 	sync.Mutex
+	offering     bool // local, volatile consent, distinct from the signed Anchor role
 	grant        exitGrant
 	grantSession *session.Session
 	grantSeq     uint64
@@ -39,8 +40,8 @@ type exitState struct {
 }
 
 func exitActions() []sol.ActionSpec {
-	return []sol.ActionSpec{{Name: "sol.solnet.exit", Effect: sol.EffectDestructive, Approval: sol.ApprovalAgents, Description: "Disposable Linux network only. Grant one paired device on this Anchor, turn on through a chosen Anchor, show status or explicitly turn off", Input: &sol.Schema{Type: "object", Required: []string{"operation"}, Properties: map[string]*sol.Schema{
-		"operation": {Type: "string", Enum: enumOf([]string{"grant", "on", "reconnect", "off", "status"})}, "device": {Type: "string"},
+	return []sol.ActionSpec{{Name: "sol.solnet.exit", Effect: sol.EffectDestructive, Approval: sol.ApprovalAgents, Description: "Disposable Linux network only. Enable this Anchor locally, grant one paired device, turn on through a chosen Anchor, show status or explicitly turn off", Input: &sol.Schema{Type: "object", Required: []string{"operation"}, Properties: map[string]*sol.Schema{
+		"operation": {Type: "string", Enum: enumOf([]string{"enable", "grant", "on", "reconnect", "off", "status"})}, "device": {Type: "string"},
 	}}}}
 }
 func (d *Daemon) registerExit(m *http.ServeMux) { m.HandleFunc("GET "+exitPathHTTP, d.acceptExit) }
@@ -58,7 +59,7 @@ func labGuard() (bool, error) {
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.TrimSpace(line) == "table inet sol_guard" {
-			if err := exec.Command("nft", "list", "chain", "inet", "sol_guard", "tunnel").Run(); err != nil {
+			if err := exec.Command("nft", "list", "chain", "inet", "sol_guard", "sol_capture").Run(); err != nil {
 				return false, fmt.Errorf("unrecognized exit guard: %w", err)
 			}
 			return true, nil
@@ -103,13 +104,16 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 			return nil, err
 		}
 		mode := "off"
+		if x.offering {
+			mode = "ready"
+		}
 		if guard {
 			mode = "blocked"
 		}
 		if x.grant.Enabled {
 			mode = "granted"
 		}
-		result := map[string]any{"peer": x.peer, "grant": x.grant.ClientID, "guard": guard}
+		result := map[string]any{"offering": x.offering, "peer": x.peer, "grant": x.grant.ClientID, "guard": guard}
 		if x.grant.Enabled {
 			result["expires"] = x.expires
 		}
@@ -136,10 +140,38 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 	switch op {
 	case "status":
 		return status()
+	case "enable":
+		if id != "" || !d.Keyring.IsAdmin() {
+			return nil, errExitUnauthorized
+		}
+		b, e := d.Keyring.Bundle()
+		if e != nil {
+			return nil, e
+		}
+		me, ok := b.Devices.Find(d.Keyring.DevicePublic())
+		if !ok || !me.Anchor() {
+			return nil, errExitUnauthorized
+		}
+		guard, e := labGuard()
+		if e != nil {
+			return nil, e
+		}
+		if guard || x.dev != nil || x.tx != nil || x.serving {
+			return nil, sol.Errorf("conflict", "switch Off first")
+		}
+		if _, e = transitPolicy(); e != nil {
+			return nil, e
+		}
+		if dry {
+			return map[string]bool{"dry_run": true}, nil
+		}
+		x.offering = true
+		return status()
 	case "off":
 		if dry {
 			return map[string]bool{"dry_run": true}, nil
 		}
+		x.offering = false
 		x.grantSession = nil
 		x.grant = exitGrant{}
 		if x.tx == nil {
@@ -179,6 +211,9 @@ func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, 
 	retry := op == "reconnect" && guard && x.selected == id && x.tx != nil && x.tx.guarded
 	if x.serving || x.dev != nil || x.grant.Enabled || (guard && !retry) || (op == "reconnect" && !retry) {
 		return nil, sol.Errorf("conflict", "switch Off before a new selection")
+	}
+	if (op == "grant") != x.offering {
+		return nil, errExitUnauthorized
 	}
 	if op == "grant" {
 		if _, err := transitPolicy(); err != nil {
@@ -235,7 +270,7 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 	defer x.Unlock()
 	ss, ok := d.Sessions.Session(p.Device)
 	bundle, err := d.Keyring.Bundle()
-	if err != nil || bundle.Devices.Seq != x.grantSeq || !time.Now().Before(x.expires) || x.grantSession != ss || !ok || x.dev != nil || !x.grant.permits(d.Keyring, p) {
+	if !x.offering || err != nil || bundle.Devices.Seq != x.grantSeq || !time.Now().Before(x.expires) || x.grantSession != ss || !ok || x.dev != nil || !x.grant.permits(d.Keyring, p) {
 		panic(http.ErrAbortHandler)
 	}
 	c, rw, err := http.NewResponseController(w).Hijack()
@@ -294,7 +329,7 @@ func (d *Daemon) startExit(ss *session.Session, c net.Conn, anchor bool) error {
 		if x.selected != "" && x.tx != nil && x.tx.guarded {
 			err = x.tx.resume(func() bool { return x.selected == x.peer && valid() })
 		} else {
-			x.tx = newExitTransaction(&labPlatform{x: x}, false)
+			x.tx = newExitTransaction(&labPlatform{x: x, private: netip.PrefixFrom(netip.AddrFrom16(solnetPrefix(d.Keyring.Person())), 48)}, false)
 			err = x.tx.enable(valid)
 			if x.tx.guarded {
 				x.selected = identity.ID(ss.Peer().Device)
@@ -323,7 +358,10 @@ func (d *Daemon) startExit(ss *session.Session, c net.Conn, anchor bool) error {
 	return nil
 }
 
-type labPlatform struct{ x *exitState }
+type labPlatform struct {
+	x       *exitState
+	private netip.Prefix
+}
 
 func labAddresses(v4, v6 string) error {
 	for _, cmd := range [][]string{{"addr", "add", v4, "dev", "sole0"}, {"-6", "addr", "add", v6, "dev", "sole0", "nodad"}, {"link", "set", "sole0", "up"}} {
@@ -350,16 +388,19 @@ func (p *labPlatform) installExitGuard() error {
 	if err != nil || hasWord(string(out), "via") || !strings.Contains(" "+strings.Join(strings.Fields(string(out)), " ")+" ", " dev "+iface.Name+" ") {
 		return errExitUnauthorized
 	}
+	if !p.private.IsValid() || !p.private.Addr().Is6() || p.private.Bits() != 48 {
+		return errExitUnauthorized
+	}
 	rule := fmt.Sprintf(`create table inet sol_guard
 add chain inet sol_guard output { type filter hook output priority filter; policy drop; }
-add chain inet sol_guard tunnel
-add rule inet sol_guard output jump tunnel
+add chain inet sol_guard sol_capture
+add rule inet sol_guard output jump sol_capture
 add rule inet sol_guard output oifname "lo" accept
-add rule inet sol_guard output oifname "sol0" accept
+add rule inet sol_guard output oifname "sol0" ip6 daddr %s accept
 add rule inet sol_guard output meta oif %d ip saddr %s ip daddr %s tcp sport %d tcp dport %d ct state established accept
 add rule inet sol_guard output meta nfproto ipv4 counter drop
 add rule inet sol_guard output meta nfproto ipv6 counter drop
-`, iface.Index, local.IP.String(), remote.IP.String(), local.Port, remote.Port)
+`, p.private, iface.Index, local.IP.String(), remote.IP.String(), local.Port, remote.Port)
 	cmd := exec.Command("nft", "-f", "-")
 	cmd.Stdin = strings.NewReader(rule)
 	if b, e := cmd.CombinedOutput(); e != nil {
@@ -379,14 +420,26 @@ func (p *labPlatform) stageExitCapture() error {
 	return nil
 }
 func (p *labPlatform) switchExit() error {
+	// A successful route add need not win against policy rules or another
+	// default. Keep the guard closed until both actual lookups select us.
+	for _, key := range []string{"SOL_EXIT_ALLOW4", "SOL_EXIT_ALLOW6"} {
+		target, e := netip.ParsePrefix(os.Getenv(key))
+		if e != nil {
+			return errExitUnauthorized
+		}
+		path, e := exec.Command("ip", "route", "get", target.Addr().String()).Output()
+		if e != nil || !strings.Contains(" "+strings.Join(strings.Fields(string(path)), " ")+" ", " dev sole0 ") {
+			return fmt.Errorf("exit route did not win for both address families")
+		}
+	}
 	iface, err := net.InterfaceByName("sole0")
 	if err != nil {
 		return err
 	}
-	return exec.Command("nft", "insert", "rule", "inet", "sol_guard", "tunnel", "meta", "oif", fmt.Sprint(iface.Index), "accept").Run()
+	return exec.Command("nft", "insert", "rule", "inet", "sol_guard", "sol_capture", "meta", "oif", fmt.Sprint(iface.Index), "accept").Run()
 }
 func (p *labPlatform) clearExitCapture() error {
-	err := exec.Command("nft", "flush", "chain", "inet", "sol_guard", "tunnel").Run()
+	err := exec.Command("nft", "flush", "chain", "inet", "sol_guard", "sol_capture").Run()
 	p.x.closeTunnel()
 	if err != nil {
 		return fmt.Errorf("close guarded tunnel: %w", err)
@@ -418,20 +471,25 @@ func transitPolicy() (string, error) {
 			return "", fmt.Errorf("both IP families must already support forwarding")
 		}
 	}
+	// Keep the fixture destination fence independent of the uplink policy.
+	// Both are installed atomically. There is no unfenced mode.
 	return fmt.Sprintf(`create table inet sol_transit
+add chain inet sol_transit fixture { type filter hook forward priority -20; policy accept; }
+add rule inet sol_transit fixture iifname "sole0" ip daddr != %[2]s drop
+add rule inet sol_transit fixture iifname "sole0" ip6 daddr != %[3]s drop
 add chain inet sol_transit local { type filter hook input priority -10; policy accept; }
 add rule inet sol_transit local iifname "sole0" drop
 add chain inet sol_transit forward { type filter hook forward priority -10; policy accept; }
-add rule inet sol_transit forward iifname "sole0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } drop
+add rule inet sol_transit forward iifname "sole0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.88.99.0/24, 192.168.0.0/16, 224.0.0.0/3 } drop
 add rule inet sol_transit forward iifname "sole0" ip6 daddr != 2000::/3 drop
-add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 ip daddr %[2]s accept
-add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 ip6 daddr %[3]s accept
+add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 accept
+add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 accept
 add rule inet sol_transit forward iifname "sole0" drop
 add rule inet sol_transit forward meta iif %[1]d oifname "sole0" ct state established,related accept
 add rule inet sol_transit forward oifname "sole0" drop
 add chain inet sol_transit post { type nat hook postrouting priority srcnat; policy accept; }
-add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 ip daddr %[2]s masquerade
-add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 ip6 daddr %[3]s masquerade
+add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 masquerade
+add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 masquerade
 `, up.Index, v4, v6), nil
 }
 

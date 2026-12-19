@@ -92,6 +92,7 @@ type solnetService struct {
 // solnetStatus is sol.solnet.status: whether this device opted in, how it routes, and the
 // directory.
 type solnetStatus struct {
+	ExitLab       bool   `json:"exit_lab,omitempty"`
 	DNSAction     string `json:"dns_action,omitempty"`
 	Authorization string `json:"authorization,omitempty"`
 	Enabled       bool   `json:"enabled"`
@@ -169,7 +170,7 @@ func (d *Daemon) solnetStatus() solnetStatus {
 	d.trMu.Lock()
 	enabled, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
-	status := solnetStatus{Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
+	status := solnetStatus{ExitLab: labNamespace(), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
 		Devices: []solnetDevice{}}
 	if !enabled {
 		return status
@@ -191,13 +192,10 @@ func (d *Daemon) solnetStatus() solnetStatus {
 			// them while the TUN and our last setup result survive.
 			if sys.name == "sol0" {
 				status.DNSAction = splitAction()
-				if status.DNSAction != "apply" && sys.resolver == "systemd-resolved" {
-					status.Resolver = "systemd-resolved unavailable"
-				}
 			}
 		} else if system {
 			status.SystemError = sys.err
-			if sys.permission {
+			if sys.permission || sys.name == "sol0" {
 				status.Authorization = routingBroker()
 			}
 			if sys.name != "" { // it was up and the OS took it away

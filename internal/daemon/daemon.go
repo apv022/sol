@@ -318,7 +318,6 @@ type Options struct {
 
 // Daemon is one running device.
 type Daemon struct {
-	routePrompt     atomic.Bool
 	exit            exitState
 	onApps          func([]apphost.MenuApp) // Options.OnApps
 	menuMu          sync.Mutex
@@ -550,6 +549,10 @@ func Start(o Options) (_ *Daemon, err error) {
 		Contacts: d.Contacts, Shares: d.Shares, Pins: d.Pins, Blobs: d.Blobs, Blobnet: d.Blobnet, Sessions: d.Sessions},
 		Apps: apps, DataDir: o.Dir, Admin: d.admin, Agent: d.agentHandler(), Tap: d.tap, Petname: d.pets.get, Profile: d.appProfile, Avatar: d.Sessions.Avatar,
 		Builtin: &appapi.Builtin{ID: SolAppID, Spec: solSpec, Call: func(ctx context.Context, c sol.ActionCall) (json.RawMessage, error) {
+			// Transit consent cannot be delegated to an app or agent.
+			if c.Action == "sol.solnet.exit" {
+				return nil, errExitUnauthorized
+			}
 			out, _, err := d.callSol(ctx, c)
 			return out, err
 		}},

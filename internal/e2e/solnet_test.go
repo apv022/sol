@@ -608,6 +608,10 @@ func TestSolnetPrivateManagement(t *testing.T) {
 			http.Error(w, "credential leak", 400)
 			return
 		}
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "https://example.invalid/next", http.StatusFound)
+			return
+		}
 		io.WriteString(w, "private")
 	}))
 	defer server.Close()
@@ -670,6 +674,19 @@ func TestSolnetPrivateManagement(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		if len(label) != 56 || visit(label, "") != 200 || visit(label, "https://untrusted.invalid") == 200 || visit(strings.Repeat("0", 56), "") == 200 {
 			t.Fatal("website gate")
+		}
+		// A second, absolute redirect belongs to the registered app.
+		// Never follow it or send credentials outside the test.
+		req, _ := http.NewRequest("GET", strings.TrimSuffix(a.UIURL(), "/")+"/redirect", nil)
+		req.Host = "web." + label + ".solnet.localhost:" + strconv.Itoa(a.UIPort())
+		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		response, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusFound || response.Header.Get("Location") != "https://example.invalid/next" {
+			t.Fatal("upstream absolute redirect changed")
 		}
 	}
 	if err := change(a, b, "remove", port); err != nil {

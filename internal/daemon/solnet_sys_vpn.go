@@ -41,6 +41,7 @@ const SolnetVPNSocket = "solnet-vpn.sock"
 // startSolnetVPN listens for the VPN service's interface until the daemon stops.
 func (d *Daemon) startSolnetVPN() {
 	if !androidShell() {
+		d.listenSetup()
 		return
 	}
 	path := filepath.Join(d.dir, SolnetVPNSocket)

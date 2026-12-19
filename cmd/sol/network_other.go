@@ -1,0 +1,7 @@
+//go:build !linux || android
+
+package main
+
+import "errors"
+
+func networkCmd([]string) error { return errors.New("network-setup requires desktop Linux") }

@@ -9,7 +9,7 @@ import '/kit/qr.js';
 import { createAdmin } from '/admin.js';
 import { gridApps, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
-import { servicePanel, serviceRow, routingControls, requestRouting } from '/solnet.js';
+import { servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
 import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -513,7 +513,8 @@ function devicesView() {
       <button data-item type="button" data-services-for="${d.id}" aria-expanded="${directory?.id === d.id}">${ic('link')}Services on ${d.name}</button>
       ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, d.this ? { ...directory, services: state.services } : directory) : ''}`)}</div>
     <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
-    ${solnetView((state.status || {}).solnet)}</div>`;
+    ${solnetView((state.status || {}).solnet)}
+    ${exitControls(state.status?.solnet, ds, exitStatus, exitBusy)}</div>`;
 }
 
 function inboxItem(i, mini = false) {
@@ -553,6 +554,7 @@ const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], 
 // the OS's permission once) adds an interface for only my /48 and a .sol resolver, so every
 // program does. My devices reach only this device's shared services (the Sharing page), never
 // anything else.
+let exitStatus = null, exitBusy = false;
 let routingBusy = false, routingFeedback = '';
 function solnetView(network) {
   if (!network) return '';
@@ -562,7 +564,7 @@ function solnetView(network) {
     : network.routing === 'error' ? `Not running: ${network.detail || 'the network stack did not start'}.` : '';
   const sysSub = !on ? 'Turn on Solnet to use system routing.' : network.routing === 'system' ? html`Interface <code>${network.interface}</code>, only <code>${network.prefix}</code>. Names: ${network.resolver || 'not set'}.`
     : network.system && network.system_error ? `Not running: ${network.system_error}`
-    : 'Lets ssh, git and browsers reach your devices by .sol name with no proxy. Routes only your private network, never other traffic. Needs the system\'s permission once.';
+    : 'Lets ssh, git and browsers reach your devices by .sol name with no proxy. Routes only your private network, never other traffic. Requires system permission.';
   const reach = (d) => d.this ? 'Here' : d.reachable ? `Reachable over Solnet${d.path ? ` (${d.path})` : ''}`
     : d.online ? 'Connected to Sol, no Solnet route' : 'Not connected';
   const row = (d) => {
@@ -585,7 +587,7 @@ function solnetView(network) {
     ${on ? html`<div data-item><span class="grow">Proxy<span class="row-sub wraps">${proxySub}</span></span>
       <input type="checkbox" role="switch" data-solnet-proxy aria-label="Solnet proxy" ${proxyOn ? raw('checked') : ''}></div>` : ''}
     <div data-item><span class="grow">System routing<span class="row-sub wraps">${sysSub}</span></span>
-      <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${!on ? raw('disabled') : network.routing === 'system' ? raw('checked') : ''}></div>
+      <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${!on ? raw('disabled') : (network.routing === 'system' || (network.system && network.authorization === 'sudo')) ? raw('checked') : ''}></div>
     ${routingControls(network, routingBusy, routingFeedback)}
     ${on ? devs.map(row) : ''}</div>
     ${on ? html`<h3 class="group-title">Services shared from this device</h3><div class="list">${svcs.length
@@ -971,15 +973,25 @@ async function setSetting(patch) {
 }
 
 document.addEventListener('click', async (e) => {
+  const exit = e.target.closest('[data-exit]');
+  if (exit && state.status?.solnet?.exit_lab) {
+    if (!e.isTrusted || exitBusy) return;
+    exitBusy = true;
+    draw();
+    try { exitStatus = await admin.exit(exit.dataset.exit, exit.dataset.peer); }
+    catch (err) { exitStatus = null; fail(err); }
+    finally { exitBusy = false; draw(); }
+    return;
+  }
   const routing = e.target.closest('[data-routing]');
   if (routing) {
     if (!e.isTrusted || routingBusy) return;
     routingBusy = true;
-    routingFeedback = 'Waiting for the system and checking the private route…';
+    routingFeedback = 'Checking the private route and system DNS…';
     draw();
     try {
       const net = await requestRouting(admin, routing.dataset.routing);
-      routingFeedback = routing.dataset.routing === 'authorize' ? 'Private route verified on sol0.' : 'Private route and home.sol lookup verified.';
+      routingFeedback = 'Verified the sol0 route and home.sol through the system resolver. Browser settings are separate.';
       state.status = { ...state.status, solnet: net };
     } catch (err) { routingFeedback = err.message; }
     finally { routingBusy = false; await load('status'); draw(); }

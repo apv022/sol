@@ -27,7 +27,7 @@ func TestLocalRoutingRequest(t *testing.T) {
 	}
 	same := true
 	d := &Daemon{browser: auth, opt: Options{SameUser: func(netip.AddrPort, netip.AddrPort) (bool, error) { return same, nil }}}
-	req := httptest.NewRequest("POST", "http://localhost:7777/admin/v1/solnet/authorize", nil)
+	req := httptest.NewRequest("POST", "http://localhost:7777/admin/v1/solnet/check-route", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
 	req.Header.Set("Origin", "http://localhost:7777")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")

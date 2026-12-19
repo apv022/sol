@@ -2,11 +2,9 @@
 
 package daemon
 
-// Linux system mode: a TUN interface (sol0) holding this device's address with only my /48
-// routed to it, and split DNS for ~sol through systemd-resolved. Creating it needs
-// CAP_NET_ADMIN once: `sudo setcap cap_net_admin+ep $(command -v sol)`; the daemon otherwise
-// stays a normal user process. The ip and resolvectl helpers get that capability as an ambient
-// capability for their run only.
+// Desktop users hand over a temporary TUN from the foreground setup
+// command. Legacy installations may already have network capabilities.
+// Only root fixtures configure resolved directly, never via desktop polkit.
 
 import (
 	"bufio"
@@ -70,6 +68,9 @@ func (r linuxRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (t
 			return nil, "", "", fmt.Errorf("could not configure %s: %s: %v %s", name, strings.Join(s, " "), err, strings.TrimSpace(out))
 		}
 	}
+	if os.Geteuid() != 0 {
+		return dev, name, "Run the terminal setup command for .sol DNS", nil
+	}
 	return dev, name, configureSplit(name, dns, privileged), nil
 }
 
@@ -91,7 +92,10 @@ func configureSplit(name string, dns netip.Addr, apply func(...string) (string, 
 
 // Down reverts sol0's resolver settings (the interface goes when its device closes).
 func (r linuxRouter) Down(name string) {
-	_, _ = privileged("resolvectl", "revert", name)
+	// Link settings expire with the TUN. Never prompt on shutdown.
+	if os.Geteuid() == 0 {
+		_, _ = privileged("resolvectl", "revert", name)
+	}
 }
 
 // privileged runs a helper with CAP_NET_ADMIN raised for it when this process holds it.

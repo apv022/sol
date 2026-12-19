@@ -317,15 +317,13 @@ func (d *Daemon) adminHandler() http.Handler {
 		return nil
 	}
 
-	// Physical consent is browser-only. No action, bearer token or peer can invoke pkexec.
-	for name, fn := range map[string]func(*http.Request) (any, error){"authorize": d.authorizeRouting, "split-dns": d.repairSplit, "check-route": d.checkPrivateRoute} {
-		j("POST /admin/v1/solnet/"+name, "solnet."+name, func(r *http.Request) (any, error) {
-			if !d.localRoutingRequest(r) {
-				return nil, sol.Errorf("forbidden", "open System routing in the local Sol browser")
-			}
-			return fn(r)
-		})
-	}
+	// The browser can verify the route, never launch a privileged helper.
+	j("POST /admin/v1/solnet/check-route", "solnet.check-route", func(r *http.Request) (any, error) {
+		if !d.localRoutingRequest(r) {
+			return nil, sol.Errorf("forbidden", "open System routing in the local Sol browser")
+		}
+		return d.checkPrivateRoute(r)
+	})
 	j("GET /admin/v1/status", "", func(r *http.Request) (any, error) { return d.status(browserSession(r.Context())), nil })
 
 	// My profile (IDENTITY.md §Profile): name and picture, synced to my devices and contacts.
@@ -751,6 +749,10 @@ func (d *Daemon) adminHandler() http.Handler {
 		var c sol.ActionCall
 		if err := body(r, &c); err != nil {
 			sol.WriteError(w, err)
+			return
+		}
+		if c.Action == "sol.solnet.exit" && browserSession(r.Context()) != "" && !d.localRoutingRequest(r) {
+			sol.WriteError(w, sol.Errorf("forbidden", "local exit consent required"))
 			return
 		}
 		out, ok, err := d.callSol(r.Context(), c)

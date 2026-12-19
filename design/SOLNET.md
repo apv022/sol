@@ -64,16 +64,18 @@ on exposes nothing new; `sol service add ssh 22` makes
   removes its address and route, and reverts the resolver.
 - **Linux.** `sol0`, a TUN holding this device's address as `/48`, so the kernel routes
   exactly my personal prefix to it; the default route is untouched. A route for the /48 or
-  inside it on another interface is a conflict and system mode stays off. Creating it needs
-  CAP_NET_ADMIN on this executable. Replacements require fresh consent.
-  On graphical Linux, Devices → System routing checks the running image against
-  the signed Latest release, restricts it to its owner, and asks polkit to run
-  setfattr on the running image for just that capability. No password enters Sol.
-  Offline verification failure or denial leaves user mode available. A desktop
-  needs pkexec, setfattr and a graphical polkit agent. The routing helpers use
-  fixed system paths. `ip` and `resolvectl` inherit CAP_NET_ADMIN during setup.
-  Starting inactive resolved is a separate decision. Apply only the link rules,
-  check the home.sol answer, and leave boot policy and resolv.conf alone.
+  inside it on another interface is a conflict and system mode stays off. In Devices, enable
+  System routing and copy `sol network-setup --sudo`. Run it from the same
+  trusted installation as the node. Inspect the embedded helper first with
+  `sol network-setup --review`. Only sudo prompts in the terminal. Never grant
+  passwordless access to Python. The isolated Python 3 helper needs iproute2,
+  systemd-resolved and resolvectl. It checks the running image, creates a new
+  temporary TUN or repairs the active link, and hands the fd to the local
+  unprivileged node. It starts resolved when needed, without enabling it or
+  editing resolv.conf. The resolver may remain running after Off. The node
+  checks the route, link settings, resolved and getent. NSS must use the
+  system resolver. Repeat after restarting Sol or losing resolver state.
+  Off removes the TUN and its link DNS. No new file capability or service.
 - **Names.** A resolver at `<prefix>::53` answers `*.sol` from the directory (AAAA, TTL 60;
   unknown devices NXDOMAIN). On Linux systemd-resolved sends it only `~sol`
   (`resolvectl dns/domain/default-route sol0`); without resolved, see the split DNS option below. Devices cannot reach the resolver: their packets must be
@@ -92,8 +94,8 @@ on exposes nothing new; `sol service add ssh 22` makes
 
 ## Next
 
-1. **System mode on Linux:** a TUN interface with only the personal /48 route, given
-   `CAP_NET_ADMIN` once (setcap or a small helper), feeding the same packet streams, and tested
+1. **System mode on Linux:** a TUN interface with only the personal /48 route, passed by
+   the one-shot terminal helper, feeding the same packet streams, and tested
    in network namespaces. Inbound packets for a port that is not a service must still be
    refused, so the interface path needs the same service gate (a filter in front of the host).
 2. **Resolver:** an opt-in `*.sol` resolver (systemd-resolved split DNS on Linux,
@@ -122,9 +124,8 @@ Each device runs the overlay in one of two modes, chosen automatically:
     in the status bar, and allows **one VPN at a time**: Solnet and Tailscale (or any other VPN)
     cannot both be active on the phone. Sol asks only when Solnet is turned on, routes only the
     personal /48 (never the default route), and Sol's own sync never depends on it.
-  - **Linux:** `CAP_NET_ADMIN` to create a TUN device: Tailscale runs its daemon as root. Sol
-    asks once (`sudo setcap cap_net_admin+ep` on the binary, or a small privileged helper) and
-    otherwise stays a normal user process.
+  - **Linux:** use the terminal command above each time a new TUN is needed.
+    The unprivileged node retains only the interface descriptor.
   - **macOS:** a utun interface needs root or a signed Network Extension; first version: the
     same one-time privileged helper as Linux.
   - **Windows:** Sol runs in WSL2; the interface lives in the WSL distribution, and Windows
@@ -193,3 +194,26 @@ membership and a fresh check of the HTTP registration precede forwarding. The pr
 strips Sol headers and cookies, scopes response cookies to the site and never offers
 a general dial interface. Android uses the VPN permission flow and external browser.
 System routing and OS DNS are optional and separate. No system files are changed.
+
+### Reproduce terminal repair on a disposable Linux desktop
+
+Use a fresh VM with systemd, no external NIC, a regular resolv.conf, NSS
+with resolve support, Python 3, sudo and iproute2. Use a regular test
+account with normal terminal sudo consent. Start the same tested Sol
+binary on PATH and in the node. Use only a synthetic identity.
+
+1. Note the normal routes, resolver file and a control lookup on the VM's
+   local synthetic DNS server. In Devices turn on Solnet and System routing.
+   Read `sol network-setup --review` and cancel `sol network-setup --sudo`
+   once. Confirm no sol0 was added. Run it again and approve in the terminal.
+2. Use **Check route and DNS**. Verify `resolvectl status sol0` shows only
+   ~sol, the private ::53 address and DefaultRoute=no. Check `getent ahostsv6
+   home.sol.` and `curl --noproxy '*' -I http://home.sol/`. Home should
+   redirect to the authenticated local UI. Repeat the control lookup.
+3. In the guest root console restart systemd-resolved. Some versions keep
+   the settings. To simulate their loss run `resolvectl revert sol0` there.
+   Check again in Devices. It should report missing settings. Run the copied
+   command once and confirm the check now passes.
+4. Turn System routing off. Confirm sol0 disappears and the control lookup,
+   default routes and resolver file still match. Re-enable and repeat setup
+   for the new session. Stopping the node should remove the interface too.

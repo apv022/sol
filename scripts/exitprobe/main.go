@@ -4,10 +4,14 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -146,11 +150,68 @@ func probe(ip, proto, port string) (string, error) {
 	n, err := c.Read(b)
 	return strings.TrimSpace(string(b[:n])), err
 }
+
+// Exercise the same same-origin session and action as the Devices panel.
+// Limit inputs to this drill, with no arbitrary URL or action argument.
+func devices(op, peer, expected string) {
+	const base = "http://localhost:37777"
+	jar, err := cookiejar.New(nil)
+	check(err)
+	c := &http.Client{Jar: jar, Timeout: 18 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Get(base + "/admin/v1/status")
+	check(err)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		panic("no local session")
+	}
+	args := map[string]string{"operation": op}
+	if peer != "" {
+		args["device"] = peer
+	}
+	body, err := json.Marshal(map[string]any{"action": "sol.solnet.exit", "args": args})
+	check(err)
+	req, err := http.NewRequest("POST", base+"/admin/v1/actions/call", strings.NewReader(string(body)))
+	check(err)
+	req.Header.Set("Origin", base)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = c.Do(req)
+	check(err)
+	defer resp.Body.Close()
+	var result struct{ Mode string }
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&result) != nil || result.Mode != expected {
+		panic("Devices action failed: " + op + " " + resp.Status)
+	}
+	fmt.Println("PASS local Devices", op, expected)
+}
+
 func main() {
 	if len(os.Args) != 2 || os.Getenv("SOL_EXIT_DISPOSABLE") != "1" {
 		panic("only run in the disposable namespace drill")
 	}
 	mode := os.Args[1]
+	if mode == "enable" {
+		devices("enable", "", "ready")
+		return
+	}
+	if mode == "on" {
+		id := os.Getenv("SOL_TEST_ANCHOR")
+		if len(id) != 52 {
+			panic("expected fixture Anchor")
+		}
+		devices("on", id, "configured")
+		return
+	}
+	if mode == "landing" {
+		client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		resp, err := client.Get("http://git.anchor.sol/")
+		check(err)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusFound || !regexp.MustCompile(`^http://web[.][0-9a-f]{56}[.]solnet[.]localhost:37777/$`).MatchString(resp.Header.Get("Location")) {
+			panic("unexpected private site landing")
+		}
+		return
+	}
 	if mode == "observe" {
 		serve()
 	}

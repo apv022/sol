@@ -123,6 +123,7 @@ type WG struct {
 	ip      netip.Addr
 	dev     *device.Device
 	tnet    *netstack.Net
+	pokes   *sync.WaitGroup // one group per netstack, enrolled under mu
 	bind    *stunBind
 	port    uint16
 	target  string
@@ -338,6 +339,7 @@ func (w *WG) Start(ctx context.Context) error {
 		note = fmt.Sprintf("UDP %d was taken, so a random port is used (a forwarded port won't work until it's free and Sol restarts)", port)
 	}
 	w.priv, w.pub, w.ip, w.dev, w.tnet, w.bind = priv, pub, ip, dev, tnet, bind
+	w.pokes = new(sync.WaitGroup)
 	w.port = uint16(port)
 	if got := ipcValue(dev, "listen_port"); got != "" {
 		if p, err := strconv.Atoi(got); err == nil {
@@ -819,11 +821,14 @@ func (w *WG) onPunch(from conn.Endpoint, pub [32]byte) {
 // WireGuard starts a handshake to the configured endpoint: the punch.
 func (w *WG) poke(p *wgPeer) {
 	w.mu.Lock()
-	tnet := w.tnet
-	w.mu.Unlock()
+	tnet, pokes := w.tnet, w.pokes
 	if tnet == nil {
+		w.mu.Unlock()
 		return
 	}
+	pokes.Add(1)
+	w.mu.Unlock()
+	defer pokes.Done()
 	c, err := tnet.DialUDPAddrPort(netip.AddrPort{}, netip.AddrPortFrom(p.ip, 9)) // discard port
 	if err != nil {
 		return
@@ -1098,7 +1103,8 @@ func (w *WG) Stop() error {
 		close(w.stopped)
 		w.stopped = nil
 	}
-	ln, dev := w.ln, w.dev
+	ln, dev, pokes := w.ln, w.dev, w.pokes
+	w.pokes = nil
 	w.ln, w.dev, w.tnet, w.bind = nil, nil, nil, nil
 	w.state = StateStopped
 	w.mu.Unlock()
@@ -1106,6 +1112,9 @@ func (w *WG) Stop() error {
 		ln.Close()
 	}
 	if dev != nil {
+		// The netstack closes its input channel on Close. Drain the probes
+		// using this generation first, without blocking the receive path.
+		pokes.Wait()
 		dev.Close()
 	}
 	return nil

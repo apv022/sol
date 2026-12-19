@@ -57,7 +57,7 @@ export function servicePanel(device, net, directory) {
   const hint = !peer.reachable ? 'Connected to Sol, but the Solnet route is unavailable.'
     : net.routing !== 'system' ? services.some((s) => s.local_site) ? 'Open here without changing network settings.' : 'Enable system routing to open websites.'
     : !namesConfigured(net) ? 'Sol could not confirm split DNS. Links use private IPv6.'
-    : 'If the browser intercepts .sol, choose Open without DNS for a private connection through this device.';
+    : 'Named links redirect to an isolated site on this device. Open without DNS goes there directly.';
   return html`${add}<div data-item><span class="grow">Registered on ${device.name}<span class="row-sub">Apps may be stopped. ${hint} ${net.system_error || ''}</span>
       ${net.routing === 'user' && services.some((s) => s.http && !s.local_site) ? html`<button type="button" data-route-setup>Enable system routing</button>` : ''}</span></div>
     ${services.map((s) => serviceRow(peer, net, s, directory.manage))}`;
@@ -78,44 +78,56 @@ export function serviceRow(device, net, s, manage, audience) {
     ${manage && !s.contacts ? html`<button type="button" class="danger" data-act="rm-service" data-device="${device.id}" data-id="${s.name}">Stop sharing</button>` : ''}</div>`;
 }
 
-// Only Linux offers this broker. The browser never collects credentials.
+// The browser can only copy a fixed command and request read-only checks.
+// OS approval stays in the user's terminal.
 export function routingControls(net, busy = false, feedback = '') {
-  const grant = net.enabled && net.system && net.routing === 'user' && net.authorization;
-  const dns = net.routing === 'system' && net.interface === 'sol0' && net.dns_action;
-  const disabled = busy ? raw('disabled') : '';
-  const button = (action, label) => html`<button type="button" class="primary" data-routing="${action}" ${disabled}>${label}</button>`;
-  return html`${grant === 'polkit' ? html`<div data-item class="wrap"><span class="grow">Allow this signed Linux installation to manage network routes (CAP_NET_ADMIN). Sol makes the executable private to you and restarts after approval. Confirm in your desktop’s permission dialog.</span>${button('authorize', 'Authorize system routing')}</div>` : ''}
-    ${grant === 'terminal' ? html`<div data-item class="wrap"><span class="grow">Graphical authorization needs a desktop polkit agent, pkexec and setfattr. For your trusted personal install, run <code>chmod 700 "$(command -v sol)" &amp;&amp; sudo setcap cap_net_admin=ep "$(command -v sol)" &amp;&amp; sol restart</code></span></div>` : ''}
-    ${dns === 'start' || dns === 'apply' ? html`<div data-item class="wrap"><span class="grow">${dns === 'start' ? 'Start systemd-resolved if inactive. This does not enable it at boot.' : 'Reapply split DNS after a resolver restart and check system lookup.'} Only .sol names use the Sol resolver. Your normal DNS settings stay in place.</span>${button(dns, dns === 'start' ? 'Start resolver and apply .sol DNS' : 'Apply .sol DNS')}</div>` : ''}
-    ${dns === 'terminal' ? html`<div data-item>Without a desktop authorization agent, start the resolver with <code>sudo systemctl start systemd-resolved</code> and refresh Devices.</div>` : ''}
-    ${dns === 'missing' ? html`<div data-item>systemd-resolved or resolvectl is missing. Use Open without DNS in Services or install your distribution’s systemd-resolved tools and refresh Devices.</div>` : ''}
-    ${net.routing === 'system' && net.interface === 'sol0' ? html`<div data-item><details><summary>Private names in Brave</summary>
-      <p>Brave can send .sol names to Solana Name Service (SNS). To keep your settings, choose Open without DNS in Services.</p>
-      <p>To use private names, search Brave Settings for “Solana Name Service”. Choose Disabled for SNS resolution if you don’t use it. This affects all .sol sites in Brave. Leave Secure DNS and HTTPS protections in place.</p>
-      <p>After verifying system DNS, try a private service name in a new tab. If your browser uses a different resolver, use Open without DNS. Home opens on localhost to protect your admin session.</p>
-    </details></div>` : ''}
-    ${feedback ? html`<div data-item role="status">${feedback}</div>` : ''}`;
+  const active = net.routing === 'system' && net.interface === 'sol0';
+  if (!net.enabled || !net.system || (net.authorization !== 'sudo' && net.dns_action !== 'sudo')) return html``;
+  const command = 'sol network-setup --sudo';
+  const checked = active && net.resolver === 'systemd-resolved';
+  return html`<div data-item class="wrap">
+    <span class="grow">
+      <span class="row-title">${checked ? 'Private DNS passed the last setup check' : 'Finish private routing in a terminal'}</span>
+      <span class="row-sub wraps">Run as your regular user with your trusted Sol installation. One sudo request creates or repairs temporary sol0 and routes only your private /48 and .sol names. Starts systemd-resolved if needed. No change to startup or upstream DNS. Requires Python 3 and resolvectl.</span>
+      <span class="row-sub wraps">Review with <code>sol network-setup --review</code>. Repeat after restarting Sol or the resolver. Switching off removes sol0 and its DNS settings.</span>
+      <code>${command}</code>
+    </span>
+    <button type="button" data-copy-solnet="${command}">Copy setup command</button>
+    ${active ? html`<button type="button" data-routing="check" ${busy ? raw('disabled') : ''}>Check route and DNS</button>` : ''}
+  </div>
+  ${feedback ? html`<div data-item role="status">${feedback}</div>` : ''}
+  <div data-item><details><summary>Private names in Brave</summary>
+    <p>Brave can send .sol names to Solana Name Service (SNS). To keep your settings, choose Open without DNS in Services.</p>
+    <p>To use private names, search Brave Settings for “Solana Name Service”. Choose Disabled for SNS resolution if you don’t use it. This affects all .sol sites in Brave. Leave Secure DNS and HTTPS protections in place.</p>
+    <p>Home opens on localhost to protect your admin session. Named services open on a separate local address for each site.</p>
+  </details></div>`;
 }
 
-export async function requestRouting(admin, action, wait = () => new Promise(resolve => setTimeout(resolve, 1000))) {
-  if (action === 'authorize') {
-    const result = await admin.authorizeRouting();
-    if (!result?.restarting || !result.pid) throw Error('Sol did not confirm authorization.');
-    let restarted = false;
-    for (let n = 0; n < 40; n++) {
-      await wait();
-      let st;
-      try { st = await admin.status(); } catch { continue; }
-      if (!st.pid || st.pid === result.pid) continue;
-      if (st.solnet?.routing !== 'system') throw Error(st.solnet?.system_error || 'System routing did not start.');
-      restarted = true;
-      break;
-    }
-    if (!restarted) throw Error('Sol did not return after authorization.');
-  } else if (action === 'start' || action === 'apply') {
-    await admin.repairSplit(action === 'start');
-  } else throw Error('Unknown routing request.');
+export async function requestRouting(admin, action) {
+  if (action !== 'check') throw Error('Unknown routing request.');
   const net = await admin.checkRoute();
-  if (net?.routing !== 'system' || net.interface !== 'sol0') throw Error('Could not verify the private route.');
+  if (net?.routing !== 'system' || net.interface !== 'sol0' || net.resolver !== 'systemd-resolved') {
+    throw Error('Setup is incomplete. Run the terminal command again.');
+  }
   return net;
+}
+
+// Only a disposable, isolated build advertises the adapter. In particular
+// never mistake the Android private VPN for an Internet exit.
+export function exitControls(net, devices, state, busy) {
+  if (!net?.exit_lab) return html``;
+  const me = devices.find(d => d.this);
+  const online = devices.filter(d => !d.this && d.online);
+  const peer = devices.find(d => d.id === (state?.selected || state?.peer || state?.grant));
+  const button = (op, text, id = '') => html`<button type="button" data-exit="${op}" data-peer="${id}" ${busy ? raw('disabled') : ''}>${text}</button>`;
+  return html`<section class="section"><h3 class="group-title">Internet via Anchor · Isolated test</h3>
+    <div class="list"><div data-item class="wrap"><span class="grow">
+      <span class="row-title" role="status">${state?.mode || 'Check status first'} ${peer?.name || ''} ${state?.handshake || ''}</span>
+      <span class="row-sub">Only the test network is reachable. Switching on captures both IP families and DNS. Loss of the Anchor blocks traffic until you reconnect or choose Off.</span>
+      </span>${button('status','Check status')}${button('off','Off')}</div>
+      ${state?.mode === 'off' && me?.anchor && me.admin ? html`<div data-item>${button('enable','Enable on this Anchor')}</div>` : ''}
+      ${state?.mode === 'ready' ? online.map(d => html`<div data-item>${button('grant','Grant once to ' + d.name,d.id)}</div>`) : ''}
+      ${state?.mode === 'off' ? online.filter(d => d.anchor).map(d => html`<div data-item>${button('on','Route through ' + d.name,d.id)}</div>`) : ''}
+      ${state?.mode === 'blocked' && peer?.anchor && peer.online && state.selected === peer.id ? html`<div data-item>${button('reconnect','Reconnect through ' + peer.name,peer.id)}</div>` : ''}
+    </div></section>`;
 }

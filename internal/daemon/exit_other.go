@@ -16,3 +16,5 @@ func (*Daemon) registerExit(*http.ServeMux) {}
 func (*Daemon) changeExit(context.Context, string, string, bool) (any, error) {
 	return nil, sol.Errorf("not_implemented", "Internet exit unavailable")
 }
+
+func labNamespace() bool { return false }
