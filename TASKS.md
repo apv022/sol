@@ -1,6 +1,7 @@
 # TASKS.md
 
 ## Conformance and release checks
+- [x] Main Linux run 50553715768 failed at the live stream assertion. Require Bob to observe each writer before advancing the fixture. Verify exact event hashes, senders and resume ID. Only the initial matching catch-up may precede the live stream.
 - [ ] Validate the four reviewed module commits as a single tuple. On a disposable KVM guest verify signed beta handoff and a started Notes service take across background and return. Save retry and prompt cancellation have separate tests.
 - [ ] Validate upgrade from a locally signed beta via Android system confirmation on a disposable accelerated runner.
 

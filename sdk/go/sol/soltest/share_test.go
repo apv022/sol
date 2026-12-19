@@ -26,3 +26,27 @@ func TestShareCatchUpOrder(t *testing.T) {
 		t.Fatal("wrong or repeated entry, or wrong owner accepted")
 	}
 }
+
+func TestLateCatchUpOnLiveStream(t *testing.T) {
+	initial := sol.Entry{Feed: "alice/docs/tree", Pos: 1, Device: "laptop", Hash: "old"}
+	wrong := initial
+	wrong.Hash = "unexpected"
+	old := sol.Event{Type: sol.EventEntry, Entry: &initial}
+	other := sol.Event{Type: sol.EventEntry, Entry: &wrong}
+	next := sol.Event{Type: sol.EventEntry, Entry: &sol.Entry{Pos: 2, Hash: "new"}}
+	for _, c := range []struct {
+		events []sol.Event
+		want   sol.Event
+	}{
+		{[]sol.Event{old, next}, next}, {[]sol.Event{next}, next}, {[]sol.Event{other, next}, other}, {[]sol.Event{old, old, next}, old},
+	} {
+		ch := make(chan sol.Event, len(c.events))
+		for _, ev := range c.events {
+			ch <- ev
+		}
+		close(ch)
+		if got := firstLive(t, ch, initial); got != c.want {
+			t.Fatalf("got %+v, want %+v", got, c.want)
+		}
+	}
+}

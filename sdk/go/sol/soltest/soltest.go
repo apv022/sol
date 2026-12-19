@@ -236,6 +236,18 @@ func (p *shareProgress) accept(ev sol.Event, owner string, first sol.Entry) bool
 	return true
 }
 
+// A readable entry can precede its notification: the server logs catch-up
+// asynchronously. Only the known initial entry may precede the live append.
+func firstLive(t *testing.T, live <-chan sol.Event, initial sol.Entry) sol.Event {
+	t.Helper()
+	ev := wait(t, live)
+	if ev.Type == sol.EventEntry && ev.Entry != nil && ev.Err == "" && ev.Entry.Pos == 1 &&
+		ev.Entry.Feed == initial.Feed && ev.Entry.Hash == initial.Hash && ev.Entry.Device == initial.Device {
+		return wait(t, live)
+	}
+	return ev
+}
+
 // ShareReadAndEvents: sharing a feed, reading it, live entries from two devices of the owner,
 // Last-Event-ID resume, and unsharing.
 func ShareReadAndEvents(t *testing.T, w *World) {
@@ -290,27 +302,36 @@ func ShareReadAndEvents(t *testing.T, w *World) {
 		t.Fatal(err)
 	}
 	readN(t, w.A2, addr, 1)
-	e2, _ := w.A2.Append(ctx, "tree", "from phone")
-	readN(t, w.A, addr, 2)
-	e3, _ := w.A.Append(ctx, "tree", map[string]any{"n": 3})
-	if e2.Seq != 1 || e2.Pos != 2 || e2.Prev != "" || e3.Seq != 2 || e3.Pos != 3 || e3.Prev != e1.Hash || e2.Device == e1.Device {
-		t.Fatalf("chains: %+v %+v %+v", e1, e2, e3)
+	e2, err := w.A2.Append(ctx, "tree", "from phone")
+	if err != nil || e2.Seq != 1 || e2.Pos != 2 || e2.Prev != "" || e2.Device == e1.Device {
+		t.Fatalf("phone append: %+v %v", e2, err)
 	}
-	first := wait(t, live)
-	if first.Type != sol.EventEntry || first.Entry.Pos != 2 || first.Entry.Hash != e2.Hash {
-		t.Fatalf("%+v", first)
+	// Pos is local arrival order. Alice observing the phone append does not
+	// imply Bob observed it. Require delivery to Bob before the next write.
+	first := firstLive(t, live, e1)
+	matches := func(ev sol.Event, want sol.Entry) bool {
+		return ev.Type == sol.EventEntry && ev.Err == "" && ev.Entry != nil && ev.Entry.Feed == addr &&
+			ev.Entry.Pos == want.Pos && ev.Entry.Hash == want.Hash && ev.Entry.Device == want.Device
+	}
+	if !matches(first, e2) || first.ID == "" {
+		t.Fatalf("phone event: %+v entry=%+v want=%+v", first, first.Entry, e2)
+	}
+	readN(t, w.A, addr, 2)
+	e3, err := w.A.Append(ctx, "tree", map[string]any{"n": 3})
+	if err != nil || e3.Seq != 2 || e3.Pos != 3 || e3.Prev != e1.Hash {
+		t.Fatalf("desktop append: %+v %v", e3, err)
 	}
 	second := wait(t, live)
-	if second.Entry == nil || second.Entry.Pos != 3 {
-		t.Fatalf("%+v", second)
+	if !matches(second, e3) || second.ID == first.ID {
+		t.Fatalf("desktop event: %+v entry=%+v want=%+v", second, second.Entry, e3)
 	}
 	// Resume after the first live event: only the second comes back.
 	resumed, err := w.B.Events(cctx, sol.EventOptions{Feeds: []string{addr}, LastEventID: first.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev := wait(t, resumed); ev.Entry == nil || ev.Entry.Pos != 3 {
-		t.Fatalf("resume: %+v", ev)
+	if ev := wait(t, resumed); !matches(ev, e3) || ev.ID != second.ID {
+		t.Fatalf("resume: %+v entry=%+v want=%+v", ev, ev.Entry, e3)
 	}
 	// Read from a cursor, with a limit, and verify the per-device chains.
 	page, _ := w.B.Read(ctx, addr, 2, 1)
