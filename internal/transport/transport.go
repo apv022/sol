@@ -92,7 +92,7 @@ var peerKeepAlive = net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, In
 
 // listenPeerTCP listens on addr with peerKeepAlive on accepted sockets.
 func listenPeerTCP(addr string) (net.Listener, error) {
-	lc := net.ListenConfig{KeepAliveConfig: peerKeepAlive}
+	lc := net.ListenConfig{KeepAliveConfig: peerKeepAlive, Control: markSocket}
 	return lc.Listen(context.Background(), "tcp", addr)
 }
 
