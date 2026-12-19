@@ -5,11 +5,15 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/apv022/sol/internal/identity"
@@ -77,33 +81,42 @@ func (d *Daemon) siblingWebsite(w http.ResponseWriter, r *http.Request) {
 				d.log.Debug("solnet website dial", "connected", ok, "elapsed_ms", elapsed.Milliseconds())
 			})
 			r.Header.Del("Proxy-Authorization")
-			proxy := proxyTo(tr)
-			defaultError := proxy.ErrorHandler
-			proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-				var timeout net.Error
-				if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
-					http.Error(w, "The private service did not respond in time. Try again from Devices.", http.StatusGatewayTimeout)
-					return
-				}
-				defaultError(w, r, err)
-			}
-			proxy.ModifyResponse = func(resp *http.Response) error {
-				cookies := resp.Cookies()
-				resp.Header.Del("Set-Cookie")
-				for _, c := range cookies {
-					if c.Name == AppCookie || c.Name == SessionCookie {
-						continue
-					}
-					c.Domain = ""
-					resp.Header.Add("Set-Cookie", c.String())
-				}
-				return nil
-			}
-			proxy.ServeHTTP(w, r)
+			privateSiteProxy(tr).ServeHTTP(w, r)
 			return
 		}
 	}
 	http.NotFound(w, r)
+}
+
+// privateSiteProxy forwards to one sibling's shared HTTP service: Sol's own headers and
+// cookies never leave (proxyTo), response cookies are scoped to the exact site (a service
+// cannot set a cookie for its device's other services), and a timeout says so.
+func privateSiteProxy(tr http.RoundTripper) *httputil.ReverseProxy {
+	proxy := proxyTo(tr)
+	defaultError := proxy.ErrorHandler
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		var timeout net.Error
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
+			http.Error(w, "The private service did not respond in time. Try again from Devices.", http.StatusGatewayTimeout)
+			return
+		}
+		defaultError(w, r, err)
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		cookies := resp.Cookies()
+		resp.Header.Del("Set-Cookie")
+		for _, c := range cookies {
+			if c.Name == AppCookie || c.Name == SessionCookie {
+				continue
+			}
+			c.Domain = ""
+			resp.Header.Add("Set-Cookie", c.String())
+		}
+		return nil
+	}
+	proxy.FlushInterval = -1 // stream server-sent events and progressive pages as they come
+	proxy.ErrorLog = log.New(io.Discard, "", 0)
+	return proxy
 }
 
 // Bound setup and time to the first response headers without limiting
@@ -139,18 +152,127 @@ func (sn *solnetNet) serviceAlias(host string) (string, string, bool) {
 	return name, id, ok
 }
 
-func (sn *solnetNet) serviceLanding(host string) string {
+// The host-local front (system mode): port 80 of the resolver address, reachable only from
+// this device's own programs through sol0 (solnet/home.go; devices' packets never reach it).
+// The resolver answers home.sol and <service>.<device>.sol with that address, so a browser
+// opens them without a port:
+//   - home.sol redirects its root to the authenticated localhost UI (the admin UI is never
+//     served on a .sol origin: see design/SOLNET.md "Home");
+//   - <service>.<device>.sol is the sibling's shared HTTP service under its own origin, kept in
+//     the address bar. The exact Host picks the service; a Host that is no shared service of a
+//     listed device (a DNS rebinding attempt, say) is refused. The sibling's own service gate
+//     still decides: its stack accepts only my listed devices, and only on a shared port.
+
+// frontSiteTTL is how long a confirmed registration is reused before asking the sibling again
+// (a page load is many requests). Removing a share takes effect at the sibling at once anyway:
+// its stack stops forwarding the port.
+const frontSiteTTL = 10 * time.Second
+
+// frontSite is a confirmed HTTP registration of a sibling.
+type frontSite struct {
+	port    int
+	expires time.Time
+}
+
+// frontSites caches confirmed registrations by device ID and service name.
+type frontSites struct {
+	mu sync.Mutex
+	m  map[string]frontSite
+}
+
+// serveFront is solnet.Config.Home: it serves the front until the listener closes (system
+// routing off), which also ends its connections.
+func (sn *solnetNet) serveFront(ln net.Listener) {
+	srv := &http.Server{Handler: http.HandlerFunc(sn.front), ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+	_ = srv.Serve(ln)
+}
+
+func (sn *solnetNet) front(w http.ResponseWriter, r *http.Request) {
+	host := strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(r.Host), ":80"), ".")
+	if r.Method == http.MethodConnect || r.URL.IsAbs() {
+		http.Error(w, "Not a proxy.", http.StatusBadRequest)
+		return
+	}
+	if host == solnetHomeHost {
+		sn.frontHome(w, r)
+		return
+	}
 	name, id, ok := sn.serviceAlias(host)
 	if !ok || !siblingBrowserEnabled() {
-		return ""
+		http.Error(w, "No shared Solnet site has this name.", http.StatusMisdirectedRequest)
+		return
 	}
+	addr, ok := sn.addrOf(id)
+	if !ok {
+		http.Error(w, "No shared Solnet site has this name.", http.StatusMisdirectedRequest)
+		return
+	}
+	port, state := sn.frontPort(r.Context(), id, name)
+	if port == 0 {
+		msg := "This device does not share an HTTP service named " + name + "."
+		switch state {
+		case "offline", "unavailable", "timeout":
+			msg = "The device is not reachable over Solnet right now. Try again from Devices."
+		}
+		http.Error(w, msg, http.StatusNotFound)
+		return
+	}
+	tr := siblingWebsiteTransport(func(ctx context.Context) (net.Conn, error) {
+		if !sn.d.listedSibling(id) {
+			return nil, net.ErrClosed
+		}
+		return sn.stack.Dial(ctx, netip.AddrPortFrom(addr, uint16(port)))
+	}, func(elapsed time.Duration, ok bool) {
+		sn.d.log.Debug("solnet named site dial", "connected", ok, "elapsed_ms", elapsed.Milliseconds())
+	})
+	privateSiteProxy(tr).ServeHTTP(w, r)
+}
+
+// frontHome redirects only a plain root GET or HEAD of http://home.sol/ to the local UI, with
+// the same rules as the SOCKS proxy's shortcut (servePrivateLanding).
+func (sn *solnetNet) frontHome(w http.ResponseWriter, r *http.Request) {
+	o := r.Header.Get("Origin")
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.RequestURI != "/" || r.ContentLength > 0 ||
+		len(r.TransferEncoding) != 0 || r.Header.Get("Upgrade") != "" || r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+		(o != "" && o != "http://"+solnetHomeHost) || sn.d.UIPort() <= 0 {
+		http.Error(w, "Open http://home.sol/ to reach Sol on this device.", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Location", sn.d.UIURL())
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusFound)
+}
+
+// frontPort returns the port of the sibling's shared HTTP service called name (0: none), asking
+// the sibling unless a recent answer confirmed it, and the directory state when it asked.
+func (sn *solnetNet) frontPort(ctx context.Context, id, name string) (int, string) {
+	key := id + "/" + name
+	sn.sites.mu.Lock()
+	if s, ok := sn.sites.m[key]; ok && time.Now().Before(s.expires) {
+		sn.sites.mu.Unlock()
+		return s.port, "ready"
+	}
+	sn.sites.mu.Unlock()
 	start := time.Now()
-	directory := sn.d.readDirectory(sn.d.ctx, id)
-	sn.d.log.Debug("solnet website named landing", "state", directory.State, "elapsed_ms", time.Since(start).Milliseconds())
+	directory := sn.d.readDirectory(ctx, id)
+	sn.d.log.Debug("solnet named site directory", "state", directory.State, "elapsed_ms", time.Since(start).Milliseconds())
 	for _, svc := range directory.Services {
-		if svc.HTTP && svc.Name == name && svc.LocalSite == websiteLabel(id, svc) {
-			return fmt.Sprintf("http://web.%s.solnet.localhost:%d/", svc.LocalSite, sn.d.UIPort())
+		if svc.HTTP && svc.Name == name && svc.Port > 0 && svc.Port <= 65535 {
+			sn.sites.mu.Lock()
+			if sn.sites.m == nil {
+				sn.sites.m = map[string]frontSite{}
+			}
+			if len(sn.sites.m) > 256 {
+				clear(sn.sites.m)
+			}
+			sn.sites.m[key] = frontSite{port: svc.Port, expires: time.Now().Add(frontSiteTTL)}
+			sn.sites.mu.Unlock()
+			return svc.Port, directory.State
 		}
 	}
-	return ""
+	sn.sites.mu.Lock()
+	delete(sn.sites.m, key)
+	sn.sites.mu.Unlock()
+	return 0, directory.State
 }

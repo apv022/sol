@@ -346,6 +346,7 @@ type solnetNet struct {
 
 	names    atomic.Pointer[map[string]netip.Addr] // .sol name -> address, every listed device
 	upstream upstreamList                          // the OS's resolvers for other names (Android)
+	sites    frontSites                            // confirmed named sites (solnet_web.go)
 	wg       sync.WaitGroup
 }
 
@@ -411,12 +412,8 @@ func (d *Daemon) solnetApply() {
 		sn.reroute(bundle)
 		st, err := solnet.New(solnet.Config{Addr: sn.addr, Prefix: netip.PrefixFrom(netip.AddrFrom16(sn.prefix), 48),
 			Route: sn.route, Open: d.solnetOpen, OnChange: d.emitStatus, Log: d.log,
-			Home: func(c net.Conn) {
-				if d.UIPort() > 0 {
-					servePrivateLanding(c, d.UIURL(), sn.serviceLanding)
-				}
-			},
-			DNS: solnetDNS(sn.prefix), Lookup: sn.lookup, Upstream: sn.forwardDNS})
+			Home: sn.serveFront,
+			DNS:  solnetDNS(sn.prefix), Lookup: sn.lookup, Upstream: sn.forwardDNS})
 		if err != nil {
 			d.snErr = "the network stack did not start: " + err.Error()
 			d.log.Warn("solnet: stack did not start", "err", err)

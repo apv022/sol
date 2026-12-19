@@ -258,7 +258,16 @@ func TestHomeOnlyOnHostTunnel(t *testing.T) {
 	p := newPair(t, func(c *Config) {
 		c.DNS = dnsAddr
 		c.Lookup = func(string) (netip.Addr, bool) { return addrB, true }
-		c.Home = func(c net.Conn) { _, _ = io.WriteString(c, "home") }
+		c.Home = func(ln net.Listener) {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = io.WriteString(c, "home")
+				c.Close()
+			}
+		}
 	})
 	a := p.a.answer(query(1, "HOME.SOL", dnsTypeAAAA))
 	expected := dnsAddr.As16()
