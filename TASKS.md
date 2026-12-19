@@ -1,5 +1,11 @@
 # TASKS.md
 
+## Local installed app updates
+
+- [x] Run `sol update --apps --check` and `sol update --apps` on a disposable Linux Anchor with signed test offers. `TestBulkUpdateAnchor` covers Raygent upgrade, older Raychat, invalid SolCrypt signature, Gitbox without a channel and with a signed channel, removed app, rollback, unfollow, partial failure, restart, retained state and successful current-only exit.
+- [x] Keep Ares 0.1.5 and RayTube 0.1.1 standalone commands separate. Attested archives lack a Sol signed channel offer. Skip unmanaged local bundles without that trust path and preserve managed Studio settings. Built-ins ship with Sol.
+- [ ] Support managed Studio migration only with a compatible trusted offer and verified preservation of the data path and device allowlist. Verify released builds separately.
+
 ## Explicit local CLI updates
 
 - [x] Retrieve Ares build evidence inline from GitHub by SHA-256 when blob storage is inaccessible. Keep the GitHub CLI signature, tag commit, workflow identity and hosted-runner requirements.

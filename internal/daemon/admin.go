@@ -494,6 +494,16 @@ func (d *Daemon) adminHandler() http.Handler {
 
 	// Apps.
 	j("GET /admin/v1/apps", "", func(r *http.Request) (any, error) { return d.Apps(), nil })
+	j("POST /admin/v1/updates/installed/{id}", "updates.installed", func(r *http.Request) (any, error) {
+		if err := tokenOnly(r); err != nil {
+			return nil, err
+		}
+		var req InstalledUpdateRequest
+		if err := body(r, &req); err != nil {
+			return nil, err
+		}
+		return d.updateInstalled(r.Context(), githubLatest{d.chans.client}, r.PathValue("id"), req)
+	})
 	j("POST /admin/v1/updates/check", "updates.check", func(r *http.Request) (any, error) {
 		return d.checkLatest(r.Context(), githubLatest{d.chans.client}), nil
 	})
@@ -514,6 +524,8 @@ func (d *Daemon) adminHandler() http.Handler {
 		if err := body(r, &b); err != nil {
 			return nil, err
 		}
+		d.chans.installMu.Lock()
+		defer d.chans.installMu.Unlock()
 		return d.Host.Install(b.Dir)
 	})
 	j("POST /admin/v1/apps/external", "apps.external", func(r *http.Request) (any, error) {
@@ -536,6 +548,8 @@ func (d *Daemon) adminHandler() http.Handler {
 		return d.RegisterExternal(b.Manifest, b.Package, b.Cert, b.IconPNG)
 	})
 	j("POST /admin/v1/apps/{id}/remove", "apps.remove", func(r *http.Request) (any, error) {
+		d.chans.installMu.Lock()
+		defer d.chans.installMu.Unlock()
 		return nil, d.Host.Remove(r.PathValue("id"))
 	})
 	j("POST /admin/v1/apps/{id}/restart", "apps.restart", func(r *http.Request) (any, error) {

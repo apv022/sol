@@ -254,6 +254,14 @@ all work unchanged: `sol do sol.theme.list`, `sol do sol.theme.set --name graphi
 `sol do sol.theme.settings --density compact` (no arguments shows the settings). They run on this
 device only (`person` must be empty or me). An installed app may not use the id `sol`.
 
+The local admin token endpoint `POST /admin/v1/updates/installed/{id}` takes
+`Version` and `Channel` from the installed inventory and `Mode` set to `check`
+or `apply`. It returns `Status` and `Detail` for one app. The daemon chooses
+the trusted offer and checks the installation again before replacement.
+Checks verify metadata only. No peer, URL or new channel is accepted as a
+target. The CLI iterates locally so an individual failure leaves other apps
+eligible.
+
 Channel apps on paired hosts use a deliberately narrow separate admin endpoint:
 `GET /admin/v1/devices/{device}/channel-apps` fetches the target's followed release offers;
 `POST` acknowledges one exact offer with `app`, `channel` and its nonzero `seq`. Both

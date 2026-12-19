@@ -929,8 +929,19 @@ func (cs *chanState) applyManual(ctx context.Context, r identity.Release, art id
 }
 
 func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string) (any, error) {
+	return cs.applyChecked(ctx, r, art, prev, manual, preview, initialPolicy, nil)
+}
+
+// applyChecked keeps a bulk update tied to its original installation. Run the
+// guard again after downloading and validating, before touching the old app.
+func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string, guard func(*sol.Manifest) error) (any, error) {
 	cs.installMu.Lock()
 	defer cs.installMu.Unlock()
+	if guard != nil {
+		if err := guard(nil); err != nil {
+			return nil, err
+		}
+	}
 	if prev == nil && manual == "" {
 		if _, exists := cs.d.Host.Manifest(r.App); exists {
 			return nil, sol.Errorf("conflict", "app already installed on this host")
@@ -995,6 +1006,11 @@ func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art i
 	}
 	if preview {
 		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders}, nil
+	}
+	if guard != nil {
+		if err := guard(m); err != nil {
+			return nil, err
+		}
 	}
 	// Keep what is installed now for rollback: snapshot first, swap it in once the install
 	// worked.

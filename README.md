@@ -86,6 +86,25 @@ A CLI needs a build containing the update command first. An older installation
 cannot gain the command by invoking it. Use the existing verified distribution
 path for that first upgrade. No new background task, peer update or sudo is involved.
 
+On Anchor, run `sol update --apps --check` to check signed release metadata
+without downloading app bundles. Run `sol update --apps` to apply eligible
+updates. Both the CLI and running daemon need this feature. After upgrading Sol
+itself, restart it when safe before using these commands.
+
+Each run takes one inventory of this daemon's installed apps. It uses the latest
+locally known offer from each app's pinned, followed channel or the official
+Settings publisher for Raygent, Raychat and SolCrypt where applicable. It never
+follows a channel, installs a missing app, changes automatic update policy or
+updates Sol itself. Updates can restart the affected app. Review permission
+changes separately. A rollback holds the rejected sequence. Built-ins are
+informational. Skips and failures leave a nonzero exit after the other apps
+have been processed. An available update alone is a successful check.
+
+Gitbox needs an existing signed channel installation. Ares 0.1.5 and RayTube
+0.1.1 GitHub bundle attestations do not provide the signed Sol channel record.
+Use the verified installer for those local bundles. Managed RayTube Studio
+is skipped to protect its custom data directory and paired-device allowlist.
+
 | Installed component | Local update path |
 |---|---|
 | Sol on Linux or macOS | `sol update --check`, then `sol update`. Run `sol restart` when safe. SSH over Sol can disconnect. Reauthorize Linux System routing in Devices if needed. |

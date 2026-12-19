@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/apv022/sol/internal/daemon"
@@ -15,13 +17,23 @@ import (
 func updateCmd(args []string) error {
 	fs := flag.NewFlagSet("sol update", flag.ContinueOnError)
 	check := fs.Bool("check", false, "verify without installing")
+	apps := fs.Bool("apps", false, "check or update all installed local apps, excluding Sol itself")
 	app := fs.String("app", "", "installed Sol app ID")
-	dir := fs.String("dir", daemon.DefaultDir(), "local daemon directory for --app")
+	dir := fs.String("dir", daemon.DefaultDir(), "local daemon directory for --app or --apps")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 {
-		return errors.New("usage: sol update [--check] [--app ID]")
+	var invalid bool
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "apps" && !*apps || f.Name == "app" && (*apps || *app == "") {
+			invalid = true
+		}
+	})
+	if fs.NArg() != 0 || invalid {
+		return errors.New("usage: sol update [--check] [--app ID | --apps]")
+	}
+	if *apps {
+		return updateApps(*dir, *check)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -70,4 +82,61 @@ func updateCmd(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("%s is not installed in this local Sol", *app)
+}
+
+// updateApps takes one local inventory and gives each independent update
+// its own deadline. Never expand the selection while a batch is running.
+func updateApps(dir string, check bool) error {
+	if os.Getenv("SOL_AGENT_KEY") != "" || os.Getenv("SOL_APP_TOKEN") != "" {
+		return errors.New("run from a local administrator shell")
+	}
+	c, err := daemon.ConnectLocal(dir)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	var apps []daemon.AppInfo
+	err = c.Do(ctx, "GET", "/admin/v1/apps", nil, &apps)
+	cancel()
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(apps, func(a, b daemon.AppInfo) int { return strings.Compare(a.ID, b.ID) })
+	mode := "apply"
+	if check {
+		mode = "check"
+	}
+	incomplete := 0
+	for _, a := range apps {
+		fmt.Printf("%s %s: ", a.ID, a.Version)
+		if strings.HasPrefix(a.Exec, "builtin:") {
+			fmt.Println("built-in, updates with Sol")
+			continue
+		}
+		req := daemon.InstalledUpdateRequest{Version: a.Version, Channel: a.Channel, Mode: mode}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		var result daemon.InstalledUpdateResult
+		err := c.Do(ctx, "POST", "/admin/v1/updates/installed/"+a.ID, req, &result)
+		cancel()
+		switch {
+		case err != nil:
+			fmt.Println("failed:", err)
+			incomplete++
+		case result.Status == "skipped":
+			fmt.Println("skipped:", result.Detail)
+			incomplete++
+		case result.Status == "up to date" || result.Status == "available" && check || result.Status == "updated" && !check:
+			fmt.Println(strings.TrimSpace(result.Status + " " + result.Detail))
+		default:
+			fmt.Println("failed: unexpected daemon response")
+			incomplete++
+		}
+	}
+	if len(apps) == 0 {
+		fmt.Println("No installed apps.")
+	}
+	if incomplete > 0 {
+		return fmt.Errorf("%d local app(s) skipped or failed", incomplete)
+	}
+	return nil
 }
