@@ -19,12 +19,8 @@ package daemon
 //     keeps working in user mode and the status says what is missing.
 
 import (
-	"context"
 	"errors"
-	"net"
 	"net/netip"
-	"sync/atomic"
-	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 )
@@ -172,41 +168,3 @@ func (sn *solnetNet) lookup(name string) (netip.Addr, bool) {
 	}
 	return a, ok
 }
-
-// forwardDNS is the resolver's solnet.Config.Upstream when the OS gave resolvers (Android): the
-// query goes to each in turn over the phone's own network (Sol's traffic stays outside its
-// VPN). Without resolvers it is not set, and other names are refused.
-func (sn *solnetNet) forwardDNS(ctx context.Context, q []byte) ([]byte, error) {
-	ups := sn.upstream.Load()
-	if ups == nil || len(*ups) == 0 {
-		return nil, errors.New("no upstream resolver")
-	}
-	var last error
-	for _, ap := range *ups {
-		var dl net.Dialer
-		c, err := dl.DialContext(ctx, "udp", ap.String())
-		if err != nil {
-			last = err
-			continue
-		}
-		dl2, _ := ctx.Deadline()
-		if dl2.IsZero() || time.Until(dl2) > 2*time.Second {
-			dl2 = time.Now().Add(2 * time.Second)
-		}
-		_ = c.SetDeadline(dl2)
-		if _, err = c.Write(q); err == nil {
-			buf := make([]byte, 1500)
-			var n int
-			if n, err = c.Read(buf); err == nil {
-				c.Close()
-				return buf[:n], nil
-			}
-		}
-		c.Close()
-		last = err
-	}
-	return nil, last
-}
-
-// upstreamList is the Android resolvers (nil: none).
-type upstreamList = atomic.Pointer[[]netip.AddrPort]
