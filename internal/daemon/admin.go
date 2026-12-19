@@ -1090,6 +1090,22 @@ func Connect(dir string) (*Client, error) {
 	return c, nil
 }
 
+// ConnectLocal accepts only the local socket or loopback address written by startAPI.
+func ConnectLocal(dir string) (*Client, error) {
+	c, err := Connect(dir)
+	if err != nil {
+		return nil, err
+	}
+	if c.network != "unix" {
+		addr, err := netip.ParseAddrPort(c.addr)
+		if err != nil || !addr.Addr().IsLoopback() {
+			return nil, errors.New("expected local daemon")
+		}
+	}
+	c.hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c, nil
+}
+
 // dialAPI returns a client for an API address in SOL_API form.
 func dialAPI(api string) (*Client, error) {
 	c := &Client{}

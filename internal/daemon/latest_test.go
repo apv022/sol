@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"github.com/apv022/sol/internal/identity"
+	"github.com/apv022/sol/sdk/go/cliupdate"
 	"github.com/apv022/sol/sdk/go/sol"
 	"os"
 	"path/filepath"
@@ -103,5 +104,11 @@ func TestAndroidUpdateTargets(t *testing.T) {
 	write("{")
 	if got = d.updateTargets(); len(got) != 1 {
 		t.Fatal(got)
+	}
+}
+
+func TestCLITrustPins(t *testing.T) {
+	if publisher["sol"] != cliupdate.SolPublisher || publisher["raygent"] != cliupdate.RaygentPublisher {
+		t.Fatal("CLI and daemon publisher trust diverged")
 	}
 }

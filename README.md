@@ -79,6 +79,34 @@ Download the APK from [apv022/sol-mobile releases](https://github.com/apv022/sol
 and open it (allow installs from your browser or file manager when Android asks). See the
 [sol-mobile README](https://github.com/apv022/sol-mobile#readme) for the first run.
 
+## Explicit updates from a local shell
+
+Run these on the machine whose installation you want to change, including over SSH.
+A CLI needs a build containing the update command first. An older installation
+cannot gain the command by invoking it. Use the existing verified distribution
+path for that first upgrade. No new background task, peer update or sudo is involved.
+
+| Installed component | Local update path |
+|---|---|
+| Sol on Linux or macOS | `sol update --check`, then `sol update`. Run `sol restart` when safe. SSH over Sol can disconnect. Reauthorize Linux System routing in Devices if needed. |
+| Files, Notes, Calendar, Tasks | Ship with Sol. Use `sol update` and restart. |
+| Standalone Raygent | `raygent update --check`, then `raygent update`. This checks the raw binary against the signed checksum list. |
+| Standalone Ares or RayTube | `ares update` or `raytube update` with optional `--check`. These require a current GitHub CLI with access to the official attestation and matching release commit. RayTube is Linux-only. |
+| Installed Sol bundles for Raygent, Raychat, SolCrypt | `sol update --app raygent --check`, then `sol update --app raygent`. Substitute `raychat` or `solcrypt`. Uses the running local daemon and the same signed offer as Settings. Does not update separately unpacked launchers, browser extensions or native messaging hosts. |
+| Other followed packages, including Gitbox (app ID git) when channel-installed | `sol do sol.apps.updates` then `sol do sol.apps.update --id git` only for a listed offer. For local bundles without a channel use their original verified bundle installer. Ares and RayTube standalone updates leave the Sol bundles alone. |
+| Sol Mobile and other APKs | Use the existing signed Android update and OS confirmation. No desktop replacement. |
+| Raycut, NoiseMachine and Coin source builds | Rebuild through their own Go projects. No pinned signed stable CLI feed identified. |
+| Solbox and UI kit | Godot project and shared library respectively. Update the source or consuming build. |
+
+The four standalone CLI commands apply to personal installations under
+`~/.local/bin`. Keep `SOL_BIN_DIR` or `RAYGENT_BIN_DIR` set for a custom
+installer location. Use the original package manager for other installations.
+Check-only downloads and verifies a newer binary without swapping it. An
+up-to-date installation succeeds without replacement. A failed check stops
+the update. The CLI keeps the preceding binary as `<name>.previous`.
+Restart running programs deliberately. Before manual recovery, stop the program
+and check data compatibility with the previous version.
+
 ## First steps
 
 1. **Set up.** Run `sol`. Your browser opens Sol. (`sol open` opens it again later.)

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/apv022/sol/internal/channels"
+	"github.com/apv022/sol/internal/fsutil"
 	"github.com/apv022/sol/internal/identity"
 )
 
@@ -157,7 +158,10 @@ func selectUpdate(r identity.Release, repo, id, installed, platform string) (ide
 		if next[i] > old[i] {
 			break
 		}
-		if next[i] < old[i] || i == 3 {
+		if next[i] < old[i] {
+			return identity.Artifact{}, errors.New("refusing downgrade")
+		}
+		if i == 3 {
 			return identity.Artifact{}, errors.New("up to date")
 		}
 	}
@@ -273,6 +277,12 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 		if err != nil {
 			return nil, err
 		}
+		// The desktop CLI may be updating the same executable without a daemon.
+		lock, err := fsutil.LockImage(path)
+		if err != nil {
+			return nil, err
+		}
+		defer lock.Close()
 		if err = replaceSol(path, cs.blobs.Path(a.Hash()), a, d.dir); err != nil {
 			return nil, err
 		}

@@ -1,5 +1,13 @@
 # TASKS.md
 
+## Explicit local CLI updates
+
+- [x] Checked the testing set in apv022/repos repos.md against installers and release workflows. README lists the separate CLI, bundled, managed, APK, library and source paths. Projects outside the testing set such as muhssg have no established Sol publisher contract. Checksums alone do not establish publisher identity.
+- [x] Personal Sol and Raygent CLI update tests use build overlays and disposable homes. Check-only, invalid signature, incompatible platform, incomplete bytes, offline response, competing invocations, interruption, rollback copy, stable version ordering and retained config are covered. To include Raygent run `SOL_TEST_RAYGENT=/absolute/path/to/raygent go test -race ./sdk/go/cliupdate` with a Go workspace including both updated checkouts.
+- [x] Separate app updates call only the local daemon with the selected offer and no peer argument. Test the CLI against a fixture local admin, and retain the existing signed daemon and restart tests.
+- [ ] Track release availability independently. The personal CLI commands need a build containing this source. Verify macOS on hardware. Ares requires its upstream GitHub attestation to be reachable before a successful live check.
+
+
 ## Private names in Brave (#8)
 
 - [x] Keep Devices → Apply .sol DNS available after initial setup. Check the exact sol0 AAAA answer and NSS lookup. Use the existing authenticated local consent flow to start an inactive resolver. Do not enable it at boot or edit upstream DNS.

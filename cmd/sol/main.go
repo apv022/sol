@@ -172,6 +172,7 @@ const usage = `usage: sol <command> [flags]
   ssh [user@]person [ssh args...]   ssh into a contact's device through their shared "ssh" service (they allow it with sol service add ssh 22 --with YOU)
   nc <host> <port>                  stdin/stdout to a port on one of your devices over Solnet (host: its .sol name or address);
                                     for ssh: ssh -o ProxyCommand='sol nc %h %p' laptop-xxxx.sol (that device runs: sol service add ssh 22)
+  update [--check] [--app ID]       verify stable release for this CLI or one local Sol app
   channel new <name> | channel publish --key K --app ID --version V --artifact PLATFORM=FILE... | channel import <record> | channel list | channel remove <name>
                                     publish app releases on this node's public onion (sol channel for more)
 
@@ -192,6 +193,8 @@ func run(args []string) error {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "update":
+		return updateCmd(rest)
 	case "channel":
 		return channelCmd(rest)
 	case "transports", "people", "notifications":
