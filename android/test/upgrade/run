@@ -1,0 +1,43 @@
+#!/bin/bash
+# Only a disposable, dedicated KVM guest started by our validation job.
+set -euo pipefail
+test "$GITHUB_ACTIONS" = true
+export ANDROID_SERIAL=emulator-5564 ABIS=x86_64 TC=$RUNNER_TEMP/tc
+mkdir "$TC"
+ln -s "$ANDROID_HOME" "$TC/sdk"
+ln -s "$JAVA_HOME" "$TC/jdk"
+export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+image='system-images;android-30;default;x86_64'
+sdkmanager "$image" 'platforms;android-35' 'build-tools;35.0.0' emulator
+echo no | avdmanager create avd -n drill -k "$image"
+sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+emulator -avd drill -port 5564 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect >"$TC/emulator.log" 2>&1 &
+trap 'tail -20 "$TC/emulator.log"; adb emu kill || true' EXIT
+for n in 1 2; do
+ SOL_VERSION=0.3.19-beta.$n SOL_VERSION_CODE=$n bash android/build.sh
+ cp android/build/sol.apk "$TC/$n.apk"
+done
+export DRILL_APK=$TC/2.apk DRILL_OUT=$TC
+echo "{\"Replace\":{\"$PWD/internal/daemon/drill_test.go\":\"$PWD/android/test/upgrade/fixture.go.txt\"}}" >"$TC/overlay.json"
+go test -v -count=1 -overlay "$TC/overlay.json" ./internal/daemon -run '^TestDisposableAndroidStage$'
+hash=$(sha256sum "$DRILL_APK"|cut -d' ' -f1)
+cmp "$DRILL_APK" "$TC/$hash"
+cp android/test/upgrade/* "$TC/"
+cd "$TC"
+bash build
+timeout 240 adb wait-for-device
+timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 2; done'
+adb shell input keyevent 82
+adb install 1.apk
+adb install drill.apk
+adb shell run-as app.sol mkdir -p files/sol/channels/blobs
+adb shell -T "run-as app.sol sh -c 'cat > files/sol/channels/blobs/$hash'" <"$hash"
+if [[ -f android-install.json ]]; then
+ adb shell -T "run-as app.sol sh -c 'cat > files/sol/android-install.json'" <android-install.json
+fi
+adb shell am start -a android.settings.MANAGE_UNKNOWN_APP_SOURCES -d package:app.sol
+python3 tap.py settings
+adb shell am instrument -e digest "$hash" app.sol.review/.Upgrade
+python3 tap.py installer
+timeout 90 bash -c 'until adb shell dumpsys package app.sol | grep -F "versionName=0.3.19-beta.2"; do sleep 2; done'
+adb shell am start -W -n app.sol/.MainActivity

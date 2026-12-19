@@ -1,6 +1,7 @@
 # TASKS.md
 
 ## Conformance and release checks
+- [ ] Validate upgrade from a locally signed beta via Android system confirmation on a disposable accelerated runner.
 
 - [x] Validate the exact existing entry on Bob’s wide subscription regardless of share notification order. Still require both feed and person events.
 - [x] Require reusable platform CI on the release SHA before signing. App dispatches cannot advance pins. Stage all reviewed app revisions together in a normal Sol commit after validating the tuple.

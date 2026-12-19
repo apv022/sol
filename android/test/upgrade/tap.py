@@ -1,0 +1,31 @@
+"""Use Android's own confirmation UI on the disposable English AOSP image."""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+settings = sys.argv[1] == 'settings'
+for attempt in range(15):
+    time.sleep(2)
+    subprocess.run(['adb','shell','uiautomator','dump','/sdcard/window.xml'], check=True)
+    xml = subprocess.check_output(['adb','exec-out','cat','/sdcard/window.xml'])
+    root = ET.fromstring(xml)
+    texts = [n.get('text','') for n in root.iter('node')]
+    print(texts)
+    if 'Sol' not in texts:
+        continue
+    for node in root.iter('node'):
+        package = node.get('package')
+        if settings:
+            if package != 'com.android.settings' or node.get('class') != 'android.widget.Switch' or node.get('checked') != 'false':
+                continue
+        elif package != 'com.android.packageinstaller' or node.get('text','').lower() not in ('update','install'):
+            continue
+        if node.get('enabled') != 'true':
+            continue
+        x,y,r,b = map(int,re.findall(r'\d+',node.get('bounds')))
+        subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)], check=True)
+        time.sleep(2)
+        sys.exit(0)
+sys.exit("Expected Sol confirmation missing")

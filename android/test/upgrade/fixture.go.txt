@@ -1,0 +1,64 @@
+package daemon
+
+import (
+	"context"
+	"crypto/sha256"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/apv022/sol/internal/identity"
+)
+
+type drillRecord struct{ r identity.Release }
+
+func (f drillRecord) Latest(context.Context, string) (identity.Release, error) { return f.r, nil }
+func TestDisposableAndroidStage(t *testing.T) {
+	t.Setenv("SOL_ANDROID_SHELL", "1")
+	d := testDaemon(t)
+	data, err := os.ReadFile(os.Getenv("DRILL_APK"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := identity.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	Version = "0.3.19-beta.1"
+	updatePins = "sol-mobile=" + identity.ID(k.Ref())
+	sum := sha256.Sum256(data)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { w.Write(data) }))
+	defer srv.Close()
+	r := identity.Release{App: "sol", Seq: 1, Version: "0.3.19-beta.2", Time: 1700000000, Artifacts: []identity.Artifact{{Platform: "android-amd64", Kind: "apk", Size: uint64(len(data)), SHA256: sum[:], Mirrors: []string{srv.URL + "/sol.apk"}}}}
+	if err = r.Sign(k); err != nil {
+		t.Fatal(err)
+	}
+	d.chans.client = srv.Client()
+	src := drillRecord{r}
+	ctx := context.Background()
+	row, _, _ := d.lookupUpdate(ctx, src, "sol", Version)
+	if row.Offer == "" {
+		t.Fatal(row.Status)
+	}
+	result, err := d.installLatest(ctx, src, "sol", row.Offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := os.Getenv("DRILL_OUT")
+	if stage, err := os.ReadFile(filepath.Join(d.dir, "android-install.json")); err == nil {
+		if err = os.WriteFile(out+"/android-install.json", stage, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash := result.(updateRow).APK
+	blob, err := os.ReadFile(d.chans.blobs.Path(hash))
+	if err != nil || sha256.Sum256(blob) != sum {
+		t.Fatal("blob mismatch")
+	}
+	if err = os.WriteFile(out+"/"+hash, blob, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("verified signed Android stage", hash)
+}
