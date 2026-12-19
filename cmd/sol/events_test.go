@@ -113,7 +113,7 @@ func TestEventsCommand(t *testing.T) {
 	}
 	bin := solBin(t)
 	dir := filepath.Join(t.TempDir(), "d")
-	solRun(t, bin, dir, "init", "--name", "Test", "--device", "t", "--ui", freeAddr(t), "--listen", "127.0.0.1:0")
+	solRun(t, bin, dir, "init", "--name", "Test", "--device", "t", "--listen", "127.0.0.1:0")
 	t.Cleanup(func() { _ = exec.Command(bin, "stop", "--dir", dir).Run() })
 	solRun(t, bin, dir, "start")
 

@@ -88,7 +88,7 @@ func TestSignedSelfUpdate(t *testing.T) {
 	record = r.Marshal()
 	dir, peer := filepath.Join(root, "d"), filepath.Join(root, "peer")
 	for _, d := range []string{dir, peer} {
-		solRun(t, bin, d, "init", "--name", filepath.Base(d), "--device", "test", "--files", filepath.Join(d, "drive"), "--ui", freeAddr(t), "--listen", "127.0.0.1:0", "--transport", "clearnet")
+		solRun(t, bin, d, "init", "--name", filepath.Base(d), "--device", "test", "--files", filepath.Join(d, "drive"), "--listen", "127.0.0.1:0", "--transport", "clearnet")
 		solRun(t, bin, d, "start")
 		t.Cleanup(func() { _ = exec.Command(bin, "stop", "--dir", d).Run() })
 	}

@@ -125,7 +125,7 @@ func TestBulkUpdateAnchor(t *testing.T) {
 		data["/"+id+"/releases/latest/download/sol-channel.bin"] = record
 		data["/blob/"+id] = blob
 	}
-	runOK("init", "--name", "Owner", "--device", "Anchor", "--ui", freeAddr(t), "--listen", "127.0.0.1:0", "--transport", "clearnet", "--files", path("drive"))
+	runOK("init", "--name", "Owner", "--device", "Anchor", "--listen", "127.0.0.1:0", "--transport", "clearnet", "--files", path("drive"))
 	runOK("start")
 	t.Cleanup(func() { _ = exec.Command(bin, "stop", "--dir", dir).Run() })
 	runOK("update", "--apps", "--check")

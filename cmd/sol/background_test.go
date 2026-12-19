@@ -56,7 +56,12 @@ func TestBackgroundLifecycle(t *testing.T) {
 	bin := solBin(t)
 	dir := filepath.Join(t.TempDir(), "d")
 	// A short path keeps unix sockets valid; the daemon falls back to a temp run dir anyway.
-	solRun(t, bin, dir, "init", "--name", "Test", "--device", "t", "--ui", freeAddr(t), "--listen", "127.0.0.1:0")
+	// Exercise the real fallback even on a runner with a free default port.
+	// Keep the listener alive across restarts. Never probe and release an ephemeral port.
+	if busy, err := net.Listen("tcp", "127.0.0.1:7777"); err == nil {
+		defer busy.Close()
+	}
+	solRun(t, bin, dir, "init", "--name", "Test", "--device", "t", "--listen", "127.0.0.1:0")
 	t.Cleanup(func() { _ = exec.Command(bin, "stop", "--dir", dir).Run() })
 
 	out := solRun(t, bin, dir, "start")
@@ -93,17 +98,6 @@ func TestBackgroundLifecycle(t *testing.T) {
 		t.Fatalf("open: %s", out)
 	}
 	solRun(t, bin, dir, "stop")
-}
-
-// freeAddr returns a loopback address that was free a moment ago.
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
 }
 
 func TestTailAndRotate(t *testing.T) {
