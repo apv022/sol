@@ -561,15 +561,41 @@ func TestSolnetSiblingServices(t *testing.T) {
 	if x != "ready" || len(s) != 1 || s[0].Port != port || !s[0].HTTP || s[0].Name != "studio" {
 		t.Fatal(x, s)
 	}
-	if raw, err := act(b, "sol.apps.hosted", map[string]string{"device": a.DeviceID()}); err != nil || strings.Contains(string(raw), "studio") {
-		t.Fatalf("ordinary service entered Apps: %s %v", raw, err)
+	// An independent site still controls authentication. Pairing authorizes
+	// transport only and must not turn either service into a native app.
+	private := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sol-Self") != "" || r.Header.Get("Sol-Device") != "" || r.Header.Get("Sol-Person") != "" {
+			http.Error(w, "unexpected identity", 400)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer disposable" {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.WriteHeader(401)
+			return
+		}
+		io.WriteString(w, "editor")
+	}))
+	defer private.Close()
+	editorPort := private.Listener.Addr().(*net.TCPAddr).Port
+	if err := admin(t, a)("POST", "/admin/v1/services", sold.Service{Name: "editor", Port: editorPort, HTTP: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if state, rows := read(); state != "ready" || len(rows) != 2 {
+		t.Fatal(state, rows)
+	}
+	if raw, err := act(b, "sol.apps.hosted", map[string]string{"device": a.DeviceID()}); err != nil || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("ordinary services entered Apps: %s %v", raw, err)
+	}
+	if _, err := act(b, "sol.apps.update-hosted", map[string]string{"device": a.DeviceID(), "id": "editor", "channel": "dummy", "seq": "1", "from": "1.0.0", "to": "1.1.0"}); err == nil {
+		t.Fatal("service accepted a native update")
 	}
 	// Simulate system routing without split DNS. Exercise ordinary browser
 	// redirect handling with a literal IP and only the isolated TUN as dialer.
 	_, addr := self(t, a)
 	target := net.JoinHostPort(addr, strconv.Itoa(s[0].Port))
+	editorTarget := net.JoinHostPort(addr, strconv.Itoa(editorPort))
 	client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, dest string) (net.Conn, error) {
-		if dest != target {
+		if dest != target && dest != editorTarget {
 			return nil, errors.New("unexpected redirect destination")
 		}
 		return router.net().DialContextTCPAddrPort(ctx, netip.MustParseAddrPort(dest))
@@ -582,6 +608,27 @@ func TestSolnetSiblingServices(t *testing.T) {
 	resp.Body.Close()
 	if err != nil || string(data) != "fixture" || resp.Request.URL.String() != "http://"+target+"/studio/" {
 		t.Fatal(err, resp.Request.URL)
+	}
+	for _, want := range []int{401, 200} {
+		req, err := http.NewRequest("GET", "http://"+editorTarget+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == 200 {
+			req.Header.Set("Authorization", "Bearer disposable")
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != want || want == 200 && string(body) != "editor" {
+			t.Fatalf("site auth: %v %d", err, res.StatusCode)
+		}
+	}
+	if err := admin(t, a)("DELETE", "/admin/v1/services/editor", nil, nil); err != nil {
+		t.Fatal(err)
 	}
 	if err := admin(t, a)("DELETE", "/admin/v1/services/studio", nil, nil); err != nil {
 		t.Fatal(err)

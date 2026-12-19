@@ -172,6 +172,7 @@ func TestHostedGitbox(t *testing.T) {
 			must(err)
 			if name == "app.json" {
 				data = bytes.Replace(data, []byte("0.3.0"), []byte(v), 1)
+				data = bytes.Replace(data, []byte("{"), []byte(`{"paired_ui":true,`), 1)
 			}
 			if broken && name == "ritbox" {
 				data = []byte("#!/bin/sh\nexit 1\n")

@@ -222,6 +222,9 @@ func TestChannels(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := identity.Release{Seq: seq, App: app, Version: ver, Time: uint64(time.Now().Unix()), Notes: "Notes of " + ver, Artifacts: []identity.Artifact{a}}
+		if app == "demo" && ver == "0.6.0" {
+			r.Notes = "Sol-No-Data-Change-From: 0.3.0"
+		}
 		if err := r.Sign(key.Private()); err != nil {
 			t.Fatal(err)
 		}
@@ -516,9 +519,28 @@ func TestChannels(t *testing.T) {
 		t.Fatalf("mirror preview: %+v %v", preview, err)
 	}
 	delete(update, "preview")
-	if err = phoneAdmin.Do(ctx, "POST", endpoint, update, nil); err != nil {
+	// A legacy update cannot bypass the no-migration check or spend a grant.
+	if err = phoneAdmin.Do(ctx, "POST", endpoint, update, nil); errCode(err) != "forbidden" {
+		t.Fatalf("legacy hosted update: %v", err)
+	}
+	args := map[string]string{"device": laptop.DeviceID(), "id": "demo", "from": "0.3.0", "to": "0.6.0", "channel": upgrade.Channel, "seq": fmt.Sprint(upgrade.Seq)}
+	raw, _ := json.Marshal(args)
+	if err = phoneAdmin.Do(ctx, "POST", "/admin/v1/actions/call", sol.ActionCall{Action: "sol.apps.update-hosted", DryRun: true, Args: raw}, nil); err != nil || version(laptop, "demo") != "0.3.0" {
+		t.Fatalf("dry run: %v", err)
+	}
+	args["id"] = "uninstalled"
+	if _, err = act(phone, "sol.apps.update-hosted", args); err == nil || version(laptop, "uninstalled") != "" {
+		t.Fatal("wrong app accepted")
+	}
+	args["id"] = "demo"
+	if _, err = act(phone, "sol.apps.update-hosted", args); err != nil {
 		t.Fatalf("paired update from mirror: %v", err)
 	}
+	eventually(t, "verified update on non-Anchor", func() bool {
+		raw, err := act(phone, "sol.apps.hosted", map[string]string{"device": laptop.DeviceID()})
+		var rows []struct{ ID, Version, Progress string }
+		return err == nil && json.Unmarshal(raw, &rows) == nil && len(rows) == 1 && rows[0].ID == "demo" && rows[0].Version == "0.6.0" && strings.HasPrefix(rows[0].Progress, "Healthy")
+	})
 	openVersion("0.6.0")
 	if version(laptop, "demo") != "0.6.0" {
 		t.Fatalf("from the mirror: %s", version(laptop, "demo"))

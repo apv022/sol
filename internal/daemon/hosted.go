@@ -32,7 +32,7 @@ func (d *Daemon) pairedURL(app, device string) string {
 // Do not infer eligibility from a channel subscription or a shared port.
 func (d *Daemon) allowPairedUI(p session.Peer, m *sol.Manifest) bool {
 	device := identity.ID(p.Device)
-	if p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(device) || m == nil || !appapi.SafeLanding(m.UI) || slices.Contains(m.Scopes, "raypass-v1") || strings.HasPrefix(m.Exec, "builtin:") {
+	if p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(device) || !declaresPairedUI(m) {
 		return false
 	}
 	_, ok := d.Host.Dir(m.ID)
@@ -40,16 +40,21 @@ func (d *Daemon) allowPairedUI(p session.Peer, m *sol.Manifest) bool {
 		return false
 	}
 	current, ok := d.Host.Manifest(m.ID)
-	if !ok || current != m {
+	return ok && current == m
+}
+
+// Vault access, Studio's per-device permission and dedicated clients have
+// independent security contracts. A UI flag cannot override them.
+func declaresPairedUI(m *sol.Manifest) bool {
+	if m == nil || !m.PairedUI || !appapi.SafeLanding(m.UI) || slices.Contains(m.Scopes, "raypass-v1") || strings.HasPrefix(m.Exec, "builtin:") {
 		return false
 	}
 	switch m.ID {
 	case "sol", "solcrypt", "raypass", "raytube", "raytube-studio", "raygent", "raychat":
 		return false
-	case "git":
-		return m.Exec == "ritbox"
+
 	}
-	return m.PairedUI
+	return true
 }
 
 func (d *Daemon) hostedApps(p session.Peer) []hostedApp {
@@ -57,9 +62,7 @@ func (d *Daemon) hostedApps(p session.Peer) []hostedApp {
 	for _, a := range d.Host.List() {
 		if m := a.Manifest; d.allowPairedUI(p, m) {
 			rows = append(rows, hostedApp{ID: m.ID, Name: m.Name, Landing: m.UI, Version: m.Version, Running: a.Addr != ""})
-			if m.ID == "git" {
-				d.describeGit(p, &rows[len(rows)-1])
-			}
+			d.describeHostedUpdate(p, &rows[len(rows)-1])
 		}
 	}
 	return rows

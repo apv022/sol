@@ -138,7 +138,7 @@ func TestBulkUpdateAnchor(t *testing.T) {
 		}
 		runOK("app", "install", path("src", id, "1.0.0"))
 	}
-	contains(runPartial("update", "--apps", "--check"), "git 1.0.0: skipped: no trusted Gitbox")
+	contains(runPartial("update", "--apps", "--check"), "git 1.0.0: skipped: no trusted offer, use a signed channel")
 	runOK("app", "remove", "git")
 	ch, e := channels.NewKey("fixture")
 	must(e)
@@ -162,7 +162,7 @@ func TestBulkUpdateAnchor(t *testing.T) {
 	runPartial("update", "--apps", "--peer", "other")
 	runPartial("update", "--apps=false")
 	check := runPartial("update", "--apps", "--check")
-	contains(check, "git 1.0.0: available 1.0.1", "raygent 1.0.0: available 1.0.1", "solcrypt 1.0.0: failed", "raychat 1.0.0: skipped: older", "ares 1.0.0: skipped: verified bundle", "raytube 1.0.0: skipped: managed")
+	contains(check, "git 1.0.0: available 1.0.1", "raygent 1.0.0: available 1.0.1", "solcrypt 1.0.0: failed", "raychat 1.0.0: skipped: older", "ares 1.0.0: skipped: no trusted offer, use a signed channel", "raytube 1.0.0: skipped: managed")
 	if downloads.Load() != 0 || strings.Contains(check, "removed 1.") {
 		t.Fatal(check)
 	}

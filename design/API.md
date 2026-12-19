@@ -546,13 +546,16 @@ their own login and never supply Apps entries. Storing a project in SolDrive
 does not register its editor.
 
 An installed external process declares `paired_ui: true` and an absolute
-local UI path. Gitbox (git, ritbox) is supported before this declaration.
+local UI path. Sol applies the same rule on every eligible device, subject to
+the manifest's runs_on constraints. A compatibility reader recognizes only
+known, byte-identical pre-declaration Gitbox manifests. That reader grants
+no publisher trust. New or edited packages must declare the capability.
 `sol.apps.hosted` discovers only eligible installations over a current
 same-person device session. Recheck on every UI request. Preserve the
 authenticated caller, isolate origins and reject internal routes. Content
 sharing is independent. Never forward to a user-selected URL or port.
 
-Hosted Gitbox updates require an existing trusted followed Sol channel,
+Hosted native app updates require an existing trusted followed Sol channel,
 a specific newer signed platform release, existing admin or exact grant,
 unchanged permissions and signed confirmation of no data migration from
 the installed version. The first line of signed release notes must be
@@ -567,8 +570,13 @@ revocation, forbidden requests, landing paths and Shared Services separation.
 Exercise signed update, duplicate, disconnect, health failure and rollback.
 Repeat on Android hardware before claiming device support.
 
-Use `sol.apps.update-hosted` with device, channel, seq (decimal string),
-from and to from the hosted offer. Dry run checks that exact offer without
+Use `sol.apps.update-hosted` with id (manifest ID), device, channel, seq (decimal string),
+from and to from the hosted offer. The signed no-data-change line is
+specific to this app and predecessor. It asserts that replacement of the
+bundle alone is reversible and that the app serves a nonempty HTTP 200
+at its declared UI path when ready. A manifest alone cannot enable one-tap
+updates. Changes to executable, landing route, platform constraints or
+permissions require separate review. Jobs and rollback copies are per app. Dry run checks that exact offer without
 consuming the grant. The host accepts only a current admin device or an
 unexpired single-use approval for that device and release. Closing the
 browser or losing the session does not cancel accepted work. Reopen Apps or
@@ -586,8 +594,8 @@ v0.3.0's gitbox-linux-amd64.sol-app.tar (release SHA-256
 `29c93dbfb9278c846f0a282014c474007b9550e705572af2ce7d49bc6f3fba2b`).
 Run `go test -race -count=1 -v ./internal/e2e -run TestHostedGitbox`.
 The test builds a private synthetic history and uses disposable channel
-keys. The later candidates reuse the executable and change the manifest
-version or deliberately fail to launch. They are test artifacts only.
+keys. The later candidates reuse the executable and explicitly declare paired_ui, change the
+manifest version or deliberately fail to launch. They are test artifacts only.
 
 Optional `SOL_GITBOX_BROWSER` names a test driver executable called with
 the client launcher URL, step and commit hash. For browse, open #/apps,

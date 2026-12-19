@@ -323,7 +323,7 @@ type Daemon struct {
 	menuMu          sync.Mutex
 	menuKey         string // the last app set OnApps was given
 	dir             string
-	gitJob          hostedJob
+	hostedJobs      hostedJobs
 	pairedAppGrants sync.Map // device ID -> one host-local, exact release approval
 	cfg             Config
 	opt             Options
@@ -973,9 +973,9 @@ func (d *Daemon) tap(kind, id string) {
 // Close stops everything, in reverse order, and waits for it.
 func (d *Daemon) Close() error {
 	// Serialize cancellation with job admission before waiting on workers.
-	d.gitJob.Lock()
+	d.hostedJobs.Lock()
 	d.cancel()
-	d.gitJob.Unlock()
+	d.hostedJobs.Unlock()
 	d.wg.Wait()
 	d.mu.Lock()
 	if d.settle != nil {

@@ -75,17 +75,16 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 			return none, errors.New("invalid signed channel offer")
 		}
 	} else {
-		switch id {
-		case "raygent", "raychat", "solcrypt":
-			if bound && b.Channel != pinFor(id) {
-				return skipInstalled("no trusted offer for pinned publisher")
-			}
-		case "ares", "raytube":
-			return skipInstalled("verified bundle installer required, no pinned Sol channel")
-		case "git", "gitbox":
-			return skipInstalled("no trusted Gitbox offer, requires installation from a signed channel")
-		default:
-			return skipInstalled("local source or managed installer required, no trusted offer")
+		// Only the local updater may use its existing embedded publisher
+		// catalog. Hosted updates require a followed, bound Sol channel.
+		if src == nil {
+			return skipInstalled("no trusted offer from a followed channel")
+		}
+		if _, supported := d.updateTargets()[id]; !supported || pinFor(id) == "" {
+			return skipInstalled("no trusted offer, use a signed channel or the original installer")
+		}
+		if bound && b.Channel != pinFor(id) {
+			return skipInstalled("no trusted offer for pinned publisher")
 		}
 		var err error
 		r, err = src.Latest(ctx, id)

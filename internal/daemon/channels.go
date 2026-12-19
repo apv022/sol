@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apv022/sol/internal/apphost"
 	"github.com/apv022/sol/internal/channels"
 	"github.com/apv022/sol/internal/feeds"
 	"github.com/apv022/sol/internal/fsutil"
@@ -991,7 +992,7 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 		cs.blobs.Remove(art.Hash()) // signed but unusable: nothing to keep it for
 		return nil, sol.Errorf("bad_request", "refused "+r.App+" "+r.Version+": "+strings.TrimPrefix(err.Error(), "channels: "))
 	}
-	m, err := sol.LoadManifest(filepath.Join(root, "app.json"))
+	m, err := apphost.LoadBundleManifest(root)
 	switch {
 	case err != nil:
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": "+err.Error())
@@ -1006,11 +1007,11 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": "+err.Error())
 	}
 	if preview {
-		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders, "paired_ui": m.PairedUI || (m.ID == "git" && m.Exec == "ritbox")}, nil
+		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders, "paired_ui": declaresPairedUI(m)}, nil
 	}
 	// A new remote UI declaration requires a deliberate local install.
-	if prev != nil && m.PairedUI {
-		if old, ok := cs.d.Host.Manifest(m.ID); !ok || !old.PairedUI {
+	if prev != nil && declaresPairedUI(m) {
+		if old, ok := cs.d.Host.Manifest(m.ID); !ok || !declaresPairedUI(old) {
 			return nil, sol.Errorf("forbidden", "paired UI access changed, review and install locally")
 		}
 	}

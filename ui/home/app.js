@@ -810,7 +810,7 @@ function appHostView() {
     <p class="muted">Channels sync across your devices. A publisher must offer a signed build for this host. Sol itself uses a separate updater.</p>` : ''}
     <div class="list">${list(hostApps.rows).map((a, index) => html`<div data-item><span class="grow">${a.id} · ${a.version}</span>
     ${a.installed ? html`<span>Installed: ${a.installed}${a.process ? ' · '+a.process : ''}${a.previous ? ' · Previous version kept on host: '+a.previous : ''}</span>${a.url ? html`<a class="btn" href="${a.url}">Open on ${host.name}</a>${window.SolAndroid?.pinHostedApp ? html`<button type="button" data-act="pin-hosted-app" data-index="${index}">Add to home screen</button>` : ''}` : ''}` : ''}
-    ${a.id === 'git' && !host.this && a.installed ? html`<span>Use Apps for verified Gitbox updates.</span>` : !a.installable ? html`<span>No compatible build</span>` : a.installed === a.version ? '' :
+    ${a.owner_ui && !host.this && a.installed ? html`<span>Use Apps for verified updates.</span>` : !a.installable ? html`<span>No compatible build</span>` : a.installed === a.version ? '' :
     hostApps.confirm?.row === a ? html`<span>Publisher: ${a.channel} · Release ${a.seq}</span><span>${requestedAccess(hostApps.confirm.review)}</span><span>Only proceed if you trust this publisher. Native apps run as your OS user on ${host.name}.</span><button type="button" class="primary" data-act="host-install" data-index="${index}">Confirm ${a.installed ? 'update' : 'install'}</button>${host.this ? hostApprovalControls(devices) : ''}<button type="button" data-act="host-cancel">Cancel</button>` :
     html`<button type="button" data-act="host-review" data-index="${index}">${a.installed ? 'Update' : 'Install'} on ${host.name}</button>`}</div>`)}</div>` : ''}</section>`;
 }
@@ -1041,7 +1041,7 @@ document.addEventListener('click', async (e) => {
     if (t.dataset.act === 'update-instance') {
       const {channel,seq,from,to} = t.dataset;
       t.disabled = true;
-      try { await admin.updateHosted({device:d.id,channel,seq,from,to}); }
+      try { await admin.updateHosted({id:t.dataset.app,device:d.id,channel,seq,from,to}); }
       catch (err) { toast(err.message, {kind:'error'}); }
     }
     return refreshPairedLauncher(d);

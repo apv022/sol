@@ -103,3 +103,34 @@ test('one native Gitbox card, remembered location, separate Shared Services and 
   assert.equal(el.querySelector('a').href,'http://' + host.host + ':3690/');
   assert.equal(el.querySelector('.side-app'),null);
 });
+
+test('native selection is keyed by app and device across both arrival orders', () => {
+  const a = {id:'oak',name:'Oak',online:true};
+  const b = {id:'birch',name:'Birch',online:true};
+  const local = {id:'reader',name:'Reader',url:'http://reader.localhost:7777/'};
+  const remote = {...local,running:true,version:'1.0.0',url:'http://reader.0123456789abcdef.paired-app.localhost:7777/library',
+    offer:{app:'reader',from:'1.0.0',to:'1.1.0',channel:'author',seq:12}};
+  const hosts = new Map([[a.id,{rows:[remote]}],[b.id,{rows:[{...remote,offer:null,url:'http://reader.123456789abcdef0.paired-app.localhost:7777/library'}]}]]);
+  const box = document.createElement('div');
+  for (const devices of [[a,b],[b,a]]) {
+    const renderChoice = (here, saved) => instances(here,devices,hosts,id => id === 'reader' && saved)[0];
+    assert.equal(renderChoice([],null).url,'#/apps');
+    assert.equal(renderChoice([],'local').url,'#/apps');
+    assert.equal(renderChoice([local],'local').url,local.url);
+    const selected = renderChoice([local],a.id);
+    assert.equal(selected.choices.length,3);
+    assert.equal(selected.url,remote.url);
+    render(box,html`${sideApp(selected)}${instanceControls(selected)}`);
+    assert.equal(box.querySelector('.side-app').textContent.trim(),'Reader · Oak');
+    const update = box.querySelector('[data-act="update-instance"]');
+    assert.equal(update.dataset.app,'reader');
+    assert.equal(update.dataset.id,'oak');
+    assert.equal(update.textContent,'Update on Oak');
+    render(box,instanceControls(renderChoice([local],b.id)));
+    assert.equal(box.querySelector('[data-act="update-instance"]'),null);
+  }
+  hosts.delete(a.id);
+  assert.equal(instances([local],[b],hosts,() => 'oak')[0].url,'#/apps');
+  const onlyServices = [{...a,services:[{name:'editor',port:3000,http:true},{name:'metrics',port:5000,http:true}]}];
+  assert.equal(instances([],onlyServices,new Map(),() => null).length,0);
+});

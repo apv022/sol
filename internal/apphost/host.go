@@ -236,7 +236,7 @@ func New(cfg Config) (*Host, error) {
 // load reads and validates an app directory's manifest. A builtin's manifest is the one
 // compiled in (so upgrading sol upgrades it).
 func (h *Host) load(dir string) (*sol.Manifest, error) {
-	m, err := sol.LoadManifest(filepath.Join(dir, "app.json"))
+	m, err := LoadBundleManifest(dir)
 	if err != nil {
 		return nil, err
 	}

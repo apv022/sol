@@ -186,7 +186,7 @@ func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Target != "" || c.From != "" || c.To != "" {
-		result, err := d.queueGit(p, c)
+		result, err := d.queueHostedUpdate(p, c)
 		if err != nil {
 			sol.WriteError(w, err)
 			return
@@ -194,8 +194,8 @@ func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
 		sol.WriteJSON(w, http.StatusOK, result)
 		return
 	}
-	if c.App == "git" && c.Update && !c.Preview {
-		sol.WriteError(w, sol.Errorf("forbidden", "use the verified Gitbox update in Apps"))
+	if m, ok := d.Host.Manifest(c.App); c.Update && !c.Preview && ok && declaresPairedUI(m) {
+		sol.WriteError(w, sol.Errorf("forbidden", "use the verified hosted update in Apps"))
 		return
 	}
 	if !c.Preview && !d.serviceAdmin(p.Device) && !d.usePairedAppGrant(identity.ID(p.Device), c, time.Now()) {
@@ -303,7 +303,7 @@ func (d *Daemon) queryPairedApps(ctx context.Context, target string, c *pairedAp
 			if !appapi.SafeLanding(a.Landing) || !feeds.ValidApp(a.ID) || seen[a.ID] || a.Name == "" || len(a.Name) > 256 || len(a.Version) > 128 {
 				return nil, sol.Errorf("unavailable", "invalid app")
 			}
-			if a.Offer != nil && (a.ID != "git" || a.Offer.App != "git" || a.Offer.Target != target || a.Offer.From != a.Version || a.Offer.Seq > 1<<53-1) {
+			if a.Offer != nil && (a.ID == "sol" || a.Offer.App != a.ID || !a.Offer.Update || a.Offer.Status || a.Offer.Preview || a.Offer.Seq == 0 || a.Offer.To == "" || a.Offer.Channel == "" || a.Offer.Target != target || a.Offer.From != a.Version || a.Offer.Seq > 1<<53-1) {
 				return nil, sol.Errorf("unavailable", "invalid hosted update")
 			}
 			seen[a.ID] = true

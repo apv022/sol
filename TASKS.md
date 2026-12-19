@@ -2,6 +2,8 @@
 
 ## Native Apps on paired devices
 
+- [x] Generalized signed hosted updates from a492fb0. TestChannels uses a second manifest, a non-Anchor laptop, one-use approval and a signed mirrored update. TestSolnetSiblingServices checks two services and independent authentication. See the [named decision inventory](design/APP_INVENTORY.md) for scope and remaining integration boundaries.
+
 - [x] [Contract and disposable checklist](design/API.md#hosted-native-uis-and-updates). Baseline b8244b44a92607d483f89603d7fa69b241986638. One native entry per app with explicit location, separate Shared Services, same-person authorization on discovery and open. Keep Raygent's own path, SolCrypt local and Studio excluded.
 - [x] Linux test Anchor, paired desktop Chromium launcher, Pixel 5 browser emulation (update and reopen) and Gitbox v0.3.0 release bytes. Synthetic private commit, disposable signed upgrade, concurrent retry with interrupted client, fresh browser status and failed-health rollback. Remote Sol core is read-only. No remote core offer data.
 - [ ] Public Gitbox v0.3.0 includes a bundle and provenance. Manual git 0.2.0 has no trusted channel binding. Gitbox needs a followed publisher signing Sol app releases for git with platform hashes and rollback compatibility for each eligible predecessor. Migrate existing manual installations only after verifying backup and restore. Never infer a publisher from an app ID.
