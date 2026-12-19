@@ -8,13 +8,17 @@ package solnet
 // Answers: a listed device's name gets its AAAA (TTL 60); its A and other types get an empty
 // answer; an unknown .sol name is NXDOMAIN. Other names are forwarded to Config.Upstream when
 // set (Android routes all DNS to a VPN's resolver), and refused otherwise (Linux sends only
-// ~sol here).
+// ~sol here). Queries come over UDP (query) and TCP (serveDNSTCP, on the host-side stack of
+// home.go); a UDP answer too large for one packet is truncated (TC) so the stub retries over TCP.
 
 import (
 	"context"
 	"encoding/binary"
+	"io"
+	"net"
 	"net/netip"
 	"strings"
+	"time"
 )
 
 // DNS record types and codes used here.
@@ -39,10 +43,79 @@ func (s *Stack) query(h *host, pkt []byte) {
 	sport := binary.BigEndian.Uint16(pkt[40:42])
 	q := append([]byte(nil), pkt[48:]...)
 	go func() {
-		if a := s.answer(q); a != nil && len(a) <= MTU-48 {
-			h.write(udpPacket(s.cfg.DNS, s.cfg.Addr, 53, sport, a))
+		if a := s.answer(q); a != nil {
+			h.write(udpPacket(s.cfg.DNS, s.cfg.Addr, 53, sport, fitUDP(q, a, MTU-48)))
 		}
 	}()
+}
+
+// fitUDP returns a, or when it is larger than max (one packet to the host) a truncated answer:
+// its header with TC set and the query's question, no records, so the stub asks again over TCP
+// (serveDNSTCP) instead of waiting for an answer that was never sent.
+func fitUDP(q, a []byte, max int) []byte {
+	if len(a) <= max {
+		return a
+	}
+	_, _, end, ok := question(q)
+	if !ok {
+		return a[:12:12] // cannot happen: answer only answers parsed questions
+	}
+	out := append(append([]byte(nil), a[:4]...), q[4:end]...)
+	out[2] |= 0x02 // TC
+	binary.BigEndian.PutUint16(out[4:6], 1)
+	binary.BigEndian.PutUint16(out[6:8], 0)
+	binary.BigEndian.PutUint16(out[8:10], 0)
+	binary.BigEndian.PutUint16(out[10:12], 0)
+	return out
+}
+
+// dnsTCPIdle bounds how long a DNS-over-TCP connection to the resolver may wait for its next
+// query; dnsTCPConns bounds how many are served at once.
+const (
+	dnsTCPIdle  = 10 * time.Second
+	dnsTCPConns = 16
+)
+
+// serveDNSTCP answers DNS over TCP (RFC 7766 framing, several queries per connection) on the
+// resolver address, for the host only (the listener lives on the host-side stack).
+func (s *Stack) serveDNSTCP(ln net.Listener) {
+	defer s.wg.Done()
+	defer ln.Close()
+	slots := make(chan struct{}, dnsTCPConns)
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+		default:
+			c.Close()
+			continue
+		}
+		s.wg.Go(func() {
+			defer func() { <-slots }()
+			defer c.Close()
+			var h [2]byte
+			for {
+				_ = c.SetDeadline(time.Now().Add(dnsTCPIdle))
+				if _, err := io.ReadFull(c, h[:]); err != nil {
+					return
+				}
+				q := make([]byte, binary.BigEndian.Uint16(h[:]))
+				if _, err := io.ReadFull(c, q); err != nil {
+					return
+				}
+				a := s.answer(q)
+				if a == nil || len(a) > 0xffff {
+					return
+				}
+				if _, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(a))), a...)); err != nil {
+					return
+				}
+			}
+		})
+	}
 }
 
 // udpPacket builds an IPv6 UDP packet with a valid checksum.

@@ -32,11 +32,14 @@ var dnsAddr = netip.MustParseAddr("fd12:3456:789a::53")
 // withHost gives A a resolver and attaches a second user-space stack holding A's address as
 // A's host: it plays the OS kernel behind a TUN in system mode (its programs dial and listen
 // as host programs would).
-func withHost(t *testing.T) (*pair, *netstack.Net) {
+func withHost(t *testing.T, tweak ...func(*Config)) (*pair, *netstack.Net) {
 	t.Helper()
 	p := newPair(t, func(c *Config) {
 		c.DNS = dnsAddr
 		c.Lookup = func(name string) (netip.Addr, bool) { return addrB, name == "b-0000000000000b.sol" }
+		for _, f := range tweak {
+			f(c)
+		}
 	})
 	dev, hnet, err := netstack.CreateNetTUN([]netip.Addr{addrA}, nil, MTU)
 	if err != nil {
