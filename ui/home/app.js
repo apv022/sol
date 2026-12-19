@@ -974,7 +974,7 @@ async function setSetting(patch) {
 
 document.addEventListener('click', async (e) => {
   const exit = e.target.closest('[data-exit]');
-  if (exit && state.status?.solnet?.exit_lab) {
+  if (exit && (state.status?.solnet?.exit?.available || state.status?.solnet?.exit?.serve?.available)) {
     if (!e.isTrusted || exitBusy) return;
     exitBusy = true;
     draw();
