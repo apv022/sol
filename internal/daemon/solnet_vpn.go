@@ -34,6 +34,9 @@ type solnetVPN struct {
 	Want string `json:"want"`
 	// Attached is what the shell handed over and the node holds now: "none", "private" or "exit".
 	Attached string `json:"attached"`
+	// Solnet is whether Solnet is on here: an interface can only be attached while it is, so a
+	// shell holding an exit-mode interface hands it over again when this turns true.
+	Solnet bool `json:"solnet"`
 	// Local4 is the IPv4 address an exit-mode VPN carries (with want "exit"); its IPv6 address is
 	// this device's Solnet address (status "address"), its DNS the resolver (status "dns").
 	Local4 string `json:"local4,omitempty"`
@@ -43,6 +46,7 @@ type solnetVPN struct {
 type vpnState struct {
 	mu       sync.Mutex
 	loaded   bool
+	listen   bool          // solnet-vpn.sock is accepting handoffs
 	exit     bool          // the exit capture is wanted (persisted)
 	attached string        // "", "private", "exit"
 	dev      any           // the attached interface (a *vpnDevice), so a late Close of an old one changes nothing

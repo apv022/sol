@@ -8,6 +8,7 @@
 // evidence: Android's own routing, lockdown and consent are not exercised by it.
 //
 //	vpnshell -sock DIR/solnet-vpn.sock -tun and-vpn0 -setup 'ip addr ...' -json '{"dns":["192.0.2.53"]}' [-hold]
+//	vpnshell -follow -sol sol -dir DIR -setup-private '...' -setup-exit '...'   (follow.go)
 //
 // With -hold it keeps its own copy of the descriptor open until it gets SIGTERM, as the shell
 // does in exit mode so that the interface (and the capture) outlives a node crash.
@@ -33,7 +34,17 @@ func main() {
 	hold := flag.Bool("hold", false, "keep the descriptor open until SIGTERM")
 	again := flag.Bool("again", false, "with -hold: hand the same descriptor over again on SIGUSR1 (node restart)")
 	uid := flag.Int("uid", -1, "after setup, become this uid (and gid) for the handoff: the node only accepts its own user")
+	follows := flag.Bool("follow", false, "follow the node's wish (SolnetVpn's reconcile loop); needs -sol and -dir")
+	solBin := flag.String("sol", "sol", "with -follow: the sol binary")
+	dir := flag.String("dir", "", "with -follow: the node's data dir")
+	setupPrivate := flag.String("setup-private", "", "with -follow: configure a private-mode TUN")
+	setupExit := flag.String("setup-exit", "", "with -follow: configure an exit-mode TUN")
+	teardown := flag.String("teardown", "", "with -follow: run when the VPN is dropped")
 	flag.Parse()
+	if *follows {
+		follow(&follower{sol: *solBin, dir: *dir, setupPrivate: *setupPrivate, setupExit: *setupExit, teardownCmd: *teardown})
+		return
+	}
 	fd, err := openTUN(*name)
 	if err != nil {
 		fail(err)

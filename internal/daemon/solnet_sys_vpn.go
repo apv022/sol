@@ -74,6 +74,9 @@ func (d *Daemon) startSolnetVPN() {
 	}
 	_ = os.Chmod(path, 0o600)
 	go func() { <-d.ctx.Done(); ln.Close() }()
+	d.vpn.mu.Lock()
+	d.vpn.listen = true
+	d.vpn.mu.Unlock()
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
@@ -313,6 +316,13 @@ func (d *Daemon) vpnSetExit(on bool) error {
 	return err
 }
 
+// vpnListening reports whether the shell can hand an interface over yet.
+func (d *Daemon) vpnListening() bool {
+	d.vpn.mu.Lock()
+	defer d.vpn.mu.Unlock()
+	return d.vpn.listen
+}
+
 // vpnWait waits until ok holds for the attached mode, or timeout.
 func (d *Daemon) vpnWait(ok func(attached string) bool, timeout time.Duration) bool {
 	deadline := time.NewTimer(timeout)
@@ -342,12 +352,13 @@ func (d *Daemon) solnetVPNStatus() *solnetVPN {
 		return nil
 	}
 	d.trMu.Lock()
-	private := d.cfg.Solnet && d.cfg.SolnetSystem
+	solnetOn := d.cfg.Solnet
+	private := solnetOn && d.cfg.SolnetSystem
 	d.trMu.Unlock()
 	v := &d.vpn
 	v.mu.Lock()
 	d.vpnLoadLocked()
-	w := solnetVPN{Want: "off", Attached: v.attached}
+	w := solnetVPN{Want: "off", Attached: v.attached, Solnet: solnetOn}
 	exit := v.exit
 	v.mu.Unlock()
 	if w.Attached == "" {
