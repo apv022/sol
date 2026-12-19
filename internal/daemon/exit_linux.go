@@ -434,8 +434,8 @@ func (linuxExitAnchor) CheckHomeLAN(subnets []netip.Prefix) error {
 			return fmt.Errorf("%s overlaps the exit's own addresses", p)
 		}
 		// The owner names a subnet this Anchor reaches directly: on-link or routed by it.
-		out, err := exitRun("", "ip", "route", "get", p.Addr().Next().String())
-		if err != nil || hasWordPair(out, "dev", "lo") {
+		out, err := exitRun("", "ip", "route", "get", p.Masked().Addr().String())
+		if err != nil || hasWordPair(out, "dev", "lo") || strings.HasPrefix(strings.TrimSpace(out), "local ") {
 			return fmt.Errorf("this Anchor has no route to %s", p)
 		}
 	}
