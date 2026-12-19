@@ -511,6 +511,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	peerMux.HandleFunc("GET "+ServicePath+"{name}", func(w http.ResponseWriter, r *http.Request) { d.ports.peerService(w, r) })
 	peerMux.HandleFunc("POST "+ServicesPushPath, func(w http.ResponseWriter, r *http.Request) { d.ports.peerPush(w, r) })
 	d.registerExit(peerMux)
+	peerMux.HandleFunc("GET "+hostedPath, d.peerApps)
 	peerMux.HandleFunc("GET "+pairedAppsPath, d.peerApps)
 	peerMux.HandleFunc("GET "+pairedAppsPath+"/status", d.peerApps)
 	peerMux.HandleFunc("POST "+pairedAppsPath, d.peerApps)
@@ -547,7 +548,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	d.admin = d.adminHandler()
 	if d.API, err = appapi.New(appapi.Config{Appearance: d.themePayload, Node: appapi.Node{Keyring: kr, Cache: d.Cache, Store: d.Store,
 		Contacts: d.Contacts, Shares: d.Shares, Pins: d.Pins, Blobs: d.Blobs, Blobnet: d.Blobnet, Sessions: d.Sessions},
-		Apps: apps, DataDir: o.Dir, Admin: d.admin, Agent: d.agentHandler(), Tap: d.tap, Petname: d.pets.get, Profile: d.appProfile, Avatar: d.Sessions.Avatar,
+		Apps: apps, PairedUI: d.allowPairedUI, DataDir: o.Dir, Admin: d.admin, Agent: d.agentHandler(), Tap: d.tap, Petname: d.pets.get, Profile: d.appProfile, Avatar: d.Sessions.Avatar,
 		Builtin: &appapi.Builtin{ID: SolAppID, Spec: solSpec, Call: func(ctx context.Context, c sol.ActionCall) (json.RawMessage, error) {
 			// Transit consent cannot be delegated to an app or agent.
 			if c.Action == "sol.solnet.exit" {

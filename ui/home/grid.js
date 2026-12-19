@@ -42,8 +42,8 @@ export function appTile(a, i, win = globalThis) {
 /** One app of the sidebar's Apps group. */
 export function sideApp(a, win = globalThis) {
   switch (appOpenKind(a, win)) {
-    case 'web': return html`<a class="side-item side-app" href="${a.url}" ${a.running === false ? raw('data-off') : ''}>${appArt(a)}${a.name}</a>`;
-    case 'native': return html`<a class="side-item side-app" href="#" role="button" data-act="open-native" data-id="${a.id}">${appArt(a)}${a.name}</a>`;
+    case 'web': return html`<a class="side-item side-app" href="${a.url}" ${a.running === false ? raw('data-off') : ''}>${appArt(a)}<span class="wraps">${a.name} · This device</span></a>`;
+    case 'native': return html`<a class="side-item side-app" href="#" role="button" data-act="open-native" data-id="${a.id}">${appArt(a)}<span class="wraps">${a.name} · This device</span></a>`;
     default: return html`<span class="side-item side-app" data-native aria-disabled="true" title="An Android app: open it in Sol on your phone">${appArt(a)}<span class="grow">${a.name}<span class="row-sub">Android app</span></span></span>`;
   }
 }

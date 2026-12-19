@@ -1005,7 +1005,13 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": "+err.Error())
 	}
 	if preview {
-		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders}, nil
+		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders, "paired_ui": m.PairedUI || m.ID == "ares" || m.ID == "git"}, nil
+	}
+	// A new remote UI declaration requires a deliberate local install.
+	if prev != nil && m.PairedUI {
+		if old, ok := cs.d.Host.Manifest(m.ID); !ok || !old.PairedUI {
+			return nil, sol.Errorf("forbidden", "paired UI access changed, review and install locally")
+		}
 	}
 	if guard != nil {
 		if err := guard(m); err != nil {

@@ -70,6 +70,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
         throw new Error('Cannot confirm the selected host.');
       return h;
     },
+    hostedApps: (id) => get(`devices/${enc(id)}/hosted-apps`),
     hostApps: (id) => get(`devices/${enc(id)}/channel-apps`),
     async previewApp(host, offer) {
       if (!host || !offer.channel || !Number.isSafeInteger(offer.seq) || offer.seq < 1) throw new Error('Refresh the release list.');

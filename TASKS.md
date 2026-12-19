@@ -1,5 +1,13 @@
 # TASKS.md
 
+## Install once on any paired device
+
+- [x] Apps shows each host's authorized installed UIs independently of signed release offers. Anchor is optional. Open from Sol without another installation, port share or DNS configuration. Shared ports remains the directory of explicit network services.
+- [x] Keep local and pinned remote instances together. Label the host before opening. Store the chosen host and app separately in this browser. Retain a disabled Offline pin and never switch hosts. On narrow screens pins appear on Home.
+- [x] Require current same-owner membership and app eligibility for every launch. Studio requires the exact configured device. Keep vault, private and undeclared UIs unavailable. Test outsider, contact, direct URL, allowlist revocation, unauthorized and empty cases in TestHostedAppDirectory and the Home suite.
+- [x] Disposable Linux Firefox with two ordinary nodes, neither an Anchor. Opened Ares, Gitbox and allowed RayTube from the Apps page with only stock built-ins on the client. Then installed a separate local Ares fixture, opened both distinct origins, stopped the peer and checked its disabled pin after reload.
+- [ ] Review before integration with Photos. Check Android WebView on hardware and existing third-party channel bundles before rollout. Other eligible publishers must explicitly declare paired_ui to keep remote launch.
+
 ## Local installed app updates
 
 - [x] Run `sol update --apps --check` and `sol update --apps` on a disposable Linux Anchor with signed test offers. `TestBulkUpdateAnchor` covers Raygent upgrade, older Raychat, invalid SolCrypt signature, Gitbox without a channel and with a signed channel, removed app, rollback, unfollow, partial failure, restart, retained state and successful current-only exit.

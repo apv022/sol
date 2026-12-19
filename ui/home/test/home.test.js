@@ -295,7 +295,7 @@ test('Sol marks inherit the existing tint in either scheme or with a custom acce
   } finally { frame.remove(); }
 });
 
-import { servicePanel } from '../solnet.js';
+import { servicePanel, serviceRow } from '../solnet.js';
 import { render } from '/sol.js';
 
 test('Devices → Services opens only verified HTTP addresses on routed desktop and phone', () => {
@@ -478,4 +478,72 @@ test('Exit requires a gated build and separate host consent, grant and selection
   assert.ok(box.querySelector('[data-exit="reconnect"][data-peer="a"]'));
   assert.ok(box.querySelector('[data-exit="off"]'));
   assert.equal(box.querySelector('[data-exit="on"]'),null);
+});
+
+import { hostedDirectory } from '../hosted.js';
+
+test('native apps stay separate from port shares and pins bind one host', async () => {
+  const lab = { id: 'lab', name: 'Homelab', online: true };
+  const desk = { id: 'desk', name: 'Desk', online: true };
+  const devices = [{id:'here', this:true}, lab, desk];
+  const box = document.createElement('div');
+  const memory = new Map();
+  const storage = () => ({getItem: k => memory.get(k), setItem: (k,v) => memory.set(k,v), removeItem: k => memory.delete(k)});
+  const api = {hostedApps: async id => [{id:'ares', name:'Ares', version:'1', running:true, url:'http://ares.'+id+'.paired-app.localhost:7777/'}]};
+  const create = () => hostedDirectory(api, () => {}, storage);
+  let hosts = create();
+  await Promise.all(devices.map(hosts.refresh));
+  render(box, hosts.view(devices));
+  assert.equal(box.querySelectorAll('[data-app-host]').length,2);
+  assert.equal(box.querySelectorAll('a').length,2);
+  assert.equal(box.textContent.includes('gitbox-web'), false);
+  render(box, serviceRow({this:true,name:'Lab'}, {enabled:true}, {name:'gitbox-web',port:3000,http:true}, false));
+  assert.ok(box.textContent.includes('gitbox-web · Port 3000'));
+  assert.equal(box.querySelector('[data-act="pin-sidebar"]'),null);
+  hosts.toggle(lab,'ares');
+  hosts = create();
+  await Promise.all(devices.map(hosts.refresh));
+  render(box, hosts.view(devices,true));
+  assert.equal(box.textContent.trim(),'Ares · Homelab');
+  assert.equal(box.querySelector('a').hostname,'ares.lab.paired-app.localhost');
+  assert.equal([...memory.values()][0].includes('http'),false);
+  lab.online = false;
+  hosts = create();
+  await hosts.refresh(lab);
+  render(box, hosts.view(devices,true));
+  assert.equal(box.textContent.trim(),'Ares · Homelab · Offline');
+  assert.equal(box.querySelector('a'),null);
+  render(box, hosts.view(devices));
+  assert.equal(box.textContent.includes('Offline'),true);
+  lab.online = true;
+  await hosts.refresh(lab);
+  hosts.toggle(lab,'ares');
+  assert.equal(memory.size,0);
+});
+
+test('hosted apps distinguish errors and empty replies and discard late responses', async () => {
+  const box = document.createElement('div');
+  const d = {id:'host',name:'Home <b>',online:true};
+  const api = {hostedApps:async () => []};
+  const directory = hostedDirectory(api, () => {}, () => localStorage);
+  const show = async (expected) => {
+    await directory.refresh(d);
+    render(box,directory.view([d]));
+    assert.equal(box.textContent.includes(expected),true);
+    assert.equal(box.querySelector('b,a'),null);
+  };
+  await show('No apps available');
+  let done;
+  api.hostedApps = () => new Promise((resolve) => {done=resolve;});
+  const late = directory.refresh(d);
+  api.hostedApps = async () => {throw new AdminError('forbidden','denied',403);};
+  await show('Not authorized');
+  done([{id:'ares',name:'Ares',url:'http://old/',running:true}]);
+  await late;
+  render(box,directory.view([d]));
+  assert.equal(box.querySelector('a'),null);
+  api.hostedApps = async () => {throw new AdminError('unavailable','offline',503);};
+  await show('Unavailable');
+  const s = stub({'GET /admin/v1/devices/lab/hosted-apps':{status:200,body:[]}});
+  assert.deepEqual(await createAdmin({fetch:s.fetch}).hostedApps('lab'),[]);
 });

@@ -6,6 +6,7 @@ import { html, raw, render, esc } from '/sol.js';
 import { applySettings, toast } from '/kit/kit.js';
 import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
+import { hostedDirectory } from '/hosted.js';
 import { createAdmin } from '/admin.js';
 import { gridApps, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
@@ -195,7 +196,7 @@ function renameDialog(title, current, run) {
 function deviceDialog(dev) {
   const me = dev.this;
   dialog(dev.name, html`<div class="form">
-    <button type="button" data-services>Services</button>
+    <button type="button" data-services>Shared ports</button>
     <div class="list"><div data-item><span class="grow">Anchor<span class="row-sub">Stays on, so others can always reach your data</span></span><input type="checkbox" role="switch" data-k="anchor" ${dev.anchor ? raw('checked') : ''} aria-label="Anchor"></div>
     <div data-item><span class="grow">Can manage Sol<span class="row-sub">Admin devices add and remove devices and change your profile. It must be online to get the key.</span></span><input type="checkbox" role="switch" data-k="admin" ${dev.admin ? raw('checked') : ''} ${me ? raw('disabled') : ''} aria-label="Can manage Sol"></div></div>
     <div class="dlg-actions spread"><button type="button" class="danger" data-rm ${me ? raw('disabled') : ''}>Remove</button><span class="inline-actions"><button type="button" data-rename>Rename</button><button type="button" class="primary" data-ok>Done</button></span></div></div>`, (d, close) => {
@@ -510,7 +511,7 @@ function devicesView() {
     <div class="list">${ds.map((d) => html`<button data-item data-chevron type="button" data-act="device" data-id="${d.id}"><span class="row-icon">${ic(/phone/i.test(d.name) ? 'phone' : 'device')}</span>
       <span class="grow"><span class="row-title">${d.name}</span><span class="row-sub"><span class="${d.online ? 'dot-online' : 'dot-off'}"></span>${d.online ? 'Online' : `Last seen ${relTime(d.last_seen)}`}</span></span>
       ${d.this ? html`<span class="badge tint">This device</span>` : ''}${d.anchor ? html`<span class="badge">Anchor</span>` : ''}</button>
-      <button data-item type="button" data-services-for="${d.id}" aria-expanded="${directory?.id === d.id}">${ic('link')}Services on ${d.name}</button>
+      <button data-item type="button" data-services-for="${d.id}" aria-expanded="${directory?.id === d.id}">${ic('link')}Shared ports on ${d.name}</button>
       ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, d.this ? { ...directory, services: state.services } : directory) : ''}`)}</div>
     <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
     ${solnetView((state.status || {}).solnet)}
@@ -560,7 +561,7 @@ function solnetView(network) {
   if (!network) return '';
   const on = network.enabled, devs = list(network.devices), svcs = list(network.services);
   const routing = network.routing === 'system' ? 'System route active. Links use private addresses when name resolution is unavailable.'
-    : network.routing === 'user' ? 'Running in user mode. Open websites from Services on your devices.'
+    : network.routing === 'user' ? 'Running in user mode. Open websites from Shared ports on your devices.'
     : network.routing === 'error' ? `Not running: ${network.detail || 'the network stack did not start'}.` : '';
   const sysSub = !on ? 'Turn on Solnet to use system routing.' : network.routing === 'system' ? html`Interface <code>${network.interface}</code>, only <code>${network.prefix}</code>. Names: ${network.resolver || 'not set'}.`
     : network.system && network.system_error ? `Not running: ${network.system_error}`
@@ -590,7 +591,7 @@ function solnetView(network) {
       <input type="checkbox" role="switch" data-solnet-system aria-label="Solnet system routing" ${!on ? raw('disabled') : (network.routing === 'system' || (network.system && network.authorization === 'sudo')) ? raw('checked') : ''}></div>
     ${routingControls(network, routingBusy, routingFeedback)}
     ${on ? devs.map(row) : ''}</div>
-    ${on ? html`<h3 class="group-title">Services shared from this device</h3><div class="list">${svcs.length
+    ${on ? html`<h3 class="group-title">Shared ports on this device</h3><div class="list">${svcs.length
       ? svcs.map((v) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${v.name}</span><span class="row-sub">Port ${v.port}</span></span></div>`)
       : html`<div data-item class="muted">None. Your other devices reach only the services this device shares (for ssh: a service on port 22).</div>`}</div>
       <p class="group-footer"><a href="#/sharing">Manage shared services on the Sharing page</a></p>` : ''}
@@ -741,29 +742,13 @@ function homeView() {
       ${st ? html`<a class="widget" data-var-i="2" href="#/settings"><span class="widget-title">${ic('storage')}Storage</span><span class="widget-body"><span class="widget-value">${st.value}</span><span class="widget-sub">${st.sub}</span></span></a>` : ''}
     </div>
     <div class="home-cols">
-      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}</section>
+      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}${phoneQ.matches ? hosted.view(ds,true) : ''}</section>
       <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">${items.length > preview.length ? `See all (${items.length})` : 'See all'}</a></h2>${preview.length ? preview.map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
     </div></div>`;
 }
 
-// Last discovered private launcher entries stay visible while a host is offline.
-const pairedLaunchers = new Map();
-const pairedReq = new Map();
-async function refreshPairedLauncher(d) {
-  if (d.this || !d.online) return;
-  const request = {};
-  pairedReq.set(d.id, request);
-  try {
-    const rows = await admin.hostApps(d.id);
-    if (pairedReq.get(d.id) === request) {
-      pairedLaunchers.set(d.id, list(rows).filter((a) => a.installed && a.url)); draw();
-    }
-  } catch { /* Keep old entries through intermittent disconnects. */ }
-}
-function pairedLauncher() {
-  return list(state.devices).filter((d) => !d.this).map((d) => list(pairedLaunchers.get(d.id)).map((a) =>
-    d.online ? html`<a class="side-item" href="${a.url}">${ic('grid')}${a.id}<small>${d.name}</small></a>` : html`<span class="side-item" aria-disabled="true">${ic('grid')}${a.id}<small>${d.name} · Offline</small></span>`));
-}
+const hosted = hostedDirectory(admin, draw, () => localStorage);
+const refreshPairedLauncher = hosted.refresh;
 let hostApps = null;
 async function loadHostApps(id) {
   const current = hostApps = {id, pending: true};
@@ -784,7 +769,7 @@ function hostApprovalControls(devices) {
     <button type="button" data-act="host-revoke">Revoke pending approval</button></div>` : '';
 }
 function requestedAccess(review) {
-  const access = [...list(review.scopes), ...list(review.reads).map((id) => `read ${id} feeds`),
+  const access = [...list(review.scopes), ...(review.paired_ui ? ["open UI on paired devices"] : []), ...list(review.reads).map((id) => `read ${id} feeds`),
     ...list(review.folders).map((f) => `${f.mode} folder ${f.path}`)];
   return 'Requested Sol access: ' + (access.join(', ') || 'none');
 }
@@ -832,7 +817,11 @@ function appsView() {
   const apps = gridApps(state.apps), web = uiApps();
   // Android app only: pin an app to the phone's home screen (window.SolAndroid, android/README.md).
   const pin = window.SolAndroid?.addToHomeScreen && web.length ? html`<section class="section"><div class="list">${web.map((a) => html`<button type="button" data-item data-act="pin-app" data-id="${a.id}" data-name="${a.name}">${ic('plus')}Add ${a.name} to home screen</button>`)}</div></section>` : '';
-  return html`<div class="page">${pageHead('Apps')}${apps.length ? html`<div class="app-grid in-page">${apps.map((a, i) => appTile(a, i))}</div>` : html`<div class="empty"><h3>No apps yet</h3><p>Apps you install show up here.</p></div>`}${pairedLauncher()}${appHostView()}${pin}${appDirectoryView()}</div>`;
+  return html`<div class="page">${pageHead('Apps')}<h3 class="group-title">Apps on this device</h3>${apps.length ? html`<div class="app-grid in-page">${apps.map((a, i) => appTile({...a, name:a.name+' · This device'}, i))}</div>` : html`<div class="empty"><h3>No local apps yet</h3><p>Apps you install show up here.</p></div>`}${hosted.view(list(state.devices))}
+    <section class="section"><h3 class="group-title">Shared ports</h3>
+      <div class="list">${list(state.devices).map((d) => html`<a data-item data-chevron href="#/devices" data-act="ports-for" data-id="${d.id}">Shared ports on ${d.name}</a>`)}</div>
+      <p class="group-footer">SSH and standalone websites shared through Solnet. A website shared separately stays here.</p>
+    </section>${appHostView()}${pin}${appDirectoryView()}</div>`;
 }
 
 const NAV = [['home', 'Home', 'home', '#/'], ['people', 'People', 'people', '#/people'], ['devices', 'Devices', 'device', '#/devices'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['sharing', 'Sharing', 'share', '#/sharing'], ['settings', 'Settings', 'settings', '#/settings']];
@@ -847,7 +836,7 @@ const solLogo = (cls) => html`<svg class="${cls}" aria-hidden="true" focusable="
 function chrome() {
   const apps = gridApps(state.apps);
   render($('side'), html`<a class="brand" href="${isAndroidApp() ? 'http://home.sol' : '#/'}" aria-label="Sol home" aria-current="${route.name === 'home' ? 'page' : 'false'}">${solLogo("brand-sun")}Sol</a>
-    <div class="side-group" role="group" aria-label="Apps"><div class="side-label"><a href="#/apps">Apps</a></div>${apps.length ? apps.map((a) => sideApp(a)) : html`<span class="side-none">None installed locally</span>`}${pairedLauncher()}</div>
+    <div class="side-group" role="group" aria-label="Apps"><div class="side-label"><a href="#/apps">Apps</a></div>${apps.length ? apps.map((a) => sideApp(a)) : html`<span class="side-none">None installed locally</span>`}${hosted.view(list(state.devices), true)}</div>
     <div class="side-sep"></div>
     ${NAV.filter((n) => SIDE.includes(n[0])).map(([n, l, i, h]) => html`<a class="side-item" href="${h}" aria-current="${n === route.name ? 'page' : 'false'}">${ic(i)}${l}${n === 'inbox' ? badge(inboxCount(), 'badge tint') : ''}</a>`)}<span class="spacer"></span>
     <div class="me"><sol-avatar name="${meName() || '?'}" id="${meView(state.status).id}" src="${meAvatar()}"></sol-avatar><span><strong>${meName()}</strong><small class="muted">${state.status?.me?.device?.name || ''}</small></span></div>`);
@@ -1012,6 +1001,18 @@ document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-act],[data-set]');
   if (!t) return;
   if (t.dataset.set) { setSetting({ [t.dataset.set]: t.dataset.v }); return; }
+  if (t.dataset.act === 'ports-for') {
+    await showServices(t.dataset.id);
+    $('main').querySelector('[data-services-for][aria-expanded="true"]')?.scrollIntoView({block: 'center'});
+    return;
+  }
+  if (['pin-sidebar', 'refresh-hosted'].includes(t.dataset.act)) {
+    const host = list(state.devices).find((d) => !d.this && d.id === t.dataset.id);
+    if (!host) return;
+    if (t.dataset.act === 'refresh-hosted') return refreshPairedLauncher(host);
+    try { hosted.toggle(host, t.dataset.app); } catch { toast('Could not save sidebar preference', {kind:'error'}); }
+    return;
+  }
   if (t.dataset.act === 'open-app-directory') return openAppDirectory();
   if (t.dataset.act === 'follow-directory-channel') {
     const selected = t.dataset.host;

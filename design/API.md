@@ -262,6 +262,19 @@ Checks verify metadata only. No peer, URL or new channel is accepted as a
 target. The CLI iterates locally so an individual failure leaves other apps
 eligible.
 
+For the installed UI directory, use `sol do sol.apps.hosted --device ID` or
+`GET /admin/v1/devices/{device}/hosted-apps`. Only the current owner's other
+listed devices can query it. The host returns eligible app IDs, display names,
+versions and process state. The client constructs the per-host, per-app URL.
+Pins are browser preferences and confer no access. Ports and release offers
+are separate. No DNS configuration, service registration or client app is needed.
+
+Desktop bundles can declare `"paired_ui":true` to accept a verified owner
+device as a UI caller. Existing Ares and Gitbox bundles support this directly.
+Studio requires the matching device in the host's studio-config.json. The vault,
+launchers, external registrations, built-ins and attached development apps are
+excluded. Unknown apps default to local. Contact shares remain separate.
+
 Channel apps on paired hosts use a deliberately narrow separate admin endpoint:
 `GET /admin/v1/devices/{device}/channel-apps` fetches the target's followed release offers;
 `POST` acknowledges one exact offer with `app`, `channel` and its nonzero `seq`. Both

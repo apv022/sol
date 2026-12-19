@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -98,9 +97,6 @@ func (d *Daemon) applyPairedApp(ctx context.Context, c pairedAppChoice) (any, er
 	} else {
 		out, err = d.chans.installExpected(ctx, c.App, c.Channel, c.Seq, false)
 	}
-	if err == nil {
-		go d.notifyPairedApps()
-	}
 	return out, err
 }
 
@@ -159,7 +155,16 @@ func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		sol.WriteJSON(w, http.StatusOK, d.pairedOffers())
+		if r.URL.Path == hostedPath {
+			sol.WriteJSON(w, http.StatusOK, d.hostedApps(p))
+			return
+		}
+		rows := d.pairedOffers()
+		for i, row := range rows {
+			m, ok := d.Host.Manifest(row.ID)
+			rows[i].OwnerUI = row.OwnerUI && ok && d.allowPairedUI(p, m)
+		}
+		sol.WriteJSON(w, http.StatusOK, rows)
 		return
 	}
 	var c pairedAppChoice
@@ -183,6 +188,13 @@ func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoice) (any, error) {
+	return d.queryPairedApps(ctx, target, c, false)
+}
+
+func (d *Daemon) queryPairedApps(ctx context.Context, target string, c *pairedAppChoice, hosted bool) (any, error) {
+	if hosted && target == d.DeviceID() {
+		return nil, sol.Errorf("forbidden", "choose another paired device")
+	}
 	status := c != nil && *c == (pairedAppChoice{Status: true})
 	if target == d.DeviceID() {
 		if status {
@@ -210,7 +222,12 @@ func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoi
 	method := http.MethodGet
 	var data []byte
 	path := pairedAppsPath
-	if status {
+	if hosted {
+		path = hostedPath
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, 8*time.Second)
+		defer stop()
+	} else if status {
 		path += "/status"
 	} else if c != nil {
 		method = http.MethodPost
@@ -244,6 +261,30 @@ func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoi
 	if err != nil || len(raw) > 1<<20 || !json.Valid(raw) {
 		return nil, sol.Errorf("unavailable", "invalid host response")
 	}
+	if hosted {
+		if !d.listedSibling(target) {
+			return nil, sol.Errorf("forbidden", "device no longer paired")
+		}
+		if current, ok := d.Sessions.Session(ref); !ok || current != ss {
+			return nil, sol.Errorf("unavailable", "connection changed")
+		}
+		var rows []hostedApp
+		if json.Unmarshal(raw, &rows) != nil || rows == nil {
+			return nil, sol.Errorf("unavailable", "invalid app list")
+		}
+		seen := map[string]bool{}
+		for i, a := range rows {
+			if !feeds.ValidApp(a.ID) || seen[a.ID] || a.Name == "" || len(a.Name) > 256 || len(a.Version) > 128 {
+				return nil, sol.Errorf("unavailable", "invalid app")
+			}
+			seen[a.ID] = true
+			rows[i].URL = ""
+			if a.Running {
+				rows[i].URL = d.pairedURL(a.ID, target)
+			}
+		}
+		return rows, nil
+	}
 	if status {
 		var h pairedHostHealth
 		if json.Unmarshal(raw, &h) != nil || h.Device != target || h.Channels < 0 || len(h.Version) > 128 || !d.listedSibling(target) {
@@ -264,7 +305,7 @@ func (d *Daemon) pairedApps(ctx context.Context, target string, c *pairedAppChoi
 	for i := range rows {
 		rows[i].URL = ""
 		if rows[i].OwnerUI && feeds.ValidApp(rows[i].ID) {
-			rows[i].URL = "http://" + rows[i].ID + "." + websiteDevice(target) + ".paired-app.localhost:" + strconv.Itoa(d.UIPort()) + "/"
+			rows[i].URL = d.pairedURL(rows[i].ID, target)
 		}
 	}
 	return rows, nil
@@ -281,7 +322,7 @@ func (d *Daemon) pairedAppUI(w http.ResponseWriter, r *http.Request) {
 	if d.Host.ServeShared(w, r) {
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/_sol/") {
+	if blockedHostedPath(r.URL.Path) || r.Header.Get("Upgrade") != "" {
 		http.NotFound(w, r)
 		return
 	}
@@ -363,6 +404,11 @@ func (d *Daemon) servePairedAppUI(w http.ResponseWriter, r *http.Request) {
 	p, ok := session.PeerFrom(r.Context())
 	if !ok || p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(identity.ID(p.Device)) {
 		panic(http.ErrAbortHandler)
+	}
+	_, tail, found := strings.Cut(strings.TrimPrefix(r.URL.Path, pairedAppUIPath), "/")
+	if !found || blockedHostedPath("/"+tail) || r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" {
+		http.NotFound(w, r)
+		return
 	}
 	r.URL.Path = appapi.PeerUIPath + strings.TrimPrefix(r.URL.Path, pairedAppUIPath)
 	r.URL.RawPath = ""

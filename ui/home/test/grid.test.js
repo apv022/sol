@@ -69,3 +69,10 @@ test('the sidebar lists the Android app too', () => {
   render(el, sideApp(raypass, {}));
   assert.equal(el.querySelector('[data-act]'), null);
 });
+
+test('local sidebar makes the execution device explicit', () => {
+  const el = document.createElement('div');
+  render(el, sideApp({id:'ares', name:'Ares', url:'http://ares.localhost:7777/'}));
+  assert.equal(el.textContent.trim(), 'Ares · This device');
+  assert.equal(el.querySelector('a').hostname, 'ares.localhost');
+});

@@ -45,6 +45,7 @@ type Manifest struct {
 	Description string   `json:"description,omitempty"`
 	Exec        string   `json:"exec"`
 	UI          string   `json:"ui,omitempty"`
+	PairedUI    bool     `json:"paired_ui,omitempty"` // UI accepts verified sibling devices.
 	Icon        string   `json:"icon,omitempty"`
 	Scopes      []string `json:"scopes"`
 	RunsOn      []string `json:"runs_on,omitempty"`

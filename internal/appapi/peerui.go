@@ -18,7 +18,7 @@ const PeerUIPath = "/p/ui/"
 
 // peerUI serves /p/ui/{app}/{path...} to a verified session peer: the request goes to my app's
 // UI with the peer as the caller, if I share any of that app's feeds with them (my own devices
-// always may). /_sol/ is never passed through: the bridge belongs to the origin's own device.
+// require a separate host decision). /_sol/ is never passed through: the bridge belongs to the origin's own device.
 func (s *Server) peerUI(w http.ResponseWriter, r *http.Request) {
 	p, ok := session.PeerFrom(r.Context())
 	if !ok {
@@ -36,6 +36,10 @@ func (s *Server) peerUI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, ok := s.cfg.Apps.App(appID)
+	if p.Relation == session.Self && (!ok || s.cfg.PairedUI == nil || !s.cfg.PairedUI(p, a.Manifest)) {
+		sol.WriteError(w, sol.Errorf("forbidden", "app unavailable to this device"))
+		return
+	}
 	if !ok || a.Manifest.UI == "" {
 		sol.WriteError(w, sol.Errorf("not_found", "that app has no UI here"))
 		return

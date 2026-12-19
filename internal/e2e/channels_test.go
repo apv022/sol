@@ -64,7 +64,7 @@ func appTar(t *testing.T, version string, extra ...tarFile) []byte {
 	zw := gzip.NewWriter(&buf)
 	w := tar.NewWriter(zw)
 	files := append([]tarFile{
-		{"app.json", `{"id":"demo","name":"Demo","version":"` + version + `","exec":"run","ui":"/","scopes":["people"]}`},
+		{"app.json", `{"id":"demo","name":"Demo","version":"` + version + `","exec":"run","ui":"/","paired_ui":true,"scopes":["people"]}`},
 		{"run", "#!/bin/sh\nexec \"$CHANNEL_TEST_BINARY\" -test.run '^TestChannelDemoProcess$'\n"},
 		{"VERSION", version},
 	}, extra...)
