@@ -1,0 +1,13 @@
+[Unit]
+Description=Sol netlab: regular resolv.conf, hosts and hostname (lab VM only)
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target systemd-resolved.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/qa-netlab-etc.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
