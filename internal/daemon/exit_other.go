@@ -1,20 +1,40 @@
-//go:build !linux || !sol_exit_lab
+//go:build !linux
 
 package daemon
 
 import (
-	"context"
-	"net/http"
+	"errors"
+	"net/netip"
 
-	"github.com/apv022/sol/sdk/go/sol"
+	"github.com/apv022/sol/internal/transport"
+	"golang.zx2c4.com/wireguard/tun"
 )
 
-type exitState struct{}
+// Internet via Anchor has a verified OS layer only on Linux so far (exit_linux.go).
 
-func exitActions() []sol.ActionSpec         { return nil }
-func (*Daemon) registerExit(*http.ServeMux) {}
-func (*Daemon) changeExit(context.Context, string, string, bool) (any, error) {
-	return nil, sol.Errorf("not_implemented", "Internet exit unavailable")
+func newExitClientOS(*Daemon) ExitClientOS {
+	return exitUnavailable("not built for this operating system yet")
 }
+func newExitAnchorOS(*Daemon) ExitAnchorOS {
+	return exitUnavailable("not built for this operating system yet")
+}
+func exitStartPlatform(ExitClientOS, ExitAnchorOS) {}
 
-func labNamespace() bool { return false }
+// exitUnavailable is the layer of a platform without a verified exit path.
+type exitUnavailable string
+
+func (u exitUnavailable) Available() string        { return string(u) }
+func (u exitUnavailable) Guard(netip.Prefix) error { return errors.New(string(u)) }
+func (u exitUnavailable) Guarded() (bool, error)   { return false, nil }
+func (u exitUnavailable) Open(transport.ExitAssignment) (tun.Device, error) {
+	return nil, errors.New(string(u))
+}
+func (u exitUnavailable) Switch(transport.ExitAssignment) error { return errors.New(string(u)) }
+func (u exitUnavailable) Health() string                        { return string(u) }
+func (u exitUnavailable) Close() error                          { return nil }
+func (u exitUnavailable) Unguard() error                        { return nil }
+func (u exitUnavailable) CheckHomeLAN([]netip.Prefix) error     { return errors.New(string(u)) }
+func (u exitUnavailable) Cleanup() error                        { return nil }
+func (u exitUnavailable) Serve(int, transport.ExitAssignment) (tun.Device, func() error, error) {
+	return nil, nil, errors.New(string(u))
+}

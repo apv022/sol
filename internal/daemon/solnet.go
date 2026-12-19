@@ -92,7 +92,6 @@ type solnetService struct {
 // solnetStatus is sol.solnet.status: whether this device opted in, how it routes, and the
 // directory.
 type solnetStatus struct {
-	ExitLab       bool   `json:"exit_lab,omitempty"`
 	DNSAction     string `json:"dns_action,omitempty"`
 	Authorization string `json:"authorization,omitempty"`
 	Enabled       bool   `json:"enabled"`
@@ -119,6 +118,9 @@ type solnetStatus struct {
 	// entries.
 	Services []solnetService `json:"services"`
 	Devices  []solnetDevice  `json:"devices"`
+
+	// Exit is Internet via Anchor on this device (exit_core.go).
+	Exit exitStatus `json:"exit"`
 }
 
 // solnetPrefix is the personal /48: fd + 40 bits of a domain-separated hash of the person.
@@ -170,7 +172,7 @@ func (d *Daemon) solnetStatus() solnetStatus {
 	d.trMu.Lock()
 	enabled, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
-	status := solnetStatus{ExitLab: labNamespace(), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
+	status := solnetStatus{Exit: d.exitStatusNow(false), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
 		Devices: []solnetDevice{}}
 	if !enabled {
 		return status
