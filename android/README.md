@@ -61,7 +61,7 @@ To add a person, open People, Add a person and let them scan your QR code, or sc
 
 ## Using it
 
-- **Apps on the home screen.** Long-press Sol's icon for Files, Notes, Tasks and Calendar, or
+- **Apps on the home screen.** Choose **Apps → Long-press shortcuts** to order this device’s menu, or
   open the Apps page in Sol and add any app to the home screen. Each app opens full screen in
   its own entry in the recent apps list.
 - **Notifications.** Things that need you (a file someone sent, an approval an agent is waiting
@@ -94,8 +94,8 @@ network resolvers. Normal internet traffic does not use a Sol exit node.
 ### Permissions
 
 Notes asks for microphone access when you start recording a voice memo. You can
-deny it and keep editing notes. Only the local Notes page can request audio capture
-through Sol’s WebView. Camera capture is disabled.
+deny it and keep editing notes. Local apps declaring `microphone` need one-use approval and Android recording permission.
+Use **Apps → Revoke microphone and file access** to stop recording and cancel pending requests. Camera capture is disabled.
 
 Internet; foreground service and notifications (the running notification and the Inbox
 notifications above); network state (to notice Wi-Fi/cellular switches); calendar, only if you
@@ -266,8 +266,7 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   unchanged, pruned after a day) and opened in the system viewer through `OpenProvider`
   (`content://app.sol.open/...`, read-only, per-intent grant). The same URL opens once per 4 s.
 - **Page bridge** `window.SolAndroid` (answers only while the top page is a local Sol origin):
-  - `SolAndroid.shareFile(url, mime, name)` → Files only ("Share to another app…"): `SharePolicy`
-    accepts it only from the page at `files.localhost:7777` and only for one same-origin
+  - Use the [SDK](../design/API.md#android-client-capabilities) `shareFile(url, mime, name)` from a user gesture in a local app declaring `share-file`. The older direct bridge is for Files compatibility. Both require one-use approval for one same-origin
     `/raw?path=…` URL (optionally `v`, `download=1`; no other host, path, parameter or earlier
     version). The shell fetches just that file into `cache/share/<id>/<name>` (at most 256 MB, one
     copy at a time, a copy no newer share replaced is dropped after an hour or at the next
@@ -305,9 +304,8 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   Sol tab bar, and Back at the app's start goes to the home screen. It shares the window code
   with the Sol app (`SolWeb`: edge to edge, sign-in, downloads, file picker, the bridge) and
   starts the node if it is not running. Before Sol is set up it opens the Sol app instead.
-- **Launcher shortcuts**: long-pressing Sol's icon lists the node's apps (Files, Notes, Tasks,
-  Calendar first; from `libsol.so apps --json`, refreshed when the node starts and when apps
-  change), and any app can be pinned to the home screen (`addToHomeScreen`). Both go through
+- **Launcher shortcuts**: long-pressing Sol's icon lists local UI apps by device pin order,
+  then name and ID. Saved order participates in cache invalidation on reopen, and any app can be pinned to the home screen (`addToHomeScreen`). Both go through
   `ShortcutActivity`, a windowless trampoline: the launcher starts shortcuts with `CLEAR_TASK`,
   which would otherwise restart an app that is already open. Icons are the node's
   `http://<app>.localhost:7777/_sol/icon-192.png` (cached in `files/icons/`), or a drawn square
@@ -319,7 +317,7 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   have Approve and Deny, notices Dismiss (`InboxReceiver` runs `libsol.so inbox approve|deny|dismiss
   <id>`; a failure stays on the notification). An item answered anywhere else (another device, the
   web UI) cancels its notification; ids already notified are kept (the last 500), so nothing
-  notifies twice. Tapping an approval opens Sol's Inbox, a notice its app. Things that happened
+  notifies twice. Tapping an approval opens Sol's Inbox. A notice resolves at tap time to the local app or a bound, signer-checked Android launcher. Invalid or revoked targets fall back to Inbox. Things that happened
   while the phone was offline are notified once it reconnects and syncs. Android 13+ asks for the
   notification permission when the Sol app opens.
 - **Calendars in the phone's calendar apps** (off until turned on; AOSP framework only: no Google

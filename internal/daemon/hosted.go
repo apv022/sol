@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,7 @@ func (d *Daemon) pairedURL(app, device string) string {
 // Do not infer eligibility from a channel subscription or a shared port.
 func (d *Daemon) allowPairedUI(p session.Peer, m *sol.Manifest) bool {
 	device := identity.ID(p.Device)
-	if p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(device) || !declaresPairedUI(m) {
+	if AndroidShell() || runtime.GOOS == "android" || p.Relation != session.Self || !p.Person.Equal(d.Keyring.Person()) || !d.listedSibling(device) || !declaresPairedUI(m) {
 		return false
 	}
 	_, ok := d.Host.Dir(m.ID)

@@ -129,3 +129,5 @@ void ('theme ok');
   assert.equal(box.querySelector('a').style.getPropertyValue('--i'), '3');
   assert.equal(box.querySelector('b').style.getPropertyValue('--sw'), '#e8a100');
 }
+
+assert.equal(sol.shareFile("/raw?path=item", "text/plain", "item"), false);

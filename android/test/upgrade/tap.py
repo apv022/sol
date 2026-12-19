@@ -13,11 +13,14 @@ for attempt in range(15):
     root = ET.fromstring(xml)
     texts = [n.get('text','') for n in root.iter('node')]
     print(texts)
-    if 'Sol' not in texts:
+    if not any('Sol' in text for text in texts):
         continue
     for node in root.iter('node'):
         package = node.get('package')
-        if settings:
+        if sys.argv[1] == 'audio':
+            if package != 'com.android.permissioncontroller' or not node.get('resource-id','').endswith(':id/permission_allow_foreground_only_button'):
+                continue
+        elif settings:
             if package != 'com.android.settings' or node.get('class') != 'android.widget.Switch' or node.get('checked') != 'false':
                 continue
         elif package != 'com.android.packageinstaller' or node.get('text','').lower() not in ('update','install'):

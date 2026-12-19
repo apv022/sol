@@ -208,6 +208,10 @@ public class ConnectActivity extends Activity {
             String name = manifest.optString("name", appId);
             col.addView(text(getString(R.string.connect_as, name, appId, caller), 14, false));
             List<String> lines = new ArrayList<>();
+            JSONObject updates = manifest.optJSONObject("updates");
+            if (updates != null) lines.add("APK updates from signing channel " + updates.optString("publisher"));
+            JSONArray androidFeatures = manifest.optJSONArray("android");
+            if (androidFeatures != null) lines.add("Android features requested: " + androidFeatures);
             JSONArray sc = manifest.optJSONArray("scopes");
             for (int i = 0; sc != null && i < sc.length(); i++) lines.add(scopeWords(sc.optString(i)));
             JSONArray reads = manifest.optJSONArray("reads");

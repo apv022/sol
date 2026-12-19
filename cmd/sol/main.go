@@ -315,6 +315,7 @@ func run(args []string) error {
 		defer stop()
 		return b.Run(ctx, apphost.EnvFromOS())
 	}
+	notice := fs.String("android-target", "", "inbox: resolve an Android notification by inbox ID")
 	inviteJoin := fs.Bool("join", false, "invite: a join link (add a device of mine) instead of a pair link")
 	inviteAnon := fs.Bool("anonymous", false, "invite: an anonymous link (only the onion; they become an anonymous contact); people set: Tor only, both ways")
 	buddy := fs.Bool("buddy", false, "people set: every transport (the default for a contact)")
@@ -511,6 +512,16 @@ func run(args []string) error {
 		fmt.Printf("Renewed %s until %s\n", a.Name, a.Expires.Local().Format("2006-01-02 15:04"))
 		return nil
 	case "inbox":
+		if *notice != "" {
+			if strings.ContainsAny(*notice, "/\\") || *notice == "." || *notice == ".." {
+				return errors.New("invalid notice")
+			}
+			var target json.RawMessage
+			if err := c.Do(ctx, "GET", "/admin/v1/inbox/"+url.PathEscape(*notice)+"/android", nil, &target); err != nil {
+				return err
+			}
+			return printJSON(target)
+		}
 		var items []sol.InboxItem
 		if err := c.Do(ctx, "GET", "/admin/v1/inbox", nil, &items); err != nil {
 			return err

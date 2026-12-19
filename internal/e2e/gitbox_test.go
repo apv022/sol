@@ -93,7 +93,7 @@ func TestHostedGitbox(t *testing.T) {
 		seq++
 		sum := sha256.Sum256(data)
 		r := identity.Release{Seq: seq, App: "git", Version: ver, Time: uint64(time.Now().Unix()), Notes: notes, Artifacts: []identity.Artifact{{Platform: sold.ThisPlatform, Kind: identity.KindSolApp, SHA256: sum[:], Size: uint64(len(data))}}}
-		if ver == "0.3.2" {
+		if ver == "0.3.1" && notes != "migration" {
 			upgrade = data
 			r.Artifacts[0].Mirrors = []string{mirror.URL + "/gitbox"}
 			close(ready)
@@ -101,7 +101,7 @@ func TestHostedGitbox(t *testing.T) {
 			must(dev.Upload(ctx, "/admin/v1/channels/blobs", bytes.NewReader(data), nil))
 		}
 		must(r.Sign(key.Private()))
-		if ver == "0.3.2" {
+		if ver == "0.3.1" && notes != "migration" {
 			bad := r
 			bad.Notes = "forged"
 			if err := dev.Do(ctx, "POST", "/admin/v1/channels/hosted", map[string]any{"name": "testgit", "record": bad.Marshal()}, nil); err == nil {
@@ -171,8 +171,12 @@ func TestHostedGitbox(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(unpack, name))
 			must(err)
 			if name == "app.json" {
-				data = bytes.Replace(data, []byte("0.3.0"), []byte(v), 1)
-				data = bytes.Replace(data, []byte("{"), []byte(`{"paired_ui":true,`), 1)
+				var m map[string]any
+				must(json.Unmarshal(data, &m))
+				m["version"] = v
+				m["paired_ui"] = true
+				data, err = json.Marshal(m)
+				must(err)
 			}
 			if broken && name == "ritbox" {
 				data = []byte("#!/bin/sh\nexit 1\n")
@@ -189,12 +193,26 @@ func TestHostedGitbox(t *testing.T) {
 	if a := discover(); a.Offer != nil || !strings.Contains(a.Progress, "backup") {
 		t.Fatalf("migration: %+v", a)
 	}
-	publish("0.3.2", "Sol-No-Data-Change-From: 0.3.0", candidate("0.3.2", false))
+	next := candidate("0.3.1", false)
+	if file := os.Getenv("SOL_GITBOX_UPGRADE"); file != "" {
+		next, err = os.ReadFile(file)
+		must(err)
+		root, err := channels.Unpack(bytes.NewReader(next), filepath.Join(t.TempDir(), "next"))
+		must(err)
+		manifest, err := os.ReadFile(filepath.Join(root, "app.json"))
+		must(err)
+		if !bytes.Contains(manifest, []byte(`"paired_ui"`)) || !bytes.Contains(manifest, []byte(`"updates"`)) {
+			t.Fatal("missing declared capabilities")
+		}
+		unpack = root
+		t.Logf("exact Gitbox upgrade %x", sha256.Sum256(next))
+	}
+	publish("0.3.1", "Sol-No-Data-Change-From: 0.3.0", next)
 	waitRelease()
 	api, err := sold.Connect(client.Dir())
 	must(err)
 	endpoint := "/admin/v1/devices/" + host.DeviceID() + "/channel-apps"
-	choice := map[string]any{"app": "git", "channel": offer.Channel, "seq": seq, "target": host.DeviceID(), "from": "0.3.0", "to": "0.3.2", "update": true}
+	choice := map[string]any{"app": "git", "channel": offer.Channel, "seq": seq, "target": host.DeviceID(), "from": "0.3.0", "to": "0.3.1", "update": true}
 	if err := api.Do(ctx, "POST", endpoint, choice, nil); errCode(err) != "forbidden" {
 		t.Fatalf("non-admin: %v", err)
 	}
@@ -216,7 +234,7 @@ func TestHostedGitbox(t *testing.T) {
 	if err := api.Do(ctx, "POST", endpoint, choice, nil); err == nil {
 		t.Fatal("wrong version accepted")
 	}
-	choice["to"] = "0.3.2"
+	choice["to"] = "0.3.1"
 	browser("update")
 	// Simulate concurrent retries after losing the HTTP result.
 	results := make(chan error, 2)
@@ -236,15 +254,15 @@ func TestHostedGitbox(t *testing.T) {
 	close(resume)
 	waitSession(t, client, host)
 	waitSession(t, host, client)
-	eventually(t, "healthy", func() bool { a := discover(); return a.Version == "0.3.2" && strings.HasPrefix(a.Progress, "Healthy") })
+	eventually(t, "healthy", func() bool { a := discover(); return a.Version == "0.3.1" && strings.HasPrefix(a.Progress, "Healthy") })
 	if downloads.Load() != 1 {
 		t.Fatalf("downloads: %d", downloads.Load())
 	}
 	browser("reopen")
-	publish("0.3.3", "Sol-No-Data-Change-From: 0.3.2", candidate("0.3.3", true))
+	publish("0.3.3", "Sol-No-Data-Change-From: 0.3.1", candidate("0.3.3", true))
 	waitRelease()
 	must(api.Do(ctx, "POST", endpoint, discover().Offer, nil))
-	eventually(t, "verified rollback", func() bool { a := discover(); return a.Version == "0.3.2" && strings.Contains(a.Progress, "restored") })
+	eventually(t, "verified rollback", func() bool { a := discover(); return a.Version == "0.3.1" && strings.Contains(a.Progress, "restored") })
 	if code, b := ui(t, client, label, "GET", "/orchard/commit/"+hash, "", "", nil); code != 200 || !strings.Contains(b, "Synthetic commit") {
 		t.Fatal("commit lost")
 	}

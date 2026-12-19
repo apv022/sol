@@ -5,8 +5,8 @@ final class NoticePolicy {
         return enabled && (!sync || age <= limit);
     }
 
-    static boolean chat(boolean approval, String app, String from, String device, String id) {
-        return !approval && "raygent".equals(app) && from.isEmpty() && !device.isEmpty()
-                && id.matches("[a-zA-Z0-9_.-]{1,128}") && !".".equals(id) && !"..".equals(id);
+    static boolean bound(String pkg, String resolved, String cert, String installed) {
+        return !pkg.isEmpty() && !"app.sol".equals(pkg) && pkg.equals(resolved)
+                && cert.matches("[0-9a-f]{64}") && cert.equals(installed);
     }
 }

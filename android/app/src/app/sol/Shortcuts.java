@@ -27,14 +27,13 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.Collections;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Sol's apps on the phone's launcher: the dynamic shortcuts on Sol's own icon (long-press: Files,
- * Notes, Tasks, Calendar) and pinned home-screen icons ("Add to home screen"). Both open
+ * Sol's apps on the phone's launcher: the dynamic shortcuts on Sol's own icon (long-press, in device pin order) and pinned home-screen icons ("Add to home screen"). Both open
  * ShortcutActivity with sol-app://&lt;id&gt;, which shows the app in its own task (AppActivity).
  *
  * The app list comes from `libsol.so apps --json` and is kept in preferences, so names and the
@@ -48,8 +47,6 @@ import java.util.Set;
 final class Shortcuts {
     private static final String TAG = "Sol";
     private static final String PREFS = "shortcuts";
-    /** The usual apps first on the long-press menu; the rest follow by name. */
-    private static final List<String> FIRST = java.util.Arrays.asList("files", "notes", "tasks", "calendar");
     private static final int MENU = 4;
 
     private Shortcuts() { }
@@ -91,6 +88,10 @@ final class Shortcuts {
 
     /** The apps with a UI as last listed by the node (from preferences, so it works offline). */
     static List<App> apps(Context c) {
+        return apps(c, pins(c));
+    }
+
+    private static List<App> apps(Context c, MenuPins pins) {
         List<App> out = new ArrayList<>();
         String raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("apps", "[]");
         try {
@@ -103,13 +104,37 @@ final class Shortcuts {
                 out.add(new App(id, name.isEmpty() ? id : name));
             }
         } catch (JSONException ignored) { }
-        Collections.sort(out, (x, y) -> {
-            int i = FIRST.indexOf(x.id), j = FIRST.indexOf(y.id);
-            if (i < 0) i = FIRST.size();
-            if (j < 0) j = FIRST.size();
-            return i != j ? Integer.compare(i, j) : x.name.compareToIgnoreCase(y.name);
-        });
+        out.sort((x, y) -> pins.compare(x.id, x.name, y.id, y.name));
         return out;
+    }
+
+    private static MenuPins pins(Context c) {
+        return new MenuPins(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pins", ""));
+    }
+
+    // The page may request the editor, but only native controls choose an installed ID.
+    static void edit(Activity a) {
+        MenuPins pins = pins(a);
+        List<App> rows = apps(a);
+        String[] labels = new String[rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            App row = rows.get(i);
+            labels[i] = (pins.pinned(row.id) ? "Pinned · " : "") + row.name + " (" + row.id + ")";
+        }
+        new android.app.AlertDialog.Builder(a).setTitle("Long-press shortcuts")
+            .setItems(labels, (dialog, index) -> {
+                App row = rows.get(index);
+                android.content.DialogInterface.OnClickListener save = (d, which) -> {
+                    pins.change(row.id, which == android.content.DialogInterface.BUTTON_POSITIVE);
+                    a.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("pins", pins.save()).apply();
+                    refreshAsync(a);
+                    edit(a);
+                };
+                android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(a).setTitle(row.name)
+                        .setPositiveButton("Pin first", save).setNegativeButton("Cancel", null);
+                if (pins.pinned(row.id)) b.setNeutralButton("Unpin", save);
+                b.show();
+            }).setPositiveButton("Done", null).show();
     }
 
     /** The app's display name, or null when it is not an installed app with a UI. */
@@ -129,13 +154,15 @@ final class Shortcuts {
         try { new JSONArray(json); } catch (JSONException e) { return; }
         SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         sp.edit().putString("apps", json).apply();
-        List<App> apps = apps(c);
+        MenuPins pins = pins(c);
+        List<App> apps = apps(c, pins);
         StringBuilder sig = new StringBuilder();
         for (App a : apps) {
             fetchIcon(c, a.id);
             sig.append(a.id).append('=').append(a.name).append('/').append(ShortcutIcon.fingerprint(new File(iconDir(c), a.id + ".png"))).append(';');
         }
-        if (sig.toString().equals(sp.getString("sig", null))) return;
+        String signature = pins.signature(sig.toString());
+        if (signature.equals(sp.getString("sig", null))) return;
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
         if (sm == null) return;
         List<ShortcutInfo> menu = new ArrayList<>();
@@ -154,8 +181,11 @@ final class Shortcuts {
             for (ShortcutInfo s : sm.getPinnedShortcuts()) {
                 String id = s.getId();
                 if (id.startsWith("host:")) continue; // the host origin reports offline/removal
-                if (ids.contains(id)) update.add(info(c, id, appName(c, id), 0));
-                else gone.add(id);
+                if (ids.contains(id)) {
+                    int rank = 0;
+                    while (!apps.get(rank).id.equals(id)) rank++;
+                    update.add(info(c, id, apps.get(rank).name, rank));
+                } else gone.add(id);
             }
             if (!update.isEmpty()) {
                 List<String> back = new ArrayList<>();
@@ -164,10 +194,16 @@ final class Shortcuts {
                 if (!sm.updateShortcuts(update)) return;
             }
             if (!gone.isEmpty()) sm.disableShortcuts(gone, "This app is no longer in Sol");
-            sp.edit().putString("sig", sig.toString()).apply();
+            sp.edit().putString("sig", signature).apply();
         } catch (RuntimeException e) { // IllegalStateException when rate-limited: try next time
             Log.w(TAG, "shortcuts: " + e.getMessage());
         }
+    }
+
+    /** Retry a late pin edit or rate-limited launcher write after reopening. */
+    static void retryPins(Context c) {
+        String signature = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("sig", "");
+        if (!signature.startsWith(pins(c).signature(""))) refreshAsync(c);
     }
 
     /** refresh on a background thread. */

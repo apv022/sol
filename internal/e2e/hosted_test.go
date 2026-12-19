@@ -47,7 +47,7 @@ func TestHostedAppDirectory(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		files := map[string]string{
-			"app.json": fmt.Sprintf(`{"id":%q,"name":%q,"version":"1.0.0","exec":"run","ui":"/start","paired_ui":%t,"scopes":[]}`, id, id, id == "solcrypt" || id == "demo"),
+			"app.json": fmt.Sprintf(`{"id":%q,"name":%q,"version":"1.0.0","exec":"run","ui":"/start","paired_ui":%t,"android":["microphone","share-file"],"scopes":[]}`, id, id, id == "solcrypt" || id == "demo"),
 			"run":      "#!/bin/sh\nexec \"$CHANNEL_TEST_BINARY\" -test.run '^TestChannelDemoProcess$'\n",
 			"VERSION":  id,
 		}
@@ -73,6 +73,18 @@ func TestHostedAppDirectory(t *testing.T) {
 		return len(apps) == 1 && apps[0].ID == "demo" && apps[0].Running
 	})
 	suffix := fmt.Sprintf(".localhost:%d/start", client.UIPort())
+	t.Run("Android client cannot serve its own local UI", func(t *testing.T) {
+		t.Setenv("SOL_ANDROID_SHELL", "1")
+		var found bool
+		for _, app := range host.Apps() {
+			if app.ID == "demo" && app.Running && len(app.Android) == 2 && app.Android[0] == "microphone" && app.Android[1] == "share-file" {
+				found = true
+			}
+		}
+		if !found || len(list(client)) != 0 || version(host, "demo") == "" {
+			t.Fatal("phone must retain local app without offering it")
+		}
+	})
 	var label string
 	for _, a := range apps {
 		if version(client, a.ID) != "" {

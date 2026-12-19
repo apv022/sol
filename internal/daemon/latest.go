@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,6 +147,10 @@ func selectUpdate(r identity.Release, repo, id, installed, platform string) (ide
 	if CheckPublisher(repo, r) != nil || r.App != id {
 		return identity.Artifact{}, errors.New("untrusted release")
 	}
+	return compatibleUpdate(r, installed, platform)
+}
+
+func compatibleUpdate(r identity.Release, installed, platform string) (identity.Artifact, error) {
 	old, err := versionOrder(installed)
 	if err != nil {
 		return identity.Artifact{}, err
@@ -188,18 +193,26 @@ func (d *Daemon) updateTargets() map[string]string {
 		}
 	}
 	for _, a := range d.Apps() {
-		switch a.ID {
-		case "raychat", "solcrypt", "raygent":
-			if AndroidShell() && a.External {
-				binding, ok := d.Host.External(a.ID)
-				pkg, found := packages[a.Package]
-				if !ok || !found || a.Package != "app."+a.ID || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
-					continue
-				}
-				installed[a.ID] = pkg.Version
-			} else {
-				installed[a.ID] = a.Version
+		m, ok := d.Host.Manifest(a.ID)
+		if !ok || a.ID == "sol" || a.ID == "sol-mobile" {
+			continue
+		}
+		if m.Updates != nil {
+			if !AndroidShell() || !a.External || m.Updates.Format != identity.KindAPK {
+				continue
 			}
+		} else if publisher[a.ID] == "" {
+			continue
+		} // historical, pinned GitHub Latest clients
+		if AndroidShell() {
+			binding, ok := d.Host.External(a.ID)
+			pkg, found := packages[a.Package]
+			if !ok || !found || a.Package == "app.sol" || (m.Updates == nil && a.Package != "app."+a.ID) || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
+				continue
+			}
+			installed[a.ID] = pkg.Version
+		} else {
+			installed[a.ID] = a.Version
 		}
 	}
 	return installed
@@ -214,18 +227,37 @@ func (d *Daemon) lookupUpdate(ctx context.Context, src releaseSource, id, instal
 			repo = "sol-mobile"
 		}
 	}
-	r, err := src.Latest(ctx, repo)
-	if err != nil {
-		row.Status = err.Error()
-		return row, r, identity.Artifact{}
+	var r identity.Release
+	var a identity.Artifact
+	var err error
+	pin := pinFor(repo)
+	if m, ok := d.Host.Manifest(id); ok && m.Updates != nil {
+		pin = m.Updates.Publisher
+		if !AndroidShell() || m.Updates.Format != identity.KindAPK {
+			row.Status = "unsupported app format"
+			return row, r, a
+		}
+		d.chans.fold()
+		key, e := identity.ParseID(pin)
+		var found bool
+		r, found = d.chans.latest(pin, id)
+		if e != nil || !found || r.App != id || r.VerifyFrom(key) != nil {
+			row.Status = "no verified offer from the selected channel"
+			return row, r, a
+		}
+		a, err = compatibleUpdate(r, installed, platform)
+	} else {
+		r, err = src.Latest(ctx, repo)
+		if err == nil {
+			a, err = selectUpdate(r, repo, id, installed, platform)
+		}
 	}
-	a, err := selectUpdate(r, repo, id, installed, platform)
 	if err != nil {
 		row.Status = err.Error()
 		return row, r, a
 	}
-	if b, ok := d.chans.binding(id); ok && (b.Channel != pinFor(repo) || r.Seq <= b.Seq) {
-		row.Status = "channel or sequence conflict"
+	if b, ok := d.chans.binding(id); ok && (b.Channel != pin || r.Seq <= b.Seq || b.Kind != a.Kind) {
+		row.Status = "channel, format or sequence conflict"
 		return row, r, a
 	}
 	digest := sha256.Sum256(r.Marshal())
@@ -237,10 +269,16 @@ func (d *Daemon) checkLatest(ctx context.Context, src releaseSource) []updateRow
 	targets := d.updateTargets()
 	var rows []updateRow
 	var wg sync.WaitGroup
-	for _, id := range []string{"sol", "raygent", "raychat", "solcrypt"} {
-		if _, ok := targets[id]; ok {
-			rows = append(rows, updateRow{ID: id})
+	rows = append(rows, updateRow{ID: "sol"})
+	var ids []string
+	for id := range targets {
+		if id != "sol" {
+			ids = append(ids, id)
 		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		rows = append(rows, updateRow{ID: id})
 	}
 	for i := range rows {
 		wg.Go(func() { id := rows[i].ID; rows[i], _, _ = d.lookupUpdate(ctx, src, id, targets[id]) })
@@ -268,6 +306,23 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 		return nil, errors.New("installed version changed")
 	}
 	if a.Kind == identity.KindAPK {
+		// Only this verified response may authorize a package handoff.
+		pkg, cert := "app.sol", ""
+		if id != "sol" {
+			b, ok := d.Host.External(id)
+			if !ok || b.Package == "" || b.Cert == "" {
+				return nil, errors.New("app disconnected")
+			}
+			fresh, _, _ := d.lookupUpdate(ctx, src, id, installed)
+			if fresh.Offer != offer {
+				return nil, errors.New("offer changed")
+			}
+			pkg, cert = b.Package, b.Cert
+		}
+		receipt, _ := json.Marshal(map[string]string{"app": id, "package": pkg, "cert": cert, "hash": a.Hash(), "version": r.Version})
+		if err := fsutil.WriteFileAtomic(filepath.Join(d.dir, "android-install.json"), receipt, 0600); err != nil {
+			return nil, err
+		}
 		row.APK = a.Hash()
 		row.Status = "confirm in Android"
 		return row, nil

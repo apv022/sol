@@ -1,4 +1,4 @@
-// Package builtins registers Sol's first-party apps (Files, Notes, Tasks, Calendar, Raygent) with the app host, so the
+// Package builtins registers Sol's first-party apps (Files, Notes, Tasks, Calendar) with the app host, so the
 // sol binary can run them as "builtin:<name>" apps. Each runner talks to the daemon only through
 // the app API, exactly like a third-party app: it builds a sol.Client from the Env the host
 // passes (never from the daemon's internals) and serves on Env.Listen.
@@ -6,6 +6,7 @@ package builtins
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
 	"runtime"
@@ -21,11 +22,27 @@ import (
 // All returns every builtin app by name.
 func All() map[string]apphost.Builtin {
 	return map[string]apphost.Builtin{
-		"files":    {Manifest: files.ManifestJSON, Icons: files.Icons(), Run: runFiles},
-		"notes":    {Manifest: notes.ManifestJSON, Icons: notes.Icons(), Run: runNotes},
+		"files":    {Manifest: legacyAndroid(files.ManifestJSON, "share-file"), Icons: files.Icons(), Run: runFiles},
+		"notes":    {Manifest: legacyAndroid(notes.ManifestJSON, "microphone"), Icons: notes.Icons(), Run: runNotes},
 		"tasks":    {Manifest: tasks.ManifestJSON, Icons: tasks.Icons(), Run: runTasks},
 		"calendar": {Manifest: calendar.ManifestJSON, Icons: calendar.Icons(), Run: runCalendar},
 	}
+}
+
+// legacyAndroid supplies a declaration at packaging time only for older
+// bundled sources. An explicit declaration (even an empty one) wins. No
+// permissions are granted here. Retire when both upstream manifests opt in.
+func legacyAndroid(raw []byte, feature string) []byte {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields == nil || fields["android"] != nil {
+		return raw
+	}
+	fields["android"], _ = json.Marshal([]string{feature})
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // logf is the apps' diagnostics sink: stderr, which the host forwards to its log.

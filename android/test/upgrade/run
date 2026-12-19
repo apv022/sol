@@ -51,3 +51,9 @@ adb shell am instrument -e digest "$hash" app.sol.review/.Upgrade
 python3 tap.py installer
 timeout 90 bash -c 'until adb shell dumpsys package app.sol | grep -F "versionName=0.3.19-beta.2"; do sleep 2; done'
 adb shell am start -W -n app.sol/.MainActivity
+adb shell am instrument -w app.sol.review/.Upgrade >take.log &
+recorder=$!
+python3 tap.py audio
+wait "$recorder"
+cat take.log
+grep -F 'take=returned with' take.log

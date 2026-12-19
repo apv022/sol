@@ -186,6 +186,7 @@ final class SolWeb {
     /** Creates the WebView (hidden until show) behind anything already in root. */
     void build() {
         if (web != null) return;
+        ClientAccess.register(this);
         web = new WebView(act);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setVisibility(View.INVISIBLE);
@@ -222,7 +223,7 @@ final class SolWeb {
             }
 
             @Override
-            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { finishMicrophone(false); pageUrl = url; }
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { navigation++; recCtx = null; capturing = false; finishMicrophone(false); pageUrl = url; }
 
             @Override
             public void doUpdateVisitedHistory(WebView v, String url, boolean reload) { pageUrl = url; }
@@ -239,24 +240,41 @@ final class SolWeb {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
+            public boolean onJsPrompt(WebView v, String url, String message, String data, android.webkit.JsPromptResult result) {
+                // Unlike JavascriptInterface, WebChromeClient supplies the calling frame URL.
+                if (!"sol.share-file.v1".equals(message)) return false;
+                String id = DeviceAccess.app(url, NodeService.PORT);
+                boolean accepted = false;
+                if (id != null && id.equals(DeviceAccess.app(v.getUrl(), NodeService.PORT))
+                        && data != null && data.length() < 16384) {
+                    try {
+                        org.json.JSONObject file = new org.json.JSONObject(data);
+                        accepted = requestShare(id, file.getString("url"), file.optString("mime"), file.optString("name"));
+                    } catch (org.json.JSONException invalid) { /* deny */ }
+                }
+                result.confirm(accepted ? "queued" : "denied");
+                return true;
+            }
+
+            @Override
             public void onPermissionRequest(PermissionRequest request) {
-                if (microphonePrompt || !canRecord(request)) {
+                if (microphone != null || microphonePrompt || !canRecord(request)) {
                     request.deny();
                     return;
                 }
                 microphone = request;
-                if (act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    finishMicrophone(true);
-                    return;
-                }
-                microphonePrompt = true;
-                try {
-                    act.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-                } catch (RuntimeException e) {
-                    microphonePrompt = false;
-                    finishMicrophone(false);
-                }
+                consent("microphone", "Record audio", false, () -> {
+                    if (microphone != request) return;
+                    if (!canRecord(request)) { finishMicrophone(false); return; }
+                    if (act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                            == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        finishMicrophone(true);
+                        return;
+                    }
+                    microphonePrompt = true;
+                    try { act.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC); }
+                    catch (RuntimeException e) { microphonePrompt = false; finishMicrophone(false); }
+                }, () -> { if (microphone == request) finishMicrophone(false); });
             }
 
             @Override
@@ -338,6 +356,7 @@ final class SolWeb {
         recorder = null;
         finishMicrophone(false);
         root.removeView(web);
+        ClientAccess.unregister(this);
         web.destroy();
         web = null;
         pageUrl = null;
@@ -487,9 +506,53 @@ final class SolWeb {
         else atStart.run();
     }
 
+    private boolean capturing;
+    private int navigation;
+    private boolean prompting;
+
+    void revoke() {
+        recCtx = null;
+        finishMicrophone(false);
+        if (capturing && web != null) web.reload();
+        capturing = false;
+    }
+
+    private boolean current(String id, int epoch, int page) {
+        return web != null && web.isShown()
+                && !act.isFinishing() && !act.isDestroyed() && DeviceAccess.current(id, web.getUrl(), NodeService.PORT, epoch, ClientAccess.generation(), page, navigation);
+    }
+
+    private void consent(String feature, String action, boolean privateRecorder, Runnable yes, Runnable no) {
+        String id = DeviceAccess.app(pageUrl, NodeService.PORT);
+        int epoch = ClientAccess.generation(), page = navigation;
+        if (prompting || !current(id, epoch, page)) { no.run(); return; }
+        prompting = true;
+        Runnable deny = () -> { prompting = false; no.run(); };
+        new Thread(() -> {
+            boolean ok = ClientAccess.declared(act, id, feature, privateRecorder);
+            act.runOnUiThread(() -> {
+                if (!ok || !current(id, epoch, page)) { deny.run(); return; }
+                new android.app.AlertDialog.Builder(act).setTitle("Allow " + id + " on this device?")
+                        .setMessage(action).setNegativeButton("Deny", (d, w) -> deny.run())
+                        .setOnCancelListener(d -> deny.run())
+                        .setPositiveButton("Allow once", (d, w) -> {
+                            prompting = false;
+                            if (!current(id, epoch, page)) { no.run(); return; }
+                            // Removal or a declaration change while the dialog was open cancels the request.
+                            new Thread(() -> {
+                                boolean present = ClientAccess.declared(act, id, feature, privateRecorder);
+                                act.runOnUiThread(() -> {
+                                    if (present && current(id, epoch, page)) yes.run(); else no.run();
+                                });
+                            }, "sol-confirm").start();
+                        }).show();
+            });
+        }, "sol-local-consent").start();
+    }
+
     private boolean canRecord(PermissionRequest request) {
         return web != null && !act.isFinishing() && !act.isDestroyed() && web.isShown()
-                && request.getOrigin() != null && NotesAudio.allowed(web.getUrl(),
+                && request.getOrigin() != null && DeviceAccess.microphone(web.getUrl(),
                 request.getOrigin().toString(), NodeService.PORT, request.getResources(),
                 PermissionRequest.RESOURCE_AUDIO_CAPTURE);
     }
@@ -499,6 +562,7 @@ final class SolWeb {
         microphone = null;
         if (request == null) return;
         if (allowed && canRecord(request)) {
+            capturing = true;
             request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
         } else {
             request.deny();
@@ -727,7 +791,9 @@ final class SolWeb {
         @android.webkit.JavascriptInterface
         public boolean recStart(int bitrate, String ctx) {
             if (!notes() || ctx == null || ctx.length() > 4096) return false;
-            act.runOnUiThread(() -> SolWeb.this.recStart(bitrate, ctx));
+            act.runOnUiThread(() -> consent("microphone", "Record a voice memo, including while the screen is off", true,
+                    () -> SolWeb.this.recStart(bitrate, ctx),
+                    () -> recEvent("sol-recorder", "{\"phase\":\"idle\",\"error\":\"denied\"}")));
             return true;
         }
 
@@ -804,11 +870,8 @@ final class SolWeb {
          */
         @android.webkit.JavascriptInterface
         public boolean shareFile(String url, String mime, String name) {
-            String req = local() ? SharePolicy.request(pageUrl, url, NodeService.PORT) : null;
-            if (req == null) return false;
-            String type = SharePolicy.mime(mime), n = SharePolicy.fileName(name);
-            act.runOnUiThread(() -> shareNative(req, type, n));
-            return true;
+            // Compatibility for the original Files client. New callers use the frame-aware SDK.
+            return "files".equals(DeviceAccess.app(pageUrl, NodeService.PORT)) && requestShare("files", url, mime, name);
         }
 
         /**
@@ -861,7 +924,7 @@ final class SolWeb {
         @android.webkit.JavascriptInterface
         public boolean installUpdate(String id, String hash) {
             if (!local() || !ORIGIN_SUFFIX.equals(Uri.parse(pageUrl).getHost())
-                    || id == null || !id.matches("sol|raygent|raychat|solcrypt")
+                    || id == null || !id.matches("[a-z][a-z0-9-]{1,31}")
                     || hash == null || !hash.matches("[0-9a-f]{64}")) return false;
             new Thread(() -> UpdateInstaller.open(act, id, hash), "verified-install").start();
             return true;
@@ -947,8 +1010,22 @@ final class SolWeb {
         }
 
         @android.webkit.JavascriptInterface
+        public void revokeDeviceAccess() {
+            act.runOnUiThread(() -> {
+                if (web != null && web.getUrl() != null && web.getUrl().startsWith(HOME)) ClientAccess.revoke(act);
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void editShortcuts() {
+            act.runOnUiThread(() -> {
+                if (web != null && web.getUrl() != null && web.getUrl().startsWith(HOME)) Shortcuts.edit(act);
+            });
+        }
+
+        @android.webkit.JavascriptInterface
         public boolean addToHomeScreen(String appId, String name) {
-            if (!local() || appId == null || !Shortcuts.validId(appId)) return false;
+            if (!local() || !pageUrl.startsWith(HOME) || !Shortcuts.validId(appId) || Shortcuts.appName(act, appId) == null) return false;
             return Shortcuts.pin(act, appId, name == null || name.trim().isEmpty() ? appId : name.trim());
         }
     }
@@ -1091,6 +1168,19 @@ final class SolWeb {
         }, "sol-open").start();
     }
 
+    private boolean requestShare(String app, String url, String mime, String name) {
+        String req = SharePolicy.request(pageUrl, url, NodeService.PORT, app);
+        if (req == null) return false;
+        String type = SharePolicy.mime(mime), n = SharePolicy.fileName(name);
+        act.runOnUiThread(() -> {
+            if (web == null || !app.equals(DeviceAccess.app(web.getUrl(), NodeService.PORT))) return;
+            consent("share-file", "Share " + n + " via the Android chooser?\n" + req, false,
+                    () -> shareNative(app, req, type, n),
+                    () -> shareEvent("error", 0, 0, "Sharing denied."));
+        });
+        return true;
+    }
+
     private final java.util.concurrent.atomic.AtomicBoolean sharing = new java.util.concurrent.atomic.AtomicBoolean();
 
     /** Tells the Files page how "Share to another app…" is going (see Bridge.shareFile). */
@@ -1110,15 +1200,18 @@ final class SolWeb {
      * SharePolicy.MAX_BYTES), then, and only then, opens the chooser on it. req is a vetted
      * /raw path and query (SharePolicy.request). Nothing is opened on any failure.
      */
-    private void shareNative(String req, String type, String name) {
+    private void shareNative(String app, String req, String type, String name) {
+        int epoch = ClientAccess.generation(), page = navigation;
+        String host = app + ".localhost";
         if (!sharing.compareAndSet(false, true)) { shareEvent("error", 0, 0, "Already preparing a file. Wait for it to finish."); return; }
-        String cookie = CookieManager.getInstance().getCookie("http://" + SharePolicy.FILES_HOST + ":" + NodeService.PORT + "/");
+        String cookie = CookieManager.getInstance().getCookie("http://" + host + ":" + NodeService.PORT + "/");
         new Thread(() -> {
             File tmp = null;
             File dir = null;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + NodeService.PORT + req).openConnection();
-                c.setRequestProperty("Host", SharePolicy.FILES_HOST + ":" + NodeService.PORT);
+                c.setInstanceFollowRedirects(false);
+                c.setRequestProperty("Host", host + ":" + NodeService.PORT);
                 if (cookie != null) c.setRequestProperty("Cookie", cookie);
                 c.setConnectTimeout(10000);
                 c.setReadTimeout(60000);
@@ -1160,6 +1253,7 @@ final class SolWeb {
                 Intent chooser = Intent.createChooser(send, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 act.runOnUiThread(() -> {
                     try {
+                        if (!current(app, epoch, page)) { f.delete(); return; }
                         act.startActivity(chooser);
                         shareEvent("ready", 0, 0, null);
                     } catch (RuntimeException e) {

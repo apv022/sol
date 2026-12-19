@@ -7,7 +7,7 @@ import java.util.Set;
 
 /**
  * What "Share to another app…" may ask of the shell, as pure logic (no Android types, so
- * android/test/run.sh tests it on a plain JDK). Invariants: only the Files app's own page may
+ * android/test/run.sh tests it on a plain JDK). Invariants: only an authorized local app may
  * ask; it may name exactly one file of this node (a same-origin /raw?path=… URL, nothing else:
  * no other path, host, port, scheme or earlier version); the bytes are capped; the MIME type and
  * the file name are made safe before they reach another app.
@@ -15,8 +15,6 @@ import java.util.Set;
 final class SharePolicy {
     private SharePolicy() { }
 
-    /** The Files app's origin host: the only page that may share. */
-    static final String FILES_HOST = "files.localhost";
     /** The most bytes one shared file may take in the app cache. */
     static final long MAX_BYTES = 256L * 1024 * 1024;
     /** A shared copy not replaced by a newer share is deleted after this long. */
@@ -27,7 +25,12 @@ final class SharePolicy {
      * or null when the page may not ask for it. page is the top-level URL of the asking WebView.
      */
     static String request(String page, String url, int port) {
-        if (page == null || url == null) return null;
+        return request(page, url, port, "files");
+    }
+
+    static String request(String page, String url, int port, String id) {
+        if (id == null || !id.equals(DeviceAccess.app(page, port)) || url == null || url.length() > 8192
+                || url.indexOf('\\') >= 0 || url.contains("\r") || url.contains("\n")) return null;
         URL p, u;
         try {
             p = new URL(page);
@@ -35,7 +38,7 @@ final class SharePolicy {
         } catch (MalformedURLException e) {
             return null;
         }
-        if (!isFiles(p, port) || !isFiles(u, port) || u.getUserInfo() != null || u.getRef() != null) return null;
+        if (!id.equals(DeviceAccess.app(u.toExternalForm(), port)) || u.getUserInfo() != null || u.getRef() != null) return null;
         if (!"/raw".equals(u.getPath()) || u.getQuery() == null) return null;
         Set<String> seen = new HashSet<>();
         for (String kv : u.getQuery().split("&", -1)) {
@@ -51,10 +54,6 @@ final class SharePolicy {
             }
         }
         return seen.contains("path") ? u.getPath() + "?" + u.getQuery() : null;
-    }
-
-    private static boolean isFiles(URL u, int port) {
-        return "http".equals(u.getProtocol()) && FILES_HOST.equals(u.getHost()) && u.getPort() == port;
     }
 
     /** A plain type/subtype (parameters dropped), else application/octet-stream. */
@@ -85,7 +84,7 @@ final class SharePolicy {
     static String failure(int status) {
         if (status == 0) return "Sol is not running. Open Sol and try again.";
         if (status == 404 || status == 410) return "That file is no longer there.";
-        if (status == 401 || status == 403) return "Sol would not give this file to the Files app.";
+        if (status == 401 || status == 403) return "Sol would not give this file to this app.";
         if (status == 416) return "That file is empty or changed. Try again.";
         if (status >= 500) return "This file is not available right now. The device that has it may be offline. Try again when it is back.";
         return "Could not fetch the file (status " + status + ").";

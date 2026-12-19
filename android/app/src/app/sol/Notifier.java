@@ -204,17 +204,9 @@ final class Notifier {
         String channel = channel(c, appName == null ? null : app, appName);
         String body = problem != null ? problem : it.optString("body", "");
         if (body.isEmpty() && approval && !it.optString("agent", "").isEmpty()) body = "An agent is asking.";
-        Intent open = approval || appName == null
-                ? new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_URL, SolWeb.HOME + "#/inbox")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                : AppActivity.intent(c, app, appName);
-        String thread = it.optString("thread", "");
-        if (NoticePolicy.chat(approval, app, it.optString("from", ""), it.optString("device", ""), thread)) {
-            Intent chat = new Intent().setClassName("app.raygent", "app.raygent.MainActivity")
-                    .setAction("app.raygent.CHAT." + id).putExtra("chat", thread)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (chat.resolveActivity(c.getPackageManager()) != null) open = chat;
-        }
+        // Identity includes the entire inbox ID, even if request-code hashes collide.
+        Intent open = new Intent(c, NoticeActivity.class).setAction("app.sol.NOTICE." + id)
+                .putExtra("notice", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         int code = id.hashCode();
         Notification.Builder b = new Notification.Builder(c, channel)
                 .setSmallIcon(R.drawable.ic_notification)

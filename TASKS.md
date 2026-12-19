@@ -1,11 +1,19 @@
 # TASKS.md
 
 ## Conformance and release checks
+- [ ] Validate the four reviewed module commits as a single tuple. On a disposable KVM guest verify signed beta handoff and a started Notes service take across background and return. Save retry and prompt cancellation have separate tests.
 - [ ] Validate upgrade from a locally signed beta via Android system confirmation on a disposable accelerated runner.
 
 - [x] Validate the exact existing entry on Bob’s wide subscription regardless of share notification order. Still require both feed and person events.
 - [x] Require reusable platform CI on the release SHA before signing. App dispatches cannot advance pins. Stage all reviewed app revisions together in a normal Sol commit after validating the tuple.
 - [ ] Confirm macOS, Linux and Windows results against the exact SDK and app set.
+
+## Android SDK and installed channels
+
+- [x] [SDK contract](design/API.md#android-client-capabilities) and [three-device checks](design/SDK_CHECKS.md). Scope notification taps to the verified binding, order launcher shortcuts by local pins and authorize microphone and export per local app and operation. Keep legacy bundled declarations only until the apps supply them.
+- [x] Validate declared update methods and retain the chosen channel and format. Require matching package, installed signer and verified offer for Android handoff. Keep manual installs unbound and automatic upgrades off on new channel installs.
+- [ ] Exercise Android system confirmation, launcher ordering, notice taps, capture, export and revoke on a working disposable Android system. Build and host tests alone cannot confirm OS behavior.
+- [ ] After a declared Gitbox build is publicly usable, test migration and retire the exact old manifest exception. Verify publisher-signed offers separately from release provenance.
 
 ## Native Apps on paired devices
 

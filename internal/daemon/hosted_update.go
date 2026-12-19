@@ -146,7 +146,7 @@ func (d *Daemon) runHostedUpdate(p session.Peer, c pairedAppChoice, admin bool) 
 			return errors.New("approval or release changed")
 		}
 		if next != nil {
-			if next.Exec != m.Exec || next.UI != m.UI || next.PairedUI != m.PairedUI || !slices.Equal(next.Scopes, m.Scopes) || !slices.Equal(next.Reads, m.Reads) || !slices.Equal(next.Folders, m.Folders) || !slices.Equal(next.RunsOn, m.RunsOn) {
+			if !slices.Equal(next.Android, m.Android) || next.Exec != m.Exec || next.UI != m.UI || next.PairedUI != m.PairedUI || !slices.Equal(next.Scopes, m.Scopes) || !slices.Equal(next.Reads, m.Reads) || !slices.Equal(next.Folders, m.Folders) || !slices.Equal(next.RunsOn, m.RunsOn) {
 				return errors.New("review permissions locally")
 			}
 			d.hostedProgress(c.App, "Restarting", true)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/apv022/sol/internal/daemon"
 	"github.com/apv022/sol/sdk/go/cliupdate"
+	"github.com/apv022/sol/sdk/go/sol"
 )
 
 func updateCmd(args []string) error {
@@ -40,10 +41,11 @@ func updateCmd(args []string) error {
 	if *app == "" {
 		return cliupdate.Run(ctx, "sol", daemon.Version, args, os.Stdout)
 	}
-	switch *app {
-	case "raygent", "raychat", "solcrypt":
-	default:
-		return errors.New("use sol update for built-ins, or sol do sol.apps.updates for followed channels")
+	if *app == "sol" || !sol.ValidAppID(*app) {
+		return errors.New("select an installed app")
+	}
+	if os.Getenv("SOL_AGENT_KEY") != "" || os.Getenv("SOL_APP_TOKEN") != "" {
+		return errors.New("run from a local administrator shell")
 	}
 	c, err := daemon.ConnectLocal(*dir)
 	if err != nil {
@@ -81,7 +83,33 @@ func updateCmd(args []string) error {
 		fmt.Println("Updated local Sol app", r.ID, "to", r.Available)
 		return nil
 	}
-	return fmt.Errorf("%s is not installed in this local Sol", *app)
+	id := *app
+	var installed []daemon.AppInfo
+	if err = c.Do(ctx, "GET", "/admin/v1/apps", nil, &installed); err != nil {
+		return err
+	}
+	for _, a := range installed {
+		if a.ID != id {
+			continue
+		}
+		if a.External {
+			return errors.New("use the connected app's installer")
+		}
+		mode := "apply"
+		if *check {
+			mode = "check"
+		}
+		var result daemon.InstalledUpdateResult
+		if err = c.Do(ctx, "POST", "/admin/v1/updates/installed/"+id, daemon.InstalledUpdateRequest{Version: a.Version, Channel: a.Channel, Mode: mode}, &result); err != nil {
+			return err
+		}
+		if result.Status == "skipped" {
+			return errors.New(result.Detail)
+		}
+		fmt.Println(strings.TrimSpace(id + " " + result.Status + " " + result.Detail))
+		return nil
+	}
+	return fmt.Errorf("%s is not installed in this local Sol", id)
 }
 
 // updateApps takes one local inventory and gives each independent update

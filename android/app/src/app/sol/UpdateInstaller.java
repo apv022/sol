@@ -20,8 +20,17 @@ final class UpdateInstaller {
     static synchronized boolean snapshot(Activity activity) {
         PackageManager pm = activity.getPackageManager();
         org.json.JSONObject versions = new org.json.JSONObject();
-        for (String id : new String[]{"raygent", "raychat", "solcrypt"}) {
-            String pkg = "app." + id;
+        org.json.JSONArray apps;
+        try {
+            String[] r = NodeService.cli(activity, "apps", "--json");
+            if (!"0".equals(r[0])) return false;
+            apps = new org.json.JSONArray(r[1]);
+        } catch (Exception e) { return false; }
+        for (int i = 0; i < apps.length(); i++) {
+            org.json.JSONObject app = apps.optJSONObject(i);
+            if (app == null || !app.optBoolean("external")) continue;
+            String pkg = app.optString("package");
+            if (pkg.isEmpty() || pkg.equals(activity.getPackageName())) continue;
             try {
                 String name = pm.getPackageInfo(pkg, 0).versionName;
                 if (name != null) versions.put(pkg, new org.json.JSONObject()
@@ -47,6 +56,14 @@ final class UpdateInstaller {
     @SuppressWarnings("deprecation")
     static void open(Activity activity, String id, String hash) {
         try {
+            File receipt = new File(NodeService.dataDir(activity), "android-install.json");
+            org.json.JSONObject stage = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(receipt.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            if (!id.equals(stage.getString("app")) || !hash.equals(stage.getString("hash"))) throw new SecurityException();
+            String pkg = stage.getString("package");
+            if (id.equals("sol") != pkg.equals(activity.getPackageName())) throw new SecurityException();
+            if (!id.equals("sol") && !stage.getString("cert").equals(ConnectActivity.certOf(activity.getPackageManager(), pkg)))
+                throw new SecurityException();
             File source = new File(NodeService.dataDir(activity), "channels/blobs/" + hash);
             File apk = OpenProvider.file(activity, OpenProvider.key(hash), id + ".apk");
             apk.getParentFile().mkdirs();
@@ -60,13 +77,12 @@ final class UpdateInstaller {
             StringBuilder actual = new StringBuilder();
             for (byte b : digest.digest()) actual.append(String.format("%02x", b));
             if (!hash.equals(actual.toString())) throw new SecurityException();
-            String pkg = "app." + id;
             PackageManager pm = activity.getPackageManager();
             PackageInfo installed = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
             PackageInfo next = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
-            if (next == null || !pkg.equals(next.packageName) || next.versionCode <= installed.versionCode
-                    || next.signatures == null || next.signatures.length == 0
-                    || !Arrays.equals(next.signatures, installed.signatures)) throw new SecurityException();
+            if (next == null || !ApkPolicy.upgrade(pkg, stage.getString("version"), installed.versionCode,
+                    installed.signatures, next.packageName, next.versionName, next.versionCode, next.signatures))
+                throw new SecurityException();
             try (ZipFile archive = new ZipFile(apk)) {
                 boolean nativeCode = archive.stream().anyMatch(e -> e.getName().startsWith("lib/"));
                 if (nativeCode && Arrays.stream(Build.SUPPORTED_ABIS).noneMatch(abi ->

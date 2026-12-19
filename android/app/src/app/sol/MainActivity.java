@@ -130,6 +130,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (NodeService.isReady()) Shortcuts.retryPins(this);
+    }
+
+    @Override
     protected void onDestroy() {
         unregisterReceiver(readyReceiver);
         sw.destroy();

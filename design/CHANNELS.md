@@ -50,7 +50,7 @@ No app store server and no account: the channel is a key, and the releases are s
   - Android `apk`: the shell downloads and checks it, then hands it to `PackageInstaller`. Sol
     needs `REQUEST_INSTALL_PACKAGES`; the first install asks the person; later updates of apps Sol
     installed can skip the prompt on Android 12+ (`USER_ACTION_NOT_REQUIRED`), otherwise one tap.
-  - Policy per app: `auto` (default for desktop apps), `ask` (default for Android apps: an Inbox
+  - Policy per app: `auto` (explicit opt-in for desktop apps, new installs default to `off`), `ask` (default for Android apps: an Inbox
     item "Raypass 0.2.0 is ready", with Update), or `off`. Updates never run while the app is
     in the middle of a call it reported as busy.
 - **Agent first.** `sol.apps.follow`, `sol.apps.channels`, `sol.apps.available` (from followed

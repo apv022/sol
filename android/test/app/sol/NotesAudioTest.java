@@ -3,7 +3,7 @@ package app.sol;
 public final class NotesAudioTest {
     private static final String NOTES = "http://notes.localhost:7777";
     private static void check(boolean want, String page, String origin, String... resources) {
-        if (want != NotesAudio.allowed(page, origin, 7777, resources, "audio"))
+        if (want != (NotesAudio.page(page, 7777) && DeviceAccess.microphone(page, origin, 7777, resources, "audio")))
             throw new AssertionError("unexpected microphone permission");
     }
 

@@ -594,7 +594,7 @@ v0.3.0's gitbox-linux-amd64.sol-app.tar (release SHA-256
 `29c93dbfb9278c846f0a282014c474007b9550e705572af2ce7d49bc6f3fba2b`).
 Run `go test -race -count=1 -v ./internal/e2e -run TestHostedGitbox`.
 The test builds a private synthetic history and uses disposable channel
-keys. The later candidates reuse the executable and explicitly declare paired_ui, change the
+keys. Set `SOL_GITBOX_UPGRADE` to an independently built 0.3.1 bundle to test the real replacement. Otherwise synthetic candidates reuse the executable and explicitly declare paired_ui, change the
 manifest version or deliberately fail to launch. They are test artifacts only.
 
 Optional `SOL_GITBOX_BROWSER` names a test driver executable called with
@@ -603,3 +603,49 @@ follow Gitbox · Homelab in the sidebar, then orchard and its commit. For
 update, click Update on Homelab, wait for Downloading and close the browser.
 For reopen, start a fresh profile, verify Healthy and repeat the commit
 check. The Go harness holds the mirror until the update step returns.
+
+### Android client capabilities
+
+An optional manifest array `android` requests individual client features.
+Old manifests get no new access. These declarations confer no background
+authority and do not change hosting, channel trust or Android permissions.
+
+* `notice-thread` is for an Android APK registered through CONNECT. A tap
+  re-reads the open inbox record, same-owner sender membership and local
+  app binding. Sol verifies the installed signer and targets only the bound
+  package's launcher. Extras `sol.app`, `sol.device` and `sol.thread` are
+  separate identifiers. Thread is an opaque ASCII token of 1–128 letters,
+  digits, dots, underscores or dashes, excluding dot and dot-dot. Verify
+  access in the receiving app. Android intent extras are never credentials.
+  The current Raygent client still needs its legacy chat extra.
+* `microphone` requests foreground WebView audio capture at an installed
+  local app origin. Android RECORD_AUDIO and one-use native consent are
+  both required. Notes owns its private native recorder and upload format.
+* `share-file` requests a user-confirmed Android chooser for one file.
+  The app serves GET /raw?path=… on its own local origin. No redirects,
+  remote URLs or other origins. Call `shareFile(url,mime,name)` from `sdk/js/sol.js` in a user gesture
+  on the top page. A true return means queued for review only.
+
+Sol Home can revoke ongoing capture and pending consent. File handoff
+cannot recall bytes already delivered to a chosen recipient. Hosted pages
+and Shared Services cannot request these local bridges. Legacy defaults
+apply only to the bundled Notes and Files implementations.
+
+### Installed update source
+
+An optional manifest object `updates` describes the existing Sol channel
+protocol. Example for a signed computer bundle:
+
+    {"updates":{"method":"sol-channel","format":"sol-app","publisher":"install"}}
+
+The app ID comes from the enclosing manifest. The platform comes from the
+signed artifact. `install` binds to the exact followed signing key selected
+at channel installation. It grants nothing to a manually copied directory.
+An exact public channel ID may be used instead. APKs registered through
+CONNECT must use format `apk` and an exact channel ID. Display that publisher
+during connection. The installed package and signer come from Android.
+Neither a web page nor a manifest may supply an executable update command,
+package destination, arbitrary release URL or replacement key. A source
+change needs explicit removal and installation. The existing legacy catalog
+continues to serve clients without declarations. Computer hosting excludes
+Android, including the emulator shell. Running local phone apps is separate.

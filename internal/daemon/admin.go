@@ -103,6 +103,7 @@ type Storage struct {
 
 // AppInfo is one row of GET /admin/v1/apps (sol apps).
 type AppInfo struct {
+	Android []string `json:"android,omitempty"` // Local Android UI capabilities.
 	apphost.Status
 	URL string `json:"url,omitempty"`
 	// Icon is the manifest's icon; for an external app a kit glyph name or the URL of the icon
@@ -204,6 +205,9 @@ func (d *Daemon) appInfo(s apphost.Status) AppInfo {
 			a.URL = strings.TrimSuffix(a.URL, "/") + m.UI
 		}
 		a.Icon, a.Description = m.Icon, m.Description
+		if _, installed := d.Host.Dir(s.ID); installed && s.UI && m.UI != "" && !slices.Contains(m.Scopes, "raypass-v1") {
+			a.Android = m.Android
+		}
 		if m.Scopes != nil {
 			a.Scopes = m.Scopes
 		}
@@ -532,6 +536,13 @@ func (d *Daemon) adminHandler() http.Handler {
 		}
 		d.chans.installMu.Lock()
 		defer d.chans.installMu.Unlock()
+		m, err := sol.LoadManifest(filepath.Join(b.Dir, "app.json"))
+		if err != nil {
+			return nil, err
+		}
+		if _, bound := d.chans.binding(m.ID); bound {
+			return nil, sol.Errorf("conflict", "use the pinned channel to update this app or remove it before changing source")
+		}
 		return d.Host.Install(b.Dir)
 	})
 	j("POST /admin/v1/apps/external", "apps.external", func(r *http.Request) (any, error) {
@@ -556,7 +567,13 @@ func (d *Daemon) adminHandler() http.Handler {
 	j("POST /admin/v1/apps/{id}/remove", "apps.remove", func(r *http.Request) (any, error) {
 		d.chans.installMu.Lock()
 		defer d.chans.installMu.Unlock()
-		return nil, d.Host.Remove(r.PathValue("id"))
+		id := r.PathValue("id")
+		if err := d.Host.Remove(id); err != nil {
+			return nil, err
+		}
+		// An immediate reinstall must not inherit a former install's publisher.
+		d.chans.binding(id)
+		return nil, nil
 	})
 	j("POST /admin/v1/apps/{id}/restart", "apps.restart", func(r *http.Request) (any, error) {
 		return nil, d.Host.Restart(r.PathValue("id"))
@@ -728,6 +745,12 @@ func (d *Daemon) adminHandler() http.Handler {
 	})
 
 	// Inbox.
+	j("GET /admin/v1/inbox/{id}/android", "", func(r *http.Request) (any, error) {
+		if err := tokenOnly(r); err != nil {
+			return nil, err
+		}
+		return d.androidNotice(r.PathValue("id"))
+	})
 	j("GET /admin/v1/inbox", "", func(r *http.Request) (any, error) { return d.API.InboxItems(), nil })
 	answer := func(approve bool) func(r *http.Request) (any, error) {
 		return func(r *http.Request) (any, error) {

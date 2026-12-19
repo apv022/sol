@@ -679,6 +679,15 @@ func (cs *chanState) Channels() []FollowedChannel {
 	return out
 }
 
+// A manual directory has no channel binding. Only the selected signed channel
+// supplies the publisher behind the install placeholder.
+func bundleSource(m *sol.Manifest, channel string) error {
+	if u := m.Updates; u != nil && (u.Method != "sol-channel" || u.Format != identity.KindSolApp || u.Publisher != "install" && u.Publisher != channel) {
+		return sol.Errorf("forbidden", "manifest does not match the selected publisher and format")
+	}
+	return nil
+}
+
 // pickArtifact chooses what this device installs from r: the sol-app for ThisPlatform.
 func pickArtifact(r identity.Release) (identity.Artifact, bool) {
 	for _, a := range r.Artifacts {
@@ -831,11 +840,8 @@ func (cs *chanState) installExpected(ctx context.Context, app, channel string, s
 	if dry {
 		return map[string]any{"dry_run": true, "would_install": app, "version": r.Version, "channel": identity.ID(r.Channel.Ref()), "size": art.Size}, nil
 	}
-	if seq != 0 {
-		// Reviewing a specific release does not authorize future releases.
-		return cs.applyRelease(ctx, r, art, nil, "", false, PolicyOff)
-	}
-	return cs.apply(ctx, r, art, nil)
+	// A one-time install does not authorize future releases.
+	return cs.applyRelease(ctx, r, art, nil, "", false, PolicyOff)
 }
 
 // noBuild explains why r has nothing this device can install.
@@ -1002,6 +1008,15 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": its app.json says version "+m.Version+", the release "+r.Version)
 	case strings.HasPrefix(m.Exec, "builtin:") || strings.HasPrefix(m.Exec, "external"):
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": an app from a channel brings its own executable")
+	}
+	if err := bundleSource(m, identity.ID(r.Channel.Ref())); err != nil {
+		return nil, err
+	}
+	if prev != nil {
+		old, ok := cs.d.Host.Manifest(r.App)
+		if !ok || prev.Kind != identity.KindSolApp || prev.Channel != identity.ID(r.Channel.Ref()) || bundleSource(old, prev.Channel) != nil || (old.Updates != nil && (m.Updates == nil || *old.Updates != *m.Updates)) {
+			return nil, sol.Errorf("forbidden", "installed update source changed")
+		}
 	}
 	if err := cs.d.Host.Validate(m, root); err != nil {
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": "+err.Error())
@@ -1210,7 +1225,7 @@ func (cs *chanState) react() {
 }
 
 // bindExternal pins, for an Android app connected to Sol that a followed channel offers as an
-// APK, the one channel that does (trust on first use, as for an install), so its updates show.
+// APK, the declared channel. A unique offer for a legacy client only enables notices.
 func (cs *chanState) bindExternal() {
 	for _, a := range cs.d.Host.Status() {
 		bd, ok := cs.d.Host.External(a.ID)
@@ -1220,9 +1235,16 @@ func (cs *chanState) bindExternal() {
 		if _, bound := cs.binding(a.ID); bound {
 			continue
 		}
+		m, present := cs.d.Host.Manifest(a.ID)
+		if !present {
+			continue
+		}
 		cs.mu.Lock()
 		var offers []identity.Release
 		for _, ch := range cs.followedLocked() {
+			if m.Updates != nil && m.Updates.Publisher != ch {
+				continue
+			}
 			if r, ok := cs.releases[ch][a.ID]; ok && hasAPK(r) {
 				offers = append(offers, r)
 			}

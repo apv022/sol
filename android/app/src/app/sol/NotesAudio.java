@@ -6,11 +6,4 @@ final class NotesAudio {
     static boolean page(String page, int port) {
         return page != null && page.startsWith("http://notes.localhost:" + port + "/");
     }
-
-    static boolean allowed(String page, String origin, int port, String[] resources, String audio) {
-        String notes = "http://notes.localhost:" + port;
-        return page != null && page.startsWith(notes + "/")
-                && (notes.equals(origin) || (notes + "/").equals(origin))
-                && resources.length == 1 && audio.equals(resources[0]);
-    }
 }

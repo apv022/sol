@@ -26,3 +26,20 @@ func TestRaygentIsNotBundled(t *testing.T) {
 		t.Fatal("raygent is bundled")
 	}
 }
+
+func TestAndroidDeclarations(t *testing.T) {
+	for id, b := range All() {
+		m, err := sol.ParseManifest(b.Manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		feature := map[string]string{"notes": "microphone", "files": "share-file"}[id]
+		if feature != "" && (len(m.Android) != 1 || m.Android[0] != feature) {
+			t.Fatal(id, m.Android)
+		}
+	}
+	disabled := []byte(`{"android":[]}`)
+	if string(legacyAndroid(disabled, "microphone")) != string(disabled) {
+		t.Fatal("explicit opt-out overridden")
+	}
+}

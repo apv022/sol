@@ -49,6 +49,9 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 	cs := d.chans
 	cs.fold()
 	b, bound := cs.binding(id)
+	if m.Updates != nil && (!bound || bundleSource(m, b.Channel) != nil) {
+		return skipInstalled("install from the declared signed channel")
+	}
 	if b.Channel != req.Channel || bound && (b.Version != m.Version || b.Kind != identity.KindSolApp) {
 		return none, errors.New("installation or publisher changed")
 	}
@@ -77,7 +80,7 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 	} else {
 		// Only the local updater may use its existing embedded publisher
 		// catalog. Hosted updates require a followed, bound Sol channel.
-		if src == nil {
+		if src == nil || m.Updates != nil {
 			return skipInstalled("no trusted offer from a followed channel")
 		}
 		if _, supported := d.updateTargets()[id]; !supported || pinFor(id) == "" {
@@ -139,7 +142,7 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 				return errors.New("channel offer changed")
 			}
 		}
-		if candidate != nil && (!slices.Equal(m.Scopes, candidate.Scopes) || !slices.Equal(m.Reads, candidate.Reads) || !slices.Equal(m.Folders, candidate.Folders)) {
+		if candidate != nil && (!slices.Equal(m.Android, candidate.Android) || !slices.Equal(m.Scopes, candidate.Scopes) || !slices.Equal(m.Reads, candidate.Reads) || !slices.Equal(m.Folders, candidate.Folders)) {
 			return errors.New("permissions changed, review this app separately")
 		}
 		return nil

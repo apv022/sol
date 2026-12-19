@@ -308,3 +308,9 @@ export function applyVars(root) {
   add('icon', { href: '/_sol/icon.svg', type: 'image/svg+xml' });
   try { globalThis.navigator?.serviceWorker?.register('/_sol/sw.js', { scope: '/' }).catch(() => {}); } catch { /* ignore */ }
 })();
+
+/** Ask Android to review a single same-app export. A true result only means queued. */
+export function shareFile(url, mime, name) {
+  if (window !== window.top || !window.SolAndroid?.isApp?.() || !navigator.userActivation?.isActive) return false;
+  return window.prompt('sol.share-file.v1', JSON.stringify({url, mime, name})) === 'queued';
+}
