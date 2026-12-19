@@ -64,7 +64,7 @@ func appTar(t *testing.T, version string, extra ...tarFile) []byte {
 	zw := gzip.NewWriter(&buf)
 	w := tar.NewWriter(zw)
 	files := append([]tarFile{
-		{"app.json", `{"id":"demo","name":"Demo","version":"` + version + `","exec":"run","ui":"/","scopes":["people"]}`},
+		{"app.json", `{"id":"demo","name":"Demo","version":"` + version + `","exec":"run","ui":"/","paired_ui":true,"scopes":["people"]}`},
 		{"run", "#!/bin/sh\nexec \"$CHANNEL_TEST_BINARY\" -test.run '^TestChannelDemoProcess$'\n"},
 		{"VERSION", version},
 	}, extra...)
@@ -145,6 +145,10 @@ func TestChannelDemoProcess(t *testing.T) {
 			return
 		}
 		fmt.Fprint(w, caller.Device)
+	})
+	mux.HandleFunc("GET /start", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/landing", http.StatusFound) })
+	mux.HandleFunc("GET /escape", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "//example.invalid/", http.StatusFound)
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		v, _ := os.ReadFile("VERSION")

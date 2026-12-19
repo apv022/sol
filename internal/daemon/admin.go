@@ -200,6 +200,9 @@ func (d *Daemon) appInfo(s apphost.Status) AppInfo {
 		a.URL = apphost.AppURL(s.ID, d.UIPort())
 	}
 	if m, ok := d.Host.Manifest(s.ID); ok {
+		if m.PairedUI && appapi.SafeLanding(m.UI) && a.URL != "" {
+			a.URL = strings.TrimSuffix(a.URL, "/") + m.UI
+		}
 		a.Icon, a.Description = m.Icon, m.Description
 		if m.Scopes != nil {
 			a.Scopes = m.Scopes
@@ -233,6 +236,11 @@ func (d *Daemon) appChanged(id string) {
 		return
 	}
 	defer d.menuChanged()
+	// Only a change signal goes to the owner's connected devices. They
+	// must rediscover what the host currently authorizes for them.
+	if d.Sessions != nil && d.ctx.Err() == nil {
+		go d.notifyPairedApps()
+	}
 	for _, s := range d.Host.Status() {
 		if s.ID == id {
 			d.emit(EvApp, d.appInfo(s))
@@ -636,6 +644,9 @@ func (d *Daemon) adminHandler() http.Handler {
 			return nil, err
 		}
 		return map[string]any{"app": rec.App, "version": rec.Version, "seq": rec.Seq, "channel": identity.ID(rec.Channel.Ref())}, nil
+	})
+	j("GET /admin/v1/devices/{device}/hosted-apps", "", func(r *http.Request) (any, error) {
+		return d.queryPairedApps(r.Context(), r.PathValue("device"), nil, true)
 	})
 	j("GET /admin/v1/devices/{device}/channel-apps/status", "", func(r *http.Request) (any, error) {
 		return d.pairedApps(r.Context(), r.PathValue("device"), &pairedAppChoice{Status: true})

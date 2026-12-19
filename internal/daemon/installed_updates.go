@@ -152,7 +152,7 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 		prev = &prior
 		manual = ""
 	}
-	if _, err := cs.applyChecked(ctx, r, art, prev, manual, false, PolicyOff, guard); err != nil {
+	if _, err := cs.applyChecked(ctx, r, art, prev, manual, false, PolicyOff, guard, nil); err != nil {
 		return none, err
 	}
 	return InstalledUpdateResult{"updated", r.Version}, nil

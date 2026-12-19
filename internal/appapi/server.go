@@ -77,6 +77,8 @@ type Config struct {
 	Appearance func() []byte
 	Node       Node
 	Apps       Apps
+	// PairedUI authorizes a verified sibling for this exact installed UI.
+	PairedUI func(session.Peer, *sol.Manifest) bool
 	// DataDir holds the inbox (inbox.json, 0600, written atomically).
 	DataDir string
 	// Admin serves /admin/ to callers holding the admin token (the CLI); nil refuses.

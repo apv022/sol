@@ -561,6 +561,9 @@ func TestSolnetSiblingServices(t *testing.T) {
 	if x != "ready" || len(s) != 1 || s[0].Port != port || !s[0].HTTP || s[0].Name != "studio" {
 		t.Fatal(x, s)
 	}
+	if raw, err := act(b, "sol.apps.hosted", map[string]string{"device": a.DeviceID()}); err != nil || strings.Contains(string(raw), "studio") {
+		t.Fatalf("ordinary service entered Apps: %s %v", raw, err)
+	}
 	// Simulate system routing without split DNS. Exercise ordinary browser
 	// redirect handling with a literal IP and only the isolated TUN as dialer.
 	_, addr := self(t, a)

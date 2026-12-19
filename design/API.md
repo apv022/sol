@@ -535,3 +535,63 @@ can still return offers without status. Matching installed channel offers may
 include process state and a previous version kept locally. Neither field
 authorizes rollback or establishes application-level health. Channel sync
 does not authorize remote replacement of Sol itself.
+
+### Hosted native UIs and updates
+
+Apps groups native installations by manifest ID. A location (This device or
+“Gitbox · Homelab”) selects one independent data set. Remember that exact
+device, require a choice on ambiguity and never fail over. Local platform
+integrations are optional. An Anchor is optional too. Shared Services keep
+their own login and never supply Apps entries. Storing a project in SolDrive
+does not register its editor.
+
+An installed external process declares `paired_ui: true` and an absolute
+local UI path. Gitbox (git, ritbox) is supported before this declaration.
+`sol.apps.hosted` discovers only eligible installations over a current
+same-person device session. Recheck on every UI request. Preserve the
+authenticated caller, isolate origins and reject internal routes. Content
+sharing is independent. Never forward to a user-selected URL or port.
+
+Hosted Gitbox updates require an existing trusted followed Sol channel,
+a specific newer signed platform release, existing admin or exact grant,
+unchanged permissions and signed confirmation of no data migration from
+the installed version. The first line of signed release notes must be
+`Sol-No-Data-Change-From: <version>`. Publishers must test rollback first.
+Schema changes require a separate verified backup/restore procedure.
+The host owns the job and reports progress and health after reconnection.
+No automatic updates or device administration are implied.
+
+Acceptance checklist: browse a private synthetic Gitbox commit from the
+launcher without a client install, verify location persistence, offline,
+revocation, forbidden requests, landing paths and Shared Services separation.
+Exercise signed update, duplicate, disconnect, health failure and rollback.
+Repeat on Android hardware before claiming device support.
+
+Use `sol.apps.update-hosted` with device, channel, seq (decimal string),
+from and to from the hosted offer. Dry run checks that exact offer without
+consuming the grant. The host accepts only a current admin device or an
+unexpired single-use approval for that device and release. Closing the
+browser or losing the session does not cancel accepted work. Reopen Apps or
+refresh to read status. Job status is in memory for the daemon lifetime.
+Installed version and the previous release are on disk. Host power loss
+during replacement is outside this guarantee.
+
+Host Sol version and channel count are read-only. They cannot establish
+that a core update is available. There is no remote Sol update action.
+
+### Disposable Gitbox check
+
+On Linux amd64, set `SOL_GITBOX_TAR` to the absolute path of Gitbox
+v0.3.0's gitbox-linux-amd64.sol-app.tar (release SHA-256
+`29c93dbfb9278c846f0a282014c474007b9550e705572af2ce7d49bc6f3fba2b`).
+Run `go test -race -count=1 -v ./internal/e2e -run TestHostedGitbox`.
+The test builds a private synthetic history and uses disposable channel
+keys. The later candidates reuse the executable and change the manifest
+version or deliberately fail to launch. They are test artifacts only.
+
+Optional `SOL_GITBOX_BROWSER` names a test driver executable called with
+the client launcher URL, step and commit hash. For browse, open #/apps,
+follow Gitbox · Homelab in the sidebar, then orchard and its commit. For
+update, click Update on Homelab, wait for Downloading and close the browser.
+For reopen, start a fresh profile, verify Healthy and repeat the commit
+check. The Go harness holds the mirror until the update step returns.

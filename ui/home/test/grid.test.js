@@ -69,3 +69,37 @@ test('the sidebar lists the Android app too', () => {
   render(el, sideApp(raypass, {}));
   assert.equal(el.querySelector('[data-act]'), null);
 });
+
+import { instances, instanceControls } from '../grid.js';
+import { servicePanel } from '../solnet.js';
+
+test('one native Gitbox card, remembered location, separate Shared Services and app update', () => {
+  const host = {id:'abc', name:'Homelab', online:true, reachable:true, host:'homelab-0123456789abcdef.sol'};
+  const remote = {id:'git', name:'Gitbox', running:true, url:'http://git.0123456789abcdef.paired-app.localhost:7777/', version:'0.3.0',
+    offer:{from:'0.3.0',to:'0.3.1',seq:2,channel:'publisher'}};
+  const local = {id:'git', name:'Gitbox', url:'http://git.localhost:7777/'};
+  const hosts = new Map([[host.id,{rows:[remote]}]]);
+  const group = (here, saved) => instances(here,[host],hosts,() => saved);
+  const el = document.createElement('div');
+  const apps = group([],null);
+  render(el,html`${apps.map(a => sideApp(a))}${apps.map(instanceControls)}`);
+  assert.equal(el.querySelectorAll('.side-app').length,1);
+  assert.equal(el.querySelector('.side-app').textContent.trim(),'Gitbox · Homelab');
+  assert.equal(el.querySelector('.side-app').href,remote.url);
+  assert.equal(el.querySelector('[data-act="update-instance"]').textContent,'Update on Homelab');
+  assert.ok(!el.textContent.includes('Sol update'));
+  assert.equal(group([local],null).length,1);
+  assert.equal(group([local],null)[0].url,'#/apps');
+  assert.equal(group([local],'local')[0].url,local.url);
+  assert.equal(group([local],host.id)[0].url,remote.url);
+  host.online=false;
+  assert.equal(group([local],host.id)[0].url,'');
+  assert.equal(group([local],host.id)[0].status,'Offline');
+  hosts.clear();
+  assert.equal(group([local],host.id)[0].url,'#/apps');
+  host.online=true;
+  render(el, servicePanel(host,{enabled:true,devices:[host],routing:'system',resolver:'systemd-resolved'},
+    {state:'ready',services:[{name:'editor',port:3690,http:true}]}));
+  assert.equal(el.querySelector('a').href,'http://' + host.host + ':3690/');
+  assert.equal(el.querySelector('.side-app'),null);
+});

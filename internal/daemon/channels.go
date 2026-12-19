@@ -141,6 +141,7 @@ type AvailableApp struct {
 	Installable bool `json:"installable"`
 	// Installed is the version installed here ("" when it is not).
 	Installed string `json:"installed,omitempty"`
+	Landing   string `json:"landing,omitempty"`
 	OwnerUI   bool   `json:"owner_ui,omitempty"`
 	URL       string `json:"url,omitempty"`
 }
@@ -929,12 +930,12 @@ func (cs *chanState) applyManual(ctx context.Context, r identity.Release, art id
 }
 
 func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string) (any, error) {
-	return cs.applyChecked(ctx, r, art, prev, manual, preview, initialPolicy, nil)
+	return cs.applyChecked(ctx, r, art, prev, manual, preview, initialPolicy, nil, nil)
 }
 
 // applyChecked keeps a bulk update tied to its original installation. Run the
 // guard again after downloading and validating, before touching the old app.
-func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string, guard func(*sol.Manifest) error) (any, error) {
+func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string, guard func(*sol.Manifest) error, install func(string, appBinding, identity.Release) error) (any, error) {
 	cs.installMu.Lock()
 	defer cs.installMu.Unlock()
 	if guard != nil {
@@ -1005,12 +1006,21 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": "+err.Error())
 	}
 	if preview {
-		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders}, nil
+		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders, "paired_ui": m.PairedUI || (m.ID == "git" && m.Exec == "ritbox")}, nil
+	}
+	// A new remote UI declaration requires a deliberate local install.
+	if prev != nil && m.PairedUI {
+		if old, ok := cs.d.Host.Manifest(m.ID); !ok || !old.PairedUI {
+			return nil, sol.Errorf("forbidden", "paired UI access changed, review and install locally")
+		}
 	}
 	if guard != nil {
 		if err := guard(m); err != nil {
 			return nil, err
 		}
+	}
+	if install != nil {
+		return nil, install(root, *prev, r)
 	}
 	// Keep what is installed now for rollback: snapshot first, swap it in once the install
 	// worked.
