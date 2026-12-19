@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,30 @@ func (s source) attestedLatest(ctx context.Context) (offer, error) {
 		return offer{}, errors.New("missing stable tag")
 	}
 	return offer{version: tag[1:]}, nil
+}
+
+// inlineBundle uses the digest-indexed GitHub API instead of relying on
+// temporary blob-storage links. This only supplies evidence. The caller
+// still verifies the artifact, workflow identity and tagged source commit.
+func (s source) inlineBundle(ctx context.Context, path, dest string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return err
+	}
+	endpoint := fmt.Sprintf("repos/apv022/%s/attestations/sha256:%x", s.repo, h.Sum(nil))
+	data, err := s.gh(ctx, "api", endpoint, "--jq", ".attestations[].bundle | select(. != null)")
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 || len(data) > 8<<20 {
+		return errors.New("missing or oversized GitHub attestation bundle")
+	}
+	return os.WriteFile(dest, []byte(data+"\n"), 0600)
 }
 
 func save(ctx context.Context, url, path string, limit int64) error {
@@ -73,6 +98,12 @@ func (s source) attestedBinary(ctx context.Context, v, dir string) (string, erro
 	if name == "raytube" {
 		bundle := filepath.Join(dir, "raytube-linux.sigstore.json")
 		if err = save(ctx, base+filepath.Base(bundle), bundle, 8<<20); err != nil {
+			return "", err
+		}
+		args = append(args, "--bundle", bundle)
+	} else {
+		bundle := filepath.Join(dir, "ares.sigstore.json")
+		if err = s.inlineBundle(ctx, path, bundle); err != nil {
 			return "", err
 		}
 		args = append(args, "--bundle", bundle)
