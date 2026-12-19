@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/internal/session"
@@ -59,18 +61,32 @@ func (d *Daemon) siblingWebsite(w http.ResponseWriter, r *http.Request) {
 		if !ok || ss.Peer().Relation != session.Self || !ss.Peer().Person.Equal(sn.person) {
 			continue
 		}
-		for _, svc := range d.readDirectory(r.Context(), id).Services {
+		start := time.Now()
+		directory := d.readDirectory(r.Context(), id)
+		d.log.Debug("solnet website directory", "state", directory.State, "elapsed_ms", time.Since(start).Milliseconds())
+		for _, svc := range directory.Services {
 			if !svc.HTTP || svc.LocalSite != label {
 				continue
 			}
-			tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			tr := siblingWebsiteTransport(func(ctx context.Context) (net.Conn, error) {
 				if !d.listedSibling(id) {
 					return nil, net.ErrClosed
 				}
 				return sn.stack.Dial(ctx, netip.AddrPortFrom(addr, uint16(svc.Port)))
-			}}
+			}, func(elapsed time.Duration, ok bool) {
+				d.log.Debug("solnet website dial", "connected", ok, "elapsed_ms", elapsed.Milliseconds())
+			})
 			r.Header.Del("Proxy-Authorization")
 			proxy := proxyTo(tr)
+			defaultError := proxy.ErrorHandler
+			proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+				var timeout net.Error
+				if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
+					http.Error(w, "The private service did not respond in time. Try again from Devices.", http.StatusGatewayTimeout)
+					return
+				}
+				defaultError(w, r, err)
+			}
 			proxy.ModifyResponse = func(resp *http.Response) error {
 				cookies := resp.Cookies()
 				resp.Header.Del("Set-Cookie")
@@ -88,6 +104,23 @@ func (d *Daemon) siblingWebsite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.NotFound(w, r)
+}
+
+// Bound setup and time to the first response headers without limiting
+// streamed response bodies or reusing a connection across registrations.
+func siblingWebsiteTransport(dial func(context.Context) (net.Conn, error), observe func(time.Duration, bool)) *http.Transport {
+	return &http.Transport{
+		DisableKeepAlives:     true,
+		ResponseHeaderTimeout: 15 * time.Second,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			start := time.Now()
+			conn, err := dial(ctx)
+			observe(time.Since(start), err == nil)
+			return conn, err
+		},
+	}
 }
 
 // Resolve only the device part here. DNS never causes a peer request, and the
@@ -111,7 +144,10 @@ func (sn *solnetNet) serviceLanding(host string) string {
 	if !ok || !siblingBrowserEnabled() {
 		return ""
 	}
-	for _, svc := range sn.d.readDirectory(sn.d.ctx, id).Services {
+	start := time.Now()
+	directory := sn.d.readDirectory(sn.d.ctx, id)
+	sn.d.log.Debug("solnet website named landing", "state", directory.State, "elapsed_ms", time.Since(start).Milliseconds())
+	for _, svc := range directory.Services {
 		if svc.HTTP && svc.Name == name && svc.LocalSite == websiteLabel(id, svc) {
 			return fmt.Sprintf("http://web.%s.solnet.localhost:%d/", svc.LocalSite, sn.d.UIPort())
 		}
