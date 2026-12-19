@@ -33,6 +33,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
@@ -160,6 +161,7 @@ type Stack struct {
 	conns   map[netip.Addr]map[net.Conn]struct{} // TCP connections on the stack, by remote address
 	host    *host                                // the attached host interface (system mode)
 	flows   flowTable                            // flows the host started (host.go)
+	exit    atomic.Pointer[ExitPort]             // where non-Solnet host packets go (exit_demux.go)
 }
 
 // link is the outbound packet stream to one device.
