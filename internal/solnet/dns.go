@@ -21,6 +21,9 @@ import (
 const (
 	dnsTypeA    = 1
 	dnsTypeAAAA = 28
+	dnsTypeOPT  = 41
+	// ednsUDPSize is the payload size this resolver offers (fits the 1280 MTU).
+	ednsUDPSize = 1232
 	dnsTTL      = 60
 
 	rcodeNoError  = 0
@@ -39,7 +42,14 @@ func (s *Stack) query(h *host, pkt []byte) {
 	sport := binary.BigEndian.Uint16(pkt[40:42])
 	q := append([]byte(nil), pkt[48:]...)
 	go func() {
-		if a := s.answer(q); a != nil && len(a) <= MTU-48 {
+		a := s.answer(q)
+		if a == nil {
+			return
+		}
+		if len(a) > MTU-48 {
+			a = truncated(q, a) // too big for one packet: the client retries over TCP (home.go)
+		}
+		if a != nil {
 			h.write(udpPacket(s.cfg.DNS, s.cfg.Addr, 53, sport, a))
 		}
 	}()
@@ -119,6 +129,21 @@ func (s *Stack) answer(q []byte) []byte {
 	return reply(q, end, rcodeNoError, a16[:])
 }
 
+// truncated cuts an answer to its header and question with TC set (RFC 1035 4.1.1), so the
+// client asks again over TCP; nil if the query cannot be parsed.
+func truncated(q, a []byte) []byte {
+	_, _, end, ok := question(q)
+	if !ok || len(a) < end {
+		return nil
+	}
+	out := append([]byte(nil), a[:end]...)
+	out[2] |= 0x02
+	binary.BigEndian.PutUint16(out[6:8], 0)
+	binary.BigEndian.PutUint16(out[8:10], 0)
+	binary.BigEndian.PutUint16(out[10:12], 0)
+	return out
+}
+
 // question parses a standard query with exactly one question: its name, type, and where the
 // question ends.
 func question(q []byte) (name string, qtype uint16, end int, ok bool) {
@@ -148,18 +173,43 @@ func question(q []byte) (name string, qtype uint16, end int, ok bool) {
 	return strings.Join(labels, "."), binary.BigEndian.Uint16(q[i : i+2]), i + 4, true
 }
 
-// reply answers q (its question ends at end) with rcode and, given an address, one AAAA.
+// reply answers q (its question ends at end) with rcode and, given an address, one AAAA. A
+// query with an EDNS(0) OPT record gets one back (RFC 6891), so resolvers such as
+// systemd-resolved keep their full feature set instead of degrading to plain UDP; a query for a
+// later EDNS version gets BADVERS.
 func reply(q []byte, end int, rcode byte, aaaa []byte) []byte {
+	edns, version := ednsOf(q, end)
+	if edns && version != 0 {
+		rcode, aaaa = 0, nil
+	}
 	out := append([]byte(nil), q[:end]...)
 	out[2] = 0x84 | q[2]&0x01 // QR, AA, and the client's RD
 	out[3] = rcode            // RA 0: this resolver does not recurse
 	binary.BigEndian.PutUint16(out[6:8], 0)
 	binary.BigEndian.PutUint16(out[8:10], 0)
-	binary.BigEndian.PutUint16(out[10:12], 0) // drop any EDNS record the query carried
+	binary.BigEndian.PutUint16(out[10:12], 0)
 	if aaaa != nil {
 		binary.BigEndian.PutUint16(out[6:8], 1)
 		rr := []byte{0xc0, 0x0c, 0, dnsTypeAAAA, 0, 1, 0, 0, 0, dnsTTL, 0, 16}
 		out = append(append(out, rr...), aaaa...)
 	}
+	if edns {
+		binary.BigEndian.PutUint16(out[10:12], 1)
+		var extRcode byte
+		if version != 0 {
+			extRcode = 1 // BADVERS (16): upper bits in the OPT TTL, lower 4 in the header
+		}
+		// root name, type OPT, our UDP payload size, ext-rcode, version 0, flags 0 (no DO), no options
+		out = append(out, 0, 0, dnsTypeOPT, byte(ednsUDPSize>>8), byte(ednsUDPSize&0xff), extRcode, 0, 0, 0, 0, 0)
+	}
 	return out
+}
+
+// ednsOf reports whether q carries an OPT record right after its question (where every
+// resolver puts it) and its EDNS version.
+func ednsOf(q []byte, end int) (bool, byte) {
+	if binary.BigEndian.Uint16(q[10:12]) == 0 || end+11 > len(q) || q[end] != 0 || binary.BigEndian.Uint16(q[end+1:end+3]) != dnsTypeOPT {
+		return false, 0
+	}
+	return true, q[end+6]
 }
