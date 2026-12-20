@@ -32,12 +32,51 @@ final class PhotoPolicy {
         return enabled && grant && (!wifiOnly || wifi);
     }
 
-    static String path(String device, long modified, String name, String hash) {
-        String date = modified > 0 ? DateTimeFormatter.ofPattern("uuuu/MM/dd", Locale.ROOT)
-            .withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(modified)) : "Undated";
-        int dot = name.lastIndexOf('.');
-        String stem = name.substring(0, Math.min(dot, 90)).replaceAll("[^A-Za-z0-9_-]", "_");
-        return "Photos/" + device + "/" + date + "/" + stem + "-" + hash.substring(7, 31)
-            + name.substring(dot).toLowerCase(Locale.ROOT);
+    static final String ALL = "*";
+
+    static boolean noise(String key) {
+        String p = "/" + key.substring(key.indexOf(':')+1).toLowerCase(Locale.ROOT);
+        for (String part : p.split("/")) {
+            if (part.startsWith(".") || part.equals("cache") || part.equals("caches")
+                || part.equals("tmp") || part.equals("thumbnails") || part.endsWith("_cache")
+                || part.endsWith("-cache") || part.equals("appcache")) return true;
+        }
+        return p.contains("/android/data/") || p.contains("/android/obb/");
+    }
+
+    static String label(String key) {
+        String last = new java.io.File(key.substring(key.indexOf(':')+1)).getName();
+        String clean = last.replaceAll("[\\p{Cntrl}\\\\]", " ").trim();
+        return clean.isEmpty() ? "Other photos" : clean;
+    }
+
+    static boolean selected(java.util.Set<String> keys, String actual) {
+        return !actual.isEmpty() && (keys.contains(actual) || (keys.contains(ALL) && !noise(actual)));
+    }
+
+    static String exif(String date, String offset) {
+        if (date==null) return "";
+        try {
+            java.time.LocalDateTime dt = java.time.LocalDateTime.parse(date.trim(),
+                DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss",Locale.ROOT)
+                    .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            if (offset!=null && !offset.trim().isEmpty())
+                return captured(dt.toInstant(ZoneOffset.of(offset.trim())).toEpochMilli());
+            // Camera wall time with no zone. Do not silently attach UTC.
+            return dt.format(DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS",Locale.ROOT));
+        } catch (java.time.DateTimeException badDate) { return ""; }
+    }
+
+    static String captured(long millis) {
+        if (millis <= 0 || millis > 253402300799999L) return "";
+        return DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT)
+            .withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(millis));
+    }
+
+    static String path(String capture, String name, String hash, int collision) {
+        String date = capture.isEmpty() ? "Undated" : capture.replace(':','-');
+        String suffix = collision == 0 ? "" : "-" + collision;
+        return "Photos/" + date + "--" + hash.substring(7) + suffix
+            + name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT);
     }
 }

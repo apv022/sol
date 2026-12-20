@@ -9,9 +9,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.TreeSet;
+import java.util.*;
 
 import static android.Manifest.permission.*;
 
@@ -21,7 +19,7 @@ final class PhotoMedia {
     private static final Uri STORE = MediaStore.Files.getContentUri("external");
     private static final String[] COLUMNS = {
         "_id", "_display_name", "mime_type", "_size", "date_modified",
-        API >= 29 ? "relative_path" : "_data", API >= 29 ? "volume_name" : "bucket_id"
+        API >= 29 ? "relative_path" : "_data", API >= 29 ? "volume_name" : "bucket_id", "datetaken"
     };
 
     static String[] permissions() {
@@ -64,19 +62,19 @@ final class PhotoMedia {
         return path.substring(0, path.lastIndexOf('/') + 1);
     }
 
-    static Cursor query(Context c, String album) {
+    static Cursor query(Context c) {
         String where = "media_type IN (1,3)";
         if (API >= 29) where += " AND is_pending=0";
         if (API >= 30) where += " AND is_trashed=0";
-        String[] args = null;
-        if (album != null && API >= 29) {
-            where += " AND volume_name=? AND relative_path=?";
-            args = album.split(":",2);
-        }
-        return c.getContentResolver().query(STORE,COLUMNS,where,args,"date_modified DESC");
+        return c.getContentResolver().query(STORE,COLUMNS,where,null,"datetaken DESC, _id");
     }
 
     static Uri uri(Cursor row) {
+        if (API >= 29) {
+            String volume = row.getString(6);
+            return ContentUris.withAppendedId(row.getString(2).startsWith("image/") ?
+                MediaStore.Images.Media.getContentUri(volume) : MediaStore.Video.Media.getContentUri(volume),row.getLong(0));
+        }
         Uri base = row.getString(2).startsWith("image/") ?
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
         return ContentUris.withAppendedId(base,row.getLong(0));
@@ -84,6 +82,18 @@ final class PhotoMedia {
 
     static Uri original(Uri uri) {
         return API >= 29 ? MediaStore.setRequireOriginal(uri) : uri;
+    }
+
+    // MediaStore can leave DATE_TAKEN empty for imported JPEGs. Read only
+    // the original capture fields. Never substitute a modification timestamp.
+    static String capture(Context c, Cursor row, Uri doc) throws java.io.IOException {
+        String known = PhotoPolicy.captured(row.getLong(7));
+        if (!known.isEmpty() || !row.getString(2).equals("image/jpeg")) return known;
+        try (java.io.InputStream in = c.getContentResolver().openInputStream(original(doc))) {
+            if (in==null) throw new java.io.IOException();
+            android.media.ExifInterface exif = new android.media.ExifInterface(in);
+            return PhotoPolicy.exif(exif.getAttribute("DateTimeOriginal"),exif.getAttribute("OffsetTimeOriginal"));
+        } catch (java.io.IOException invalidExif) { return ""; }
     }
 
     static boolean unchanged(Context c, Uri uri, String selected, long size, long modified) {
@@ -99,28 +109,69 @@ final class PhotoMedia {
             return;
         }
         new Thread(() -> {
-            TreeSet<String> albums = new TreeSet<>();
+            Map<String,Integer> counts = new TreeMap<>();
             String camera = API >= 29 ? "external_primary:DCIM/Camera/" :
                 android.os.Environment.getExternalStorageDirectory() + "/DCIM/Camera/";
-            try (Cursor rows=query(a,null)) {
+            Set<String> prior = PhotoJob.sources(a);
+            counts.put(camera,0);
+            for (String key : prior) if (!PhotoPolicy.ALL.equals(key)) counts.put(key,0);
+            try (Cursor rows=query(a)) {
                 if (rows == null) throw new IllegalStateException();
                 while (rows.moveToNext()) {
                     String key = album(rows);
-                    if (!key.isEmpty() && !key.equals(camera)) albums.add(key);
+                    if (key.isEmpty() || (PhotoPolicy.noise(key) && !prior.contains(key))
+                            || !PhotoPolicy.accepts(rows.getString(1),rows.getString(2))) continue;
+                    counts.merge(key,1,Integer::sum);
                 }
             } catch (RuntimeException ex) {
                 PhotoJob.prefs(a).edit().putString("message","Could not read albums. Check media access.").apply();
                 return;
             }
-            List<String> keys = new ArrayList<>(albums);
-            keys.add(0,camera);
-            String[] labels=keys.toArray(new String[0]);
-            labels[0]="Camera · DCIM/Camera";
+            List<String> keys = new ArrayList<>(counts.keySet());
+            keys.sort(Comparator.comparingInt((String k) -> k.equals(camera) ? 0 :
+                PhotoPolicy.label(k).equalsIgnoreCase("Screenshots") ? 1 : 2)
+                .thenComparing(PhotoPolicy::label,String.CASE_INSENSITIVE_ORDER));
+            String[] labels = new String[keys.size()];
+            boolean[] checked = new boolean[keys.size()];
+            Set<String> chosen = new HashSet<>(prior);
+            if (chosen.remove(PhotoPolicy.ALL)) chosen.addAll(keys);
+            if (prior.isEmpty()) chosen.add(camera);
+            Map<String,Integer> occurrences = new HashMap<>();
+            for (String key : keys) occurrences.merge(PhotoPolicy.label(key),1,Integer::sum);
+            for (int i=0; i<labels.length; i++) {
+                String key=keys.get(i), label=PhotoPolicy.label(key);
+                if (occurrences.get(label)>1) {
+                    java.io.File parent=new java.io.File(key.substring(key.indexOf(':')+1)).getParentFile();
+                    label += " ("+(parent==null ? "Root" : parent.getName()) +
+                        (API>=29 && !key.startsWith("external_primary:") ? ", external storage" : "") + ")";
+                }
+                labels[i]=label+" · "+counts.get(key);
+                checked[i]=chosen.contains(key);
+            }
             a.runOnUiThread(() -> {
                 if (!valid.getAsBoolean()) return;
-                new AlertDialog.Builder(a).setTitle("Back up one album · " + accessText(a))
-                    .setItems(labels,(dialog,i) -> { if (valid.getAsBoolean()) PhotoJob.select(a,keys.get(i),wifi); })
-                    .setNegativeButton("Cancel",null).show();
+                AlertDialog.Builder picker = new AlertDialog.Builder(a)
+                    .setTitle(prior.contains(PhotoPolicy.ALL) ? "Switch to selected albums" : "Choose backup albums")
+                    .setMultiChoiceItems(labels,checked,(dialog,i,on) -> {
+                        if (on) chosen.add(keys.get(i)); else chosen.remove(keys.get(i));
+                    })
+                    .setPositiveButton("Save",(d,i) -> {
+                        if (!valid.getAsBoolean()) return;
+                        if (chosen.isEmpty()) PhotoJob.off(a);
+                        else PhotoJob.select(a,chosen,wifi);
+                    }).setNegativeButton("Cancel",null);
+                if ((access(a)&3)==3 && originals(a)) {
+                    picker.setNeutralButton("All media…",(d,i) -> {
+                        if (!valid.getAsBoolean()) return;
+                        new AlertDialog.Builder(a).setTitle("Back up all photos and videos?")
+                            .setMessage("Include existing and future supported photos and videos in every accessible album, including downloads and screenshots. Hidden and cache folders are excluded. Originals may include location data. Removing an album later leaves saved files in Sol.")
+                            .setPositiveButton("Back up all",(dialog,which) -> {
+                                if (valid.getAsBoolean() && (access(a)&3)==3 && originals(a))
+                                    PhotoJob.select(a,Collections.singleton(PhotoPolicy.ALL),wifi);
+                            }).setNegativeButton("Cancel",null).show();
+                    });
+                }
+                picker.show();
             });
         },"photo-albums").start();
     }

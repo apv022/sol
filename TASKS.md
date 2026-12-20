@@ -1,4 +1,7 @@
 # TASKS.md
+## Android Photos
+- [x] Keep existing receipts, select multiple albums and offer all accessible media with separate consent. Save new originals directly under Photos with capture time or Undated and the full content hash. Require Photos backup format 2 before importing.
+
 ## Exact-source release CI
 - [x] Signed Latest requires the main push run of ci.yml on the same SHA, including both platform builds, race, WSL2 and govulncheck. Wait for pending checks. Fail on missing, skipped or unsuccessful checks, changed main, or a superseded attempt. Recheck before signing, staging and promotion.
 - [x] Retain serialized releases, owner-only release trigger, fresh source proof, cross-vet, Java, browser, packaging, signing and provenance checks. Include the disposable upgrade workflow before release. A pin commit needs its own main push CI. A token push that triggers no CI cannot qualify. Rerun all jobs if only a subset was retried.
