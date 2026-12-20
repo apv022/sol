@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+
+	dns "github.com/apv022/sol/internal/thirdparty/dnsmessage"
 )
 
 func TestAnswer(t *testing.T) {
@@ -42,5 +44,39 @@ func TestGet(t *testing.T) {
 	}
 	if _, ok := get(v, "exit.missing"); ok {
 		t.Error("missing key found")
+	}
+}
+
+func TestLabEDNS(t *testing.T) {
+	for _, legacy := range []string{"0", "1"} {
+		t.Setenv("EXITPROBE_LEGACY_DNS", legacy)
+		for _, withOPT := range []bool{true, false} {
+			q := dns.Message{Header: dns.Header{ID: 81}, Questions: []dns.Question{{Name: dns.MustNewName("www.lab.test."), Type: dns.TypeAAAA, Class: dns.ClassINET}}}
+			if withOPT {
+				var h dns.ResourceHeader
+				if err := h.SetEDNS0(1400, 0, true); err != nil {
+					t.Fatal(err)
+				}
+				q.Additionals = []dns.Resource{{Header: h, Body: &dns.OPTResource{}}}
+			}
+			packet, err := q.Pack()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, reply := answer(packet)
+			var r dns.Message
+			if err := r.Unpack(reply); err != nil || r.ID != 81 || !r.Response || len(r.Answers) != 1 {
+				t.Fatal("invalid reply", err)
+			}
+			if !withOPT || legacy == "1" {
+				if len(r.Additionals) != 0 {
+					t.Fatal("unexpected OPT")
+				}
+				continue
+			}
+			if len(r.Additionals) != 1 || r.Additionals[0].Header.Type != dns.TypeOPT || !r.Additionals[0].Header.DNSSECAllowed() || r.Additionals[0].Header.Class != 1232 {
+				t.Fatal("missing EDNS(0) response")
+			}
+		}
 	}
 }

@@ -1,0 +1,37 @@
+#!/bin/bash
+set -eu
+grep -qw 'systemd.unit=lab.service' /proc/cmdline || exit 2
+grep -qw 'sol.disposable=1' /proc/cmdline || exit 2
+scenario=split
+if grep -qw 'sol.stress=1' /proc/cmdline; then scenario=stress; fi
+if grep -qw 'sol.legacydns=1' /proc/cmdline; then export EXITPROBE_LEGACY_DNS=1; fi
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C SYSTEMD_PAGER=cat
+mkdir -p /home/user /home/other
+chmod 755 /host /host/bin /host/bin/sol /host/bin/exitprobe /host/bin/sol-netd /home/user /home/other
+chown user:user /home/user
+chown other:other /home/other
+mkdir -p /usr/libexec
+ln -sf /host/bin/sol /usr/bin/sol
+ln -sf /host/bin/sol-netd /usr/libexec/sol-netd
+modprobe tun
+modprobe veth
+# A minimal initramfs may only have the binaries. Fail on UID collisions.
+for pair in dnsmasq:104 tcpdump:105;do
+ user=${pair%:*}; uid=${pair#*:}
+ if ! grep -q "^$user:" /etc/passwd;then
+  ! grep -q "^[^:]*:[^:]*:$uid:" /etc/passwd || exit 1
+  ! grep -q "^[^:]*:[^:]*:$uid:" /etc/group || exit 1
+  echo "$user:x:$uid:$uid::/:/usr/sbin/nologin" >>/etc/passwd
+  echo "$user:x:$uid:" >>/etc/group
+ fi
+done
+for m in bridge nf_tables nft_masq nft_nat nft_fib_inet nft_fib_ipv4 nft_fib_ipv6 nft_ct nft_chain_nat nft_redir nft_reject_inet nf_conntrack; do modprobe "$m" 2>/dev/null || true; done
+for u in 1000 1001; do for unit in sol-netd@.socket sol-managed@.service; do sed "s|/run/sol-netd.sock|/run/sol-netd-$u.sock|" "/etc/systemd/system/$unit" >"/etc/systemd/system/${unit/@/@$u}"; done; done
+mkdir -p /etc/netns
+systemctl daemon-reload
+cd /tmp
+echo START_FIXTURE "$scenario"
+result=0
+SOL_EXIT_DISPOSABLE=1 PATH=/host/bin:$PATH sh /host/managed.sh /host/out/full "$scenario" || result=$?
+echo FIXTURE_RESULT="$result"
+exit "$result"

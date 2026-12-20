@@ -13,6 +13,7 @@
 //	exitprobe pve ADDR         serve a mock Proxmox HTTPS endpoint (self-signed) on ADDR
 //	exitprobe fetch URL        fetch URL (TLS not verified: lab only); print the body or ERR
 //	exitprobe dns SERVER NAME  one AAAA query over UDP to SERVER:53; print the answer or ERR
+//	exitprobe dns-tcp SERVER NAME  same query over TCP
 //	exitprobe get PATH         print one value of the JSON on stdin: "exit.state",
 //	                           "devices[id=ABC].address", "serve.clients#" (array length)
 package main
@@ -205,6 +206,22 @@ func answer(q []byte) (string, []byte) {
 			r.Answers = []dns.Resource{{Header: h, Body: &dns.AResource{A: pub4.As4()}}}
 		case dns.TypeAAAA:
 			r.Answers = []dns.Resource{{Header: h, Body: &dns.AAAAResource{AAAA: pub6.As16()}}}
+		}
+	}
+	// RFC 6891 section 6.1.1. Reply with an empty OPT when the client
+	// advertises EDNS(0). Dropping it can make resolved downgrade the
+	// server and fail a TCP transaction even without any VPN or restart.
+	// Keep the old behavior available for a negative control.
+	if os.Getenv("EXITPROBE_LEGACY_DNS") != "1" {
+		for _, x := range m.Additionals {
+			if x.Header.Type == dns.TypeOPT && x.Header.TTL>>16&255 == 0 {
+				var opt dns.ResourceHeader
+				if opt.SetEDNS0(1232, 0, x.Header.DNSSECAllowed()) != nil {
+					return name, nil
+				}
+				r.Additionals = []dns.Resource{{Header: opt, Body: &dns.OPTResource{}}}
+				break
+			}
 		}
 	}
 	out, err := r.Pack()

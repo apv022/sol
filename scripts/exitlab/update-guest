@@ -1,0 +1,81 @@
+#!/bin/bash
+set -euo pipefail
+grep -qw 'systemd.unit=lab.service' /proc/cmdline || exit 2
+grep -qw 'sol.disposable=1' /proc/cmdline || exit 2
+grep -qw 'sol.updates=1' /proc/cmdline || exit 2
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C SYSTEMD_PAGER=cat
+trap 'echo PACKAGE_RESULT=$? line=$LINENO' EXIT
+modprobe tun
+modprobe nf_tables
+modprobe veth
+mkdir -p /usr/libexec /home/user /run/systemd/system/sol-managed@1000.service.d
+chown user:user /home/user
+usercmd(){ setpriv --reuid=1000 --regid=1000 --init-groups --reset-env "$@"; }
+putpair(){
+ for entry in sol:/usr/bin/sol sol-netd:/usr/libexec/sol-netd;do
+  file=${entry#*:}
+  install -m755 "/host/$1/${entry%:*}" "$file.new"
+  mv -f "$file.new" "$file"
+ done
+ systemctl daemon-reload
+}
+snapshot(){
+ ip route;ip -6 route;ip rule;ip -6 rule;nft list ruleset;readlink /etc/resolv.conf
+ cat /proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/conf/all/forwarding
+}
+ready(){
+ for i in {1..25};do
+  if usercmd sol do --dir /home/user/node --json sol.solnet.exit --operation status >/tmp/status 2>/dev/null && grep -q '"state":"off"' /tmp/status;then break; fi
+  sleep 1
+ done
+ grep -q '"state":"off"' /tmp/status
+ grep -q '"available":true' /tmp/status
+ for unit in sol-managed@1000 sol-netd@1000;do
+  p=$(systemctl show -p MainPID --value "$unit")
+  [ "$p" -gt 1 ]
+  echo "$unit $p"
+  grep -E 'Uid:|CapEff:' /proc/$p/status
+  if [ "$unit" = sol-managed@1000 ];then
+   grep -Eq '^Uid:[[:space:]]+1000' /proc/$p/status
+   grep -Eq '^CapEff:[[:space:]]+0+$' /proc/$p/status
+   cmp /proc/$p/exe /usr/bin/sol
+  else
+   grep -Eq '^CapEff:[[:space:]]+0+1000$' /proc/$p/status
+   cmp /proc/$p/exe /usr/libexec/sol-netd
+  fi
+ done
+ [ "$(stat -c '%u %a' /run/sol-netd.sock)" = "0 600" ]
+ usercmd sol status --dir /home/user/node |sed -n 's/^device.*(\(.*\))$/\1/p' >/tmp/identity
+ [ "$(wc -c </tmp/identity)" = 53 ]
+ if [ -f /tmp/first ];then cmp /tmp/identity /tmp/first;else cp /tmp/identity /tmp/first;fi
+ echo "PASS $1"
+}
+stopall(){
+ systemctl stop sol-managed@1000
+ systemctl stop sol-netd@1000.socket sol-netd@1000.service
+ [ ! -e /run/sol-netd.sock ]
+ snapshot >/tmp/after
+ diff -u /tmp/before /tmp/after
+ echo PASS cleanup
+}
+ip link add keep0 type veth peer name keep1
+ip addr add 192.0.2.10/24 dev keep0
+ip link set keep0 up;ip link set keep1 up
+printf '[Service]\nExecStart=\nExecStart=/usr/bin/sol run --dir /home/user/node\n' >/run/systemd/system/sol-managed@1000.service.d/lab.conf
+putpair old
+usercmd sol init --name Test --device Laptop --transport wg,direct --listen '[::]:35002' --ui 127.0.0.1:7777 --dir /home/user/node --files /home/user/files >/dev/null
+sleep 2
+snapshot >/tmp/before
+systemctl start sol-managed@1000
+ready original
+stopall
+putpair new
+systemctl start sol-managed@1000
+ready upgrade
+systemctl restart sol-managed@1000
+ready restart
+stopall
+putpair old
+systemctl start sol-managed@1000
+ready rollback
+stopall

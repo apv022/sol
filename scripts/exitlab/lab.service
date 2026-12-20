@@ -1,0 +1,10 @@
+[Unit]
+Description=Offline test
+After=network.target
+[Service]
+ExecStart=/deskrun
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS0
+Environment=TERM=dumb SYSTEMD_COLORS=0
