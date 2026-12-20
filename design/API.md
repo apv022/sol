@@ -517,12 +517,12 @@ In the normal build, admin API only (agents and apps are refused). `operation` i
 `status`, `on`, `off` on a client and `offer`, `unoffer`, `authorize`, `revoke` on an Anchor.
 `device` is an exact 52-character device ID (the Anchor for `on`, the client for `authorize` and
 `revoke`). A single client choice includes explicitly shared private subnets.
-Use the Anchor CLI to administer the offer. `sol anchor setup` previews temporary
-Linux session changes, `--review` prints the supervisor, and `--apply` requires local
-confirmation. The supervisor changes only missing forwarding flags and runs the
-foreground daemon as the invoking user with CAP_NET_ADMIN. A supervised stop
-restores those flags. A forced termination of the supervisor may require manual
-restoration. The host's networking services, DNS and uplink profiles stay in place.
+Use the Anchor CLI to administer the offer. See [Linux system networking](LINUX_NETWORK.md)
+for the opt-in system package. The main daemon runs without network capabilities.
+`serve.network_service` indicates a responding dedicated Anchor network service.
+`sol anchor setup` previews the missing forwarding flags. `--review` shows the
+installed units. `--apply` requires confirmation and ordinary system authorization
+for temporary forwarding. Stopping the forwarding unit restores changed flags.
 Forwarding changes apply host-wide. Check existing firewall and IPv6 router policy.
 Use `sol anchor status`, `sol anchor offer` (internet only) or
 `sol anchor offer --subnets 10.77.0.0/24` (internet and the named subnets for every

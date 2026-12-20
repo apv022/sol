@@ -35,6 +35,9 @@ func newSolnetRouter(d *Daemon) SolnetRouter {
 		return androidRouter{}
 	}
 	if os.Geteuid() != 0 && !hasCapNetAdmin() {
+		if s := managedNetwork(); s != nil && (s.role == "resolved-client" || s.role == "anchor") {
+			return managedPrivate{s}
+		}
 		return &nmRouter{}
 	}
 	return linuxRouter{d: d}

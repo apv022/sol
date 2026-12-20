@@ -2,8 +2,8 @@
 
 package daemon
 
-// Linux OS layers for Internet via Anchor. Both need CAP_NET_ADMIN in the daemon (root, or a
-// legacy install with the file capability); without it the exit reports itself unavailable.
+// Linux OS layers for Internet via Anchor. Managed installations delegate these
+// operations to sol-netd. The main daemon needs no capabilities.
 //
 // Client (borrowed patterns, re-implemented; no code copied):
 //   - wg-quick: a dedicated routing table with only "default dev sole0", selected by
@@ -71,6 +71,9 @@ func newExitClientOS(d *Daemon) ExitClientOS {
 		}
 		return exitUnavailable("the Android exit client is not built yet")
 	}
+	if s := managedNetwork(); s != nil {
+		return managedClient{s}
+	}
 	return &linuxExitClient{dir: d.dir}
 }
 
@@ -78,12 +81,19 @@ func newExitAnchorOS(d *Daemon) ExitAnchorOS {
 	if androidShell() {
 		return exitUnavailable("a phone cannot be an exit")
 	}
+	if s := managedNetwork(); s != nil {
+		return managedAnchor{s}
+	}
 	return &linuxExitAnchor{dir: d.dir}
 }
 
 // exitStartPlatform marks Sol's peer sockets from the start when this process may: a socket
 // opened before the exit came on must already bypass it.
 func exitStartPlatform(c ExitClientOS, _ ExitAnchorOS) {
+	if m, ok := c.(managedClient); ok && m.role != "anchor" {
+		transport.SetNetworkMarker(m.mark)
+		return
+	}
 	if _, ok := c.(*linuxExitClient); ok && exitCapable() {
 		transport.EnableExitBypassMark()
 	}
@@ -495,6 +505,10 @@ func (x linuxExitAnchor) Cleanup() error {
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) == 3 && f[0] == "table" && f[1] == "inet" && strings.HasPrefix(f[2], exitNftTable+"_"+exitAnchorIf) {
+			slot, e := strconv.Atoi(strings.TrimPrefix(f[2], exitNftTable+"_"+exitAnchorIf))
+			if e != nil || slot < 0 || slot >= exitSlots || f[2] != exitNftTable+"_"+exitAnchorIf+strconv.Itoa(slot) || !transitGone(slot) {
+				continue
+			}
 			if owned, _ := ownedExitTable(x.dir, f[2]); !owned {
 				continue
 			}
@@ -630,6 +644,9 @@ func exitAnchorRules(name string, a transport.ExitAssignment, uplinks []string, 
 }
 
 func (x linuxExitAnchor) Serve(slot int, a transport.ExitAssignment) (tun.Device, func() error, error) {
+	return x.serve(slot, a, true)
+}
+func (x linuxExitAnchor) serve(slot int, a transport.ExitAssignment, relay bool) (tun.Device, func() error, error) {
 	if !a.Valid() || slot < 0 || slot >= exitSlots {
 		return nil, nil, errors.New("invalid assignment")
 	}
@@ -677,10 +694,14 @@ func (x linuxExitAnchor) Serve(slot int, a transport.ExitAssignment) (tun.Device
 			return fail(err)
 		}
 	}
-	if dns, err = startExitDNS([]netip.Addr{a.Anchor4, a.Anchor6}, systemResolvers("/etc/resolv.conf")); err != nil {
-		return fail(err)
+	ports := map[netip.Addr][2]int{a.Anchor4: {exitDNSPort, exitDNSPort}, a.Anchor6: {exitDNSPort, exitDNSPort}}
+	if relay {
+		if dns, err = startExitDNS([]netip.Addr{a.Anchor4, a.Anchor6}, systemResolvers("/etc/resolv.conf")); err != nil {
+			return fail(err)
+		}
+		ports = dns.ports
 	}
-	if err := exitCreateTable(x.dir, table, exitAnchorRules(name, a, uplinks, own4, own6, dns.ports), false); err != nil {
+	if err := exitCreateTable(x.dir, table, exitAnchorRules(name, a, uplinks, own4, own6, ports), false); err != nil {
 		return fail(err)
 	}
 	return dev, cleanup, nil

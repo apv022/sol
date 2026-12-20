@@ -20,3 +20,9 @@ func EnableExitBypassMark() { bypassMark.Store(ExitBypassMark) }
 
 // exitBypassMark is the mark to set, or 0.
 func exitBypassMark() uint32 { return bypassMark.Load() }
+
+var networkMarker atomic.Pointer[func(int) error]
+
+// SetNetworkMarker installs the privileged peer-socket operation before
+// peer transports start. Any failure prevents use of that socket.
+func SetNetworkMarker(mark func(int) error) { networkMarker.Store(&mark); EnableExitBypassMark() }

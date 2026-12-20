@@ -245,11 +245,14 @@ func (d *Daemon) registerExit(m *http.ServeMux) {
 	if x.kick == nil {
 		x.kick = make(chan struct{}, 1)
 	}
+	savedChoice := false
 	x.cfg = exitConfig{}
 	if b, err := os.ReadFile(d.exitPath()); err == nil {
 		if err := json.Unmarshal(b, &x.cfg); err != nil {
-			d.log.Warn("exit settings unreadable; exit stays off", "error", err)
+			d.log.Warn("exit settings unreadable; preserve any existing guard", "error", err)
 			x.cfg = exitConfig{}
+		} else {
+			savedChoice = true
 		}
 	}
 	// Legacy per-device grants must never become an all-client offer.
@@ -282,6 +285,11 @@ func (d *Daemon) registerExit(m *http.ServeMux) {
 		d.exitSetState("blocked", "waiting for the Anchor")
 	case cos.Available() == "":
 		if g, err := cos.Guarded(); err == nil && g {
+			if !savedChoice {
+				d.exitSetGuarded(true)
+				d.exitSetState("failed", "Cannot verify the saved exit choice. Choose Off explicitly to remove the guard.")
+				return
+			}
 			// Off was chosen but did not finish (crash): finish it.
 			if err := cos.Close(); err == nil {
 				_ = cos.Unguard()
@@ -341,13 +349,14 @@ type exitHomeStatus struct {
 }
 
 type exitServeStatus struct {
-	Available     bool               `json:"available"`
-	Unavailable   string             `json:"unavailable,omitempty"`
-	Anchor        bool               `json:"anchor"` // the signed list marks this device an Anchor
-	Offer         bool               `json:"offer"`
-	LegacySubnets bool               `json:"legacy_subnets,omitempty"`
-	HomeLAN       []string           `json:"home_lan,omitempty"`
-	Clients       []exitClientStatus `json:"clients"`
+	NetworkService bool               `json:"network_service,omitempty"`
+	Available      bool               `json:"available"`
+	Unavailable    string             `json:"unavailable,omitempty"`
+	Anchor         bool               `json:"anchor"` // the signed list marks this device an Anchor
+	Offer          bool               `json:"offer"`
+	LegacySubnets  bool               `json:"legacy_subnets,omitempty"`
+	HomeLAN        []string           `json:"home_lan,omitempty"`
+	Clients        []exitClientStatus `json:"clients"`
 }
 
 type exitClientStatus struct {
@@ -372,6 +381,9 @@ func (d *Daemon) exitStatusNow(deep bool) exitStatus {
 	st.Available = st.Unavailable == ""
 	st.Serve.Unavailable = aos.Available()
 	st.Serve.Available = st.Serve.Unavailable == ""
+	if m, ok := aos.(interface{ managedForwarding() bool }); ok {
+		st.Serve.NetworkService = m.managedForwarding()
+	}
 	// The Android permission and descriptor can disappear independently of the saved mode.
 	if st.Available && (deep || d.solnetVPNStatus() != nil) {
 		st.Guard, _ = cos.Guarded()
@@ -568,6 +580,7 @@ func (d *Daemon) exitOff(dry bool) (any, error) {
 	x.mu.Lock()
 	x.stopRetryLocked()
 	cfg := x.cfg
+	needsCleanup := cfg.Mode == "anchor" || x.guarded
 	cfg.Mode, cfg.Anchor, cfg.UseHomeLAN = "", "", false
 	x.mu.Unlock()
 	// Persist first: a crash during Off finishes Off at the next start.
@@ -575,7 +588,10 @@ func (d *Daemon) exitOff(dry bool) (any, error) {
 		return nil, err
 	}
 	d.exitDropLink("")
-	if cos.Available() == "" {
+	if reason := cos.Available(); reason != "" && needsCleanup {
+		d.exitSetState("failed", "Off is waiting for network cleanup. "+reason)
+		return nil, errors.New("restore the network service and retry Off. " + reason)
+	} else if reason == "" {
 		if err := cos.Close(); err != nil {
 			d.exitSetState("failed", "off did not finish, retry off: "+err.Error())
 			return nil, err

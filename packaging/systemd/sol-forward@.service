@@ -1,0 +1,24 @@
+[Unit]
+Description=Temporary IP forwarding for a Sol Anchor
+Requisite=sol-managed@%i.service sol-netd@%i.service
+After=sol-managed@%i.service sol-netd@%i.service
+PartOf=sol-managed@%i.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=sol-forward-%i
+RuntimeDirectoryMode=0700
+ExecStart=/usr/libexec/sol-netd %i forward
+ExecStopPost=/usr/libexec/sol-netd %i restore
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

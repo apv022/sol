@@ -13,20 +13,27 @@ import (
 // a test puts the transport behind a simulated NAT (internal/faultnet.NAT) this way, without
 // root or network namespaces. One packet per call; the device opens it again after a Close.
 type packetBind struct {
-	open func() (net.PacketConn, error)
+	listen func(uint16) (net.PacketConn, error)
+	open   func() (net.PacketConn, error)
 
 	mu sync.Mutex
 	pc net.PacketConn
 }
 
 // Open implements conn.Bind. The port is the PacketConn's own.
-func (b *packetBind) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
+func (b *packetBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.pc != nil {
 		return nil, 0, conn.ErrBindAlreadyOpen
 	}
-	pc, err := b.open()
+	var pc net.PacketConn
+	var err error
+	if b.listen != nil {
+		pc, err = b.listen(port)
+	} else {
+		pc, err = b.open()
+	}
 	if err != nil {
 		return nil, 0, err
 	}

@@ -328,3 +328,31 @@ func TestLegacyExitSubnetsStayPaused(t *testing.T) {
 		t.Fatal("withdrawal ignored")
 	}
 }
+
+func TestExitMissingServiceDuringOff(t *testing.T) {
+	d := testDaemon(t)
+	d.SetExitPlatform(exitUnavailable("channel closed"), exitUnavailable("x"))
+	d.exit.mu.Lock()
+	d.exit.cfg.Mode = "anchor"
+	d.exit.guarded = true
+	d.exit.mu.Unlock()
+	if _, err := d.exitOff(false); err == nil {
+		t.Fatal("claimed Off without cleanup")
+	}
+	if st := d.exitStatusNow(true); st.State != "failed" || !st.Guard {
+		t.Fatalf("lost blocked state %+v", st)
+	}
+}
+
+func TestExitUnreadableChoiceKeepsGuard(t *testing.T) {
+	d := testDaemon(t)
+	c := &recordingClient{guarded: true}
+	d.SetExitPlatform(c, exitUnavailable("x"))
+	if err := os.WriteFile(d.exitPath(), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d.registerExit(http.NewServeMux())
+	if g, calls := c.snapshot(); !g || len(calls) != 0 {
+		t.Fatalf("removed guard without saved Off: %v", calls)
+	}
+}

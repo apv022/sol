@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"github.com/apv022/sol/internal/daemon"
 	"io"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -28,6 +27,10 @@ func TestAnchorPreview(t *testing.T) {
 		t.Fatal("missing role")
 	}
 	c.role = true
+	if _, err := c.plan(io.Discard); err == nil {
+		t.Fatal("missing network service")
+	}
+	c.capable = true
 	var buf bytes.Buffer
 	if ok, err := c.plan(&buf); !ok || err != nil || !strings.Contains(buf.String(), "net.ipv4.ip_forward=1") || strings.Contains(buf.String(), "net.ipv6.conf.all.forwarding=1") {
 		t.Fatal(buf.String(), err)
@@ -40,39 +43,5 @@ func TestAnchorPreview(t *testing.T) {
 	c.nft = false
 	if _, err := c.plan(io.Discard); err == nil {
 		t.Fatal("missing nft")
-	}
-}
-
-func TestAnchorSessionRollback(t *testing.T) {
-	script := "__name__='test'\n" + anchorHelper + `
-state = dict(zip(flags, ["0","0"]))
-read = state.__getitem__
-write = state.__setitem__
-def running():
-    assert list(state.values()) == ["1","1"]
-    return 0
-assert supervise(["0","0"],running)==0
-assert list(state.values())==["0","0"]
-def deny(k,v):
-    if k == flags[1]: raise PermissionError()
-    state[k]=v
-write=deny
-try: supervise(["0","0"],running)
-except PermissionError: pass
-else: raise AssertionError("ignored permission failure")
-assert list(state.values())==["0","0"]
-state[flags[1]]="1"
-try: supervise(["0","0"],running)
-except RuntimeError: pass
-else: raise AssertionError("accepted stale preview")
-write=state.__setitem__
-def crash(): raise OSError("launch failed")
-try: supervise(["0","1"],crash)
-except OSError: pass
-else: raise AssertionError("ignored crash")
-assert list(state.values())==["0","1"]
-`
-	if out, err := exec.Command("python3", "-I", "-S", "-c", script).CombinedOutput(); err != nil {
-		t.Fatalf("%s: %v", out, err)
 	}
 }

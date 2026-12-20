@@ -315,6 +315,13 @@ func (w *WG) Start(ctx context.Context) error {
 	var inner conn.Bind = conn.NewDefaultBind()
 	if w.PacketConn != nil {
 		inner = &packetBind{open: w.PacketConn}
+	} else if networkMarker.Load() != nil {
+		// StdNetBind.SetMark needs privilege in-process. Control marks the
+		// dual-stack socket before bind, including every reopened socket.
+		inner = &packetBind{listen: func(port uint16) (net.PacketConn, error) {
+			lc := net.ListenConfig{Control: markSocket}
+			return lc.ListenPacket(ctx, "udp", fmt.Sprintf(":%d", port))
+		}}
 	}
 	bind := newSTUNBind(inner)
 	bind.onPunch, bind.onQuery, bind.onReply = w.onPunch, w.onQuery, w.onReply
@@ -329,7 +336,7 @@ func (w *WG) Start(ctx context.Context) error {
 		}
 		note = fmt.Sprintf("UDP %d was taken, so a random port is used (a forwarded port won't work until it's free and Sol restarts)", port)
 	}
-	if m := exitBypassMark(); m != 0 && w.PacketConn == nil {
+	if m := exitBypassMark(); m != 0 && w.PacketConn == nil && networkMarker.Load() == nil {
 		_ = dev.IpcSet(fmt.Sprintf("fwmark=%d\n", m)) // Sol's own UDP stays outside an exit tunnel
 	}
 	if err := dev.Up(); err != nil {

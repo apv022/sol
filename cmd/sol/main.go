@@ -199,8 +199,6 @@ func run(args []string) error {
 	switch cmd {
 	case "anchor":
 		return anchorCmd(rest)
-	case "anchor-worker":
-		return anchorWorker(rest)
 	case "network-setup":
 		return networkCmd(rest)
 	case "update":

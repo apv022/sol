@@ -9,7 +9,7 @@ action `sol.solnet.exit` (design/API.md), and Devices shows prerequisites when t
 
 | Platform | Client | Anchor (serving) |
 | --- | --- | --- |
-| Linux (normal build) | yes, when the daemon has CAP_NET_ADMIN, `ip`, `nft` and `/dev/net/tun` | yes, same needs, plus IPv4 and IPv6 forwarding already on (Sol never changes the host's forwarding sysctls) |
+| Linux candidate | [Managed client](LINUX_NETWORK.md) with TUN, iproute2 and nftables | Managed Anchor plus IPv4 and IPv6 forwarding, CLI administration only |
 | Android | the Android build enables `sol_android_exit` with OS VPN consent | never ("a phone cannot be an exit") |
 | macOS, Windows, others | unavailable, with the reason in status | unavailable |
 

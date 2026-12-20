@@ -1,0 +1,18 @@
+[Unit]
+Description=Unprivileged Sol with system networking for UID %i
+Requires=sol-netd@%i.socket
+After=sol-netd@%i.socket network.target NetworkManager.service systemd-resolved.service
+[Service]
+Type=exec
+User=%i
+ExecCondition=/usr/bin/test %i -gt 0
+OpenFile=/run/sol-netd.sock:sol-network
+ExecStart=/usr/bin/sol run
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+UMask=0077
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Root-only Sol network channel for UID %i
+
+[Socket]
+ListenSequentialPacket=/run/sol-netd.sock
+FileDescriptorName=sol-control
+SocketMode=0600
+PassCredentials=yes
+RemoveOnStop=yes
+Backlog=2

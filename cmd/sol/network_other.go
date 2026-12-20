@@ -6,5 +6,4 @@ import "errors"
 
 func networkCmd([]string) error { return errors.New("network-setup requires desktop Linux") }
 
-func anchorSetup([]string) error  { return errors.New("Anchor setup requires Linux") }
-func anchorWorker([]string) error { return errors.New("Anchor setup requires Linux") }
+func anchorSetup([]string) error { return errors.New("Anchor setup requires Linux") }

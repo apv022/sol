@@ -1,0 +1,114 @@
+# Linux system networking candidate
+
+The system package is opt-in. Use an isolated test machine for evaluation.
+These files are under review and have no install hook. A normal Sol update
+must neither elevate Sol nor activate the service. Use one account per host.
+Routing through an Anchor changes the whole host's egress, including other
+users. A system administrator must explicitly select that account.
+
+## Process boundary
+
+Use systemd 257 or a build verified to pass a connected sequential-packet
+Unix socket with OpenFile and a named descriptor. Sol runs as the owner's
+numeric UID with an empty capability bounding set. The system manager opens
+the root-only socket before dropping privileges. Both ends verify the root
+peer and socket type. Each request also needs kernel credentials of the
+designated non-root UID and the same PID throughout the lease. Login
+sessions cannot open the socket directly. The inherited descriptor is
+close-on-exec. No bearer secret is kept in the data directory.
+
+The system service has only CAP_NET_ADMIN. It cannot read home directories.
+Only it manages the exit firewall, dedicated table and kernel device setup.
+It takes no executable, path, command line, mark value, table, interface,
+DNS server, or routing rule from the caller. The service reconstructs
+both families of each assignment from a slot number. It accepts bounded
+private subnet lists for the Anchor. Sol remains the trusted policy owner
+for signed roles, grants, session keys and revocation. A compromised Sol
+process could use its lease to request those same operations. This boundary
+does not isolate an owner from malicious code running inside their daemon.
+
+Sol sends an unconnected, unbound TCP or UDP socket owned by its UID before
+bind or connect. Only the fixed control mark can be set. The helper never
+creates or returns a general network socket. It transfers TUN descriptors
+to Sol and closes its duplicates. The main process handles packets, DNS
+relay and the authenticated transport. The client guard survives both
+processes. Systemd stores only the authorized control descriptor while a service
+restarts. The replacement service validates the original sender PID and
+UID. Sol retains its TUN and local admin process. A request interrupted
+after receipt may time out. Restart the managed unit if the connection
+was lost and retry Off after restoring the service. An unreadable preference is insufficient to
+remove an existing guard. Kernel state cannot protect early boot before Sol
+starts. This is not an always-on boot policy.
+
+## Explicit commissioning and removal
+
+1. Verify the package and exact build on the test machine. The administrator
+   installs the matching static executables as root-owned, non-writable
+   files at `/usr/bin/sol` and `/usr/libexec/sol-netd` and the unit files in
+   `packaging/systemd` under the system unit directory. Check all parents.
+   Do not install a user-writable binary, set file capabilities or add a
+   Polkit rule. Verify the unit files with systemd-analyze. Reload the
+   system manager. Check TUN, iproute2 and nftables first.
+2. Substitute the selected numeric UID for N. Turn the previous exit Off.
+   Disable the previous private session before migrating. Stop the old
+   daemon and disable competing startup entries. Do not adopt or delete a
+   pre-existing sol0, sole0, exit table or rule. Investigate a conflict
+   before proceeding. Confirm the service uses the owner's existing home
+   and data directory. For a nonstandard location configure the managed
+   unit's ExecStart explicitly with the matching local directory.
+3. For a desktop the default service role is client. Private-only mode uses
+   a volatile NetworkManager profile with a never-default /48, the existing
+   resolved stub and only the ~sol routing domain. It requires an authorized
+   local session, GIO and Python 3. Check actual permissions in that session.
+   A background system unit may lack desktop session authorization. Do not
+   grant a broad rule to work around this. An administrator can explicitly
+   select resolved-client on a host already using resolved. That selects
+   direct per-link resolved configuration on a new Sol interface. Never
+   replace resolv.conf, switch managers or modify an uplink profile.
+4. For a headless Anchor set `Environment=SOL_ROLE=anchor` in a root-owned
+   service drop-in for `sol-netd@N.service`. Check that the signed list
+   already marks this device as an Anchor. Leave networkd, DHCP, service
+   links and container bridges under the existing operator's management.
+   Networkd provides link configuration, not authorization to mark sockets.
+5. Start `sol-managed@N.service` for this session. Verify the actual UIDs
+   and CapEff values. Only explicitly enable the unit for boot after
+   reviewing persistence. On a client use Devices to choose an Anchor.
+   On a server run `sol anchor setup`, inspect `--review` and the matching
+   service source, then `--apply` only to enable missing forwarding flags
+   temporarily. The system manager independently authorizes starting the
+   one-shot. No grant or subnet is implied. Use the CLI in [API.md](API.md)
+   for the offer, device authorization and revocation.
+6. To undo, choose Off, withdraw the offer on a server, stop
+   `sol-forward@N.service`, disable private routing and verify the original
+   DNS, rules, routes and forwarding flags. Stop the managed unit, socket
+   and helper. Disable any boot enablement before removing their files.
+   Keep restore records until cleanup succeeds. For updates replace the
+   matching package pair and restart the managed service and helper in
+   that order after clean shutdown. Do not mix a desktop self-restart
+   with an active managed instance.
+
+Forwarding is a host-wide administrative decision. Changing IPv4 forwarding
+can reset kernel defaults. IPv6 forwarding can affect router advertisements.
+The temporary service records and restores the two flags it changes. It
+cannot guarantee that DHCP, RA and all per-link defaults will be unchanged.
+Do not use this on a host where those effects have not been reviewed. No
+persistent sysctl configuration is installed.
+
+## Reference checks
+
+[Tailscale's unit](https://github.com/tailscale/tailscale/blob/6f3a7a0da92249fbf42880a18bb4649567fda9cb/cmd/tailscaled/tailscaled.service)
+uses systemd restart and explicit stop cleanup. Its [Linux router](https://github.com/tailscale/tailscale/blob/6f3a7a0da92249fbf42880a18bb4649567fda9cb/wgengine/router/osrouter/router_linux.go)
+orders control traffic exceptions ahead of capture and handles external
+rule deletion. Its [DNS selector](https://github.com/tailscale/tailscale/blob/6f3a7a0da92249fbf42880a18bb4649567fda9cb/net/dns/manager_linux.go)
+checks actual resolver ownership. Sol uses a separate service and retains
+the guard on unexpected exit. NetworkManager can match fwmarks but cannot
+assign them to arbitrary preexisting Sol sockets. A disconnected dummy
+guard profile alone also cannot ensure drop on failure.
+
+[Proton's Linux backend](https://github.com/ProtonVPN/python-proton-vpn-api-core/tree/15190265d80c52ba67009f45d96dadaf7f1d104a/proton/vpn/backend/networkmanager)
+uses scoped connection activation and explicit deactivation. Its manager
+owns the WireGuard carrier. Sol's carrier is an existing authenticated
+peer session. [Proton's Android service](https://github.com/ProtonVPN/protun/tree/1829b00a27071ae3a3ad3f6c791add88c5c6eaec/vpn-core-android)
+illustrates why permission, network changes, service loss and VPN takeover
+need separate tests. A usable underlying network does not prove authorized
+exit health. No upstream code or dependencies were added.

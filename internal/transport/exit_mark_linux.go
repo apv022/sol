@@ -16,6 +16,10 @@ func markSocket(_, _ string, c syscall.RawConn) error {
 	}
 	var serr error
 	if err := c.Control(func(fd uintptr) {
+		if mark := networkMarker.Load(); mark != nil {
+			serr = (*mark)(int(fd))
+			return
+		}
 		serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_MARK, int(m))
 	}); err != nil {
 		return err
