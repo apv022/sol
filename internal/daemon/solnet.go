@@ -201,10 +201,12 @@ func (d *Daemon) solnetStatus() solnetStatus {
 			}
 		} else if system {
 			status.SystemError = sys.err
-			if sys.permission || sys.name == "sol0" {
+			if !sys.native && (sys.permission || sys.name == "sol0") {
 				status.Authorization = routingBroker()
 			}
-			if sys.name != "" { // it was up and the OS took it away
+			if sys.native {
+				status.SystemError = "NetworkManager private routing stopped. Check the active uplink and .sol DNS, then switch System routing off and on."
+			} else if sys.name != "" { // it was up and the OS took it away
 				status.SystemError = "the system interface went away (another VPN, or the permission was withdrawn)"
 			}
 		}

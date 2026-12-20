@@ -23,7 +23,7 @@ import (
 const NetworkSetupSocket = "network-setup.sock"
 
 func routingBroker() string {
-	if androidShell() {
+	if androidShell() || managedNetwork() != nil {
 		return ""
 	}
 	return "sudo"
@@ -32,7 +32,9 @@ func routingBroker() string {
 func splitAction() string { return routingBroker() }
 
 func (d *Daemon) listenSetup() {
-	if os.Geteuid() == 0 {
+	// A managed instance already has an exclusive, role-scoped channel.
+	// Do not expose a competing legacy root handoff.
+	if os.Geteuid() == 0 || managedNetwork() != nil {
 		return
 	}
 	path := filepath.Join(d.dir, NetworkSetupSocket)

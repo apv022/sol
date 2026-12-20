@@ -80,6 +80,9 @@ type Config struct {
 	// Found is told about every recognised beacon: the device, where it came from and its
 	// ports. It must not block.
 	Found func(device identity.Ref, src netip.Addr, p Ports)
+	// AllowBeacon is checked immediately before each LAN broadcast. A
+	// temporary pause leaves the receive socket and user settings intact.
+	AllowBeacon func() bool
 	// Net opens the sockets; nil means UDP multicast.
 	Net Network
 	// AllowLoopback accepts beacons from loopback sources (tests on one machine).
@@ -330,6 +333,9 @@ func (s *Service) send() {
 	}
 	peers, _ := s.peerKeys()
 	for _, d := range Encode(peers, s.cfg.Self, ports, time.Now()) {
+		if s.cfg.AllowBeacon != nil && !s.cfg.AllowBeacon() {
+			return
+		}
 		if err := c.Send(d); err != nil {
 			s.log.Debug("nearby: sending a beacon failed", "err", err)
 			return

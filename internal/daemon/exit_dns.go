@@ -8,8 +8,8 @@ package daemon
 // client's resolver configuration (so Off has nothing to restore). It is the in-tunnel resolver
 // pattern of Mullvad and Tailscale exit nodes, re-implemented here.
 //
-// It relays opaque messages: no parsing beyond the length checks, no cache, no logging of
-// names. Sockets are bound to the Anchor's tunnel addresses only.
+// It checks the question before relaying public messages unchanged. It does not cache or
+// log names. Private Sol names must never reach the Anchor’s upstream resolvers. Sockets are bound to the Anchor's tunnel addresses only.
 
 import (
 	"bufio"
@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	dns "github.com/apv022/sol/internal/thirdparty/dnsmessage"
 )
 
 const (
@@ -170,6 +172,27 @@ func writeDNSTCP(w io.Writer, b []byte) error {
 // exchange sends q to the Anchor's resolvers ("ip:port") in turn and returns the first answer whose ID
 // matches. A truncated UDP answer is passed on as is: the client retries over TCP.
 func (f *exitDNS) exchange(q []byte, overTCP bool) ([]byte, error) {
+	// If split DNS is unavailable on a client, its stub may send a private
+	// question to the ordinary resolver. A negative answer here prevents
+	// the Anchor from handing a Sol name to its LAN or public DNS service.
+	var p dns.Parser
+	h, err := p.Start(q)
+	if err != nil || h.Response || h.OpCode != 0 || binary.BigEndian.Uint16(q[4:6]) != 1 {
+		return nil, errors.New("invalid DNS query")
+	}
+	question, err := p.Question()
+	if err != nil {
+		return nil, err
+	}
+	name := strings.TrimSuffix(strings.ToLower(question.Name.String()), ".")
+	if name == "sol" || strings.HasSuffix(name, ".sol") {
+		negative := dns.Message{
+			Header: dns.Header{ID: h.ID, Response: true, RecursionDesired: h.RecursionDesired,
+				RecursionAvailable: true, RCode: dns.RCodeNameError},
+			Questions: []dns.Question{question},
+		}
+		return negative.Pack()
+	}
 	for _, server := range f.resolvs() {
 		r, err := dnsExchange(server, q, overTCP)
 		if err == nil && len(r) >= exitDNSMin && r[0] == q[0] && r[1] == q[1] {

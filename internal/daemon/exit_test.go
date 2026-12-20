@@ -356,3 +356,68 @@ func TestExitUnreadableChoiceKeepsGuard(t *testing.T) {
 		t.Fatalf("removed guard without saved Off: %v", calls)
 	}
 }
+
+type beaconPreflight struct {
+	recordingClient
+	allowed  func() bool
+	observed chan bool
+	release  chan struct{}
+}
+
+func (b *beaconPreflight) Available() string {
+	b.observed <- b.allowed()
+	<-b.release
+	return "test denial"
+}
+
+func TestLANBeaconDuringExit(t *testing.T) {
+	d := new(Daemon)
+	b := &beaconPreflight{allowed: d.allowLANBeacon, observed: make(chan bool, 2), release: make(chan struct{})}
+	d.SetExitPlatform(b, exitUnavailable("anchor unavailable"))
+	call := func(dry bool) {
+		if _, err := d.changeExit(context.Background(), map[string]string{"operation": "on"}, dry); err == nil {
+			t.Error("denied request succeeded")
+		}
+	}
+	done := make(chan struct{}, 2)
+	start := func(dry bool) bool {
+		go func() { call(dry); done <- struct{}{} }()
+		return <-b.observed
+	}
+	finish := func() { b.release <- struct{}{}; <-done }
+	if !start(true) {
+		t.Fatal("dry run muted discovery")
+	}
+	finish()
+	if start(false) || start(false) {
+		t.Fatal("announced during preflight")
+	}
+	finish()
+	if d.allowLANBeacon() {
+		t.Fatal("one request still pending")
+	}
+	finish()
+	if !d.allowLANBeacon() {
+		t.Fatal("denied requests did not restore discovery")
+	}
+	d.exit.cfg.Mode = "anchor"
+	if d.allowLANBeacon() {
+		t.Fatal("announced after saving the choice")
+	}
+	d.exit.cfg.Mode = ""
+	d.exitSetGuarded(true)
+	if d.allowLANBeacon() {
+		t.Fatal("announced during Off")
+	}
+	d.exitSetGuarded(false)
+	for _, st := range []string{"blocked", "failed", "connecting", "active"} {
+		d.exit.state = st
+		if d.allowLANBeacon() {
+			t.Fatal(st)
+		}
+	}
+	d.exit.state = "off"
+	if !d.allowLANBeacon() {
+		t.Fatal("Off did not restore discovery")
+	}
+}

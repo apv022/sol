@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ var nmPrivate string
 type nmRouter struct {
 	control *net.UnixConn
 	done    chan struct{}
+	adapter *os.Process
 }
 
 func (r *nmRouter) Down(_ string) {
@@ -29,8 +31,20 @@ func (r *nmRouter) Down(_ string) {
 		select {
 		case <-r.done:
 		case <-time.After(5 * time.Second):
+			// The D-Bus connection owns the volatile profile. Never leave
+			// its client alive after a failed or cancelled activation.
+			r.abortAdapter()
 		}
+		r.adapter = nil
 		r.control = nil
+	}
+}
+
+func (r *nmRouter) abortAdapter() {
+	if r.adapter != nil {
+		_ = r.adapter.Kill()
+		<-r.done
+		r.adapter = nil
 	}
 }
 
@@ -71,6 +85,7 @@ func (r *nmRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (tun
 	}
 	out.Close()
 	r.control = control.(*net.UnixConn)
+	r.adapter = cmd.Process
 	done := make(chan struct{})
 	r.done = done
 	go func() { _ = cmd.Wait(); close(done) }()
@@ -85,6 +100,9 @@ func (r *nmRouter) receive(addr netip.Addr) (tun.Device, string, string, error) 
 	// Timeout and a closed bus client carry no descriptor. Never use
 	// byte counts from an unsuccessful recvmsg to index its buffers.
 	if err != nil {
+		// Closing the control fd alone does not stop a process still
+		// loading GIO. It could activate sol0 after we returned an error.
+		r.abortAdapter()
 		return fail(errors.New("NetworkManager activation did not finish. Check the local session and retry private routing"))
 	}
 	var fds []int
@@ -98,6 +116,8 @@ func (r *nmRouter) receive(addr netip.Addr) (tun.Device, string, string, error) 
 			syscall.Close(fd)
 		}
 		switch string(buf[:n]) {
+		case "uplink":
+			return fail(errors.New("NetworkManager needs an active primary connection with DNS to keep .sol private. Check the uplink and retry private routing"))
 		case "permission":
 			return fail(errors.New("NetworkManager denied private routing. Enable it from an active local desktop session with permission to control your own connections"))
 		case "resolver":
@@ -123,7 +143,7 @@ func (r *nmRouter) receive(addr netip.Addr) (tun.Device, string, string, error) 
 	if e == nil {
 		for _, a := range addrs {
 			if a.String() == netip.PrefixFrom(addr, 48).String() {
-				return dev, name, "systemd-resolved", nil
+				return trackNMDevice(dev, r.done), name, "systemd-resolved", nil
 			}
 		}
 	}
@@ -132,3 +152,22 @@ func (r *nmRouter) receive(addr netip.Addr) (tun.Device, string, string, error) 
 }
 
 func (*nmRouter) networkManager() {}
+
+// The nonpersistent Go TUN attachment can outlive NM's activation. Break
+// the host read loop as soon as the adapter exits, including on scope loss.
+type nmDevice struct {
+	tun.Device
+	once sync.Once
+	err  error
+}
+
+func (d *nmDevice) Close() error {
+	d.once.Do(func() { d.err = d.Device.Close() })
+	return d.err
+}
+
+func trackNMDevice(dev tun.Device, done <-chan struct{}) tun.Device {
+	d := &nmDevice{Device: dev}
+	go func() { <-done; _ = d.Close() }()
+	return d
+}

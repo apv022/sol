@@ -365,3 +365,31 @@ func TestUDPMulticast(t *testing.T) {
 		}
 	}
 }
+
+type beaconSink struct {
+	Conn
+	count int
+}
+
+func (c *beaconSink) Send([]byte) error { c.count++; return nil }
+
+func TestServiceBeaconPause(t *testing.T) {
+	a, b := device(t), device(t)
+	allow := false
+	sink := new(beaconSink)
+	s := Service{cfg: Config{
+		Self: a.DevicePublic(), Key: keyFunc(a),
+		Peers:       func() []Peer { return []Peer{{Device: b.DevicePublic()}} },
+		Ports:       func() Ports { return Ports{Direct: 1} },
+		AllowBeacon: func() bool { return allow },
+	}, conn: sink, keys: map[string][32]byte{}}
+	s.send()
+	if sink.count != 0 {
+		t.Fatal("announcement while paused")
+	}
+	allow = true
+	s.send()
+	if sink.count != 1 {
+		t.Fatal("announcement did not resume")
+	}
+}

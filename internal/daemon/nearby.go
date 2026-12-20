@@ -58,6 +58,7 @@ func (d *Daemon) startNearby() {
 		Ports:         d.nearbyPorts,
 		Found:         d.nearbyFound,
 		Net:           net,
+		AllowBeacon:   d.allowLANBeacon,
 		AllowLoopback: d.opt.NearbyNet != nil,
 		Log:           d.log,
 	})

@@ -154,6 +154,7 @@ type exitState struct {
 	anchorOS ExitAnchorOS
 
 	// Client.
+	pendingOn     int // concurrent real requests, including platform preflight
 	state, reason string
 	guarded       bool // this process installed the guard (or found it) and has not removed it
 	link          *transport.ExitLink
@@ -444,8 +445,30 @@ func (d *Daemon) exitStatusNow(deep bool) exitStatus {
 	return st
 }
 
+// Suppress new discovery broadcasts from the start of a real On request,
+// including permission checks and the interval before the kernel guard.
+// Keep them paused through outages and incomplete Off. The kernel guard
+// remains responsible for the network, including other processes.
+func (d *Daemon) allowLANBeacon() bool {
+	x := &d.exit
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.pendingOn == 0 && x.cfg.Mode != "anchor" && !x.guarded && (x.state == "" || x.state == "off")
+}
+
 // changeExit runs sol.solnet.exit. args are the action's string arguments.
 func (d *Daemon) changeExit(ctx context.Context, args map[string]string, dry bool) (any, error) {
+	if args["operation"] == "on" && !dry {
+		x := &d.exit
+		x.mu.Lock()
+		x.pendingOn++
+		x.mu.Unlock()
+		defer func() {
+			x.mu.Lock()
+			x.pendingOn--
+			x.mu.Unlock()
+		}()
+	}
 	cos, aos := d.exit.platforms()
 	if cos == nil || aos == nil {
 		return nil, sol.Errorf("not_implemented", "Internet exit unavailable")
