@@ -396,8 +396,8 @@ func (d *Daemon) adminHandler() http.Handler {
 		}
 		d.browser.revoke(id)
 		d.activity("sol.logout", map[string]string{"session": id}, nil)
-		setSessionCookie(w, "", -1)
-		setSignedOutCookie(w, true) // or the same-user auto-login would sign this browser straight back in
+		setSessionCookie(w, r, "", -1)
+		setSignedOutCookie(w, r, true) // or the same-user auto-login would sign this browser straight back in
 		d.emitStatus()
 		sol.WriteJSON(w, http.StatusOK, struct{}{})
 	})

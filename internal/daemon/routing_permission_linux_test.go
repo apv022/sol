@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -21,7 +22,7 @@ func TestLocalRoutingRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, s, ok := auth.start("local")
+	tok, s, ok := auth.start("local", false)
 	if !ok {
 		t.Fatal("session")
 	}
@@ -135,5 +136,49 @@ func TestVerifySplit(t *testing.T) {
 		if (got == "systemd-resolved") != tc.ok || !reflect.DeepEqual(calls, want) {
 			t.Fatal(got, calls)
 		}
+	}
+}
+
+func TestHomeRoutingRequiresVerifiedRequest(t *testing.T) {
+	auth, err := openBrowserAuth(filepath.Join(t.TempDir(), "sessions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{browser: auth}
+	tok, session, ok := auth.start("home", true)
+	if !ok {
+		t.Fatal("session")
+	}
+	r := httptest.NewRequest("POST", homeOrigin+"/admin/v1/actions/call", nil)
+	r.TLS = &tls.ConnectionState{ServerName: solnetHomeHost}
+	r.Header.Set("Origin", homeOrigin)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	ctx := context.WithValue(r.Context(), browserKey{}, session.ID)
+	r = r.WithContext(context.WithValue(ctx, homeRequest{}, true))
+	r.AddCookie(&http.Cookie{Name: browserCookieName(r, SessionCookie), Value: tok})
+	if !d.localRoutingRequest(r) || d.localRoutingRequest(r.WithContext(ctx)) {
+		t.Fatal("request provenance")
+	}
+	for _, mutate := range []func(*http.Request){
+		func(q *http.Request) { q.Header.Set("Origin", "http://localhost:7777") },
+		func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "same-site") },
+		func(q *http.Request) { q.Host = "other.sol" },
+		func(q *http.Request) { q.TLS = nil },
+		func(q *http.Request) { q.Header.Del("Cookie") },
+		func(q *http.Request) {
+			local, _, _ := auth.start("loopback", false)
+			q.Header.Del("Cookie")
+			q.AddCookie(&http.Cookie{Name: browserCookieName(q, SessionCookie), Value: local})
+		},
+	} {
+		q := r.Clone(r.Context())
+		mutate(q)
+		if d.localRoutingRequest(q) {
+			t.Fatal("invalid Home routing consent")
+		}
+	}
+	auth.revoke(session.ID)
+	if d.localRoutingRequest(r) {
+		t.Fatal("revoked")
 	}
 }

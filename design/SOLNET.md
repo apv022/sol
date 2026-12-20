@@ -169,7 +169,28 @@ on the serving device. Public onion hosting is a separate action.
 
 Unique signed device names also get short aliases such as `homelab.sol`. The local
 `solnet-aliases.json` ledger reserves previously used names across removals and restarts.
-Collisions keep their suffixed names. DNS and the proxy resolve both. With system routing enabled, Linux can open `http://home.sol/` and
+Collisions keep their suffixed names. DNS and the proxy resolve both.
+
+### Secure Home
+
+On Linux, an operator can supply an existing browser-trusted server certificate
+for `home.sol` as `solnet-web.crt` (PEM chain) and `solnet-web.key` (private
+regular PEM file, mode 0600) in the daemon state directory. Restart Sol or
+cycle Solnet after changing them. Sol never installs trust. Only the host TUN
+serves the name. A direct localhost navigation checks the browser can reach
+this very instance over trusted HTTPS, without transmitting credentials.
+An unsuccessful check leaves the browser on localhost. A browser may also
+intercept a top-level navigation after a successful check, for example to ask
+about a different name service. Back returns to local recovery. Append `?local=1` to the local URL to skip the
+check. Use this entry for setup, reset, CLI login and local routing controls.
+
+Plain HTTP Home points only to HTTPS on the same host or offers a manual
+recovery link. A custom DNS name over HTTP could have served another site's
+script before split DNS came up. HTTPS Home has separate Secure host-only
+cookies and sessions. Every request requires the original established kernel
+socket between the device and resolver, owned by the daemon user.
+
+With system routing enabled, Linux can open
 `http://git.homelab.sol/` without a port. The latter needs a paired device named
 Homelab and a shared HTTP service named git. DNS routes syntactically valid service
 names on listed peers to the host-only landing page. A DNS answer grants no access.
@@ -209,7 +230,7 @@ binary on PATH and in the node. Use only a synthetic identity.
 2. Use **Check route and DNS**. Verify `resolvectl status sol0` shows only
    ~sol, the private ::53 address and DefaultRoute=no. Check `getent ahostsv6
    home.sol.` and `curl --noproxy '*' -I http://home.sol/`. Home should
-   redirect to the authenticated local UI. Repeat the control lookup.
+   offer recovery or redirect only to HTTPS Home. Repeat the control lookup.
 3. In the guest root console restart systemd-resolved. Some versions keep
    the settings. To simulate their loss run `resolvectl revert sol0` there.
    Check again in Devices. It should report missing settings. Run the copied

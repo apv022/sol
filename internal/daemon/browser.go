@@ -82,6 +82,7 @@ type storedSession struct {
 	// another localhost port (another user's server, say) receives it; bound like this, a
 	// stolen cookie is worthless to anyone else (security review F10).
 	SameUser bool `json:"same_user,omitempty"`
+	Home     bool `json:"home,omitempty"` // HTTPS Home sessions never authorize loopback or vice versa.
 }
 
 type browserAuth struct {
@@ -171,22 +172,22 @@ func (a *browserAuth) redeem(code, client string) (string, *BrowserSession, bool
 	if !ok || now.After(exp) {
 		return "", nil, false
 	}
-	return a.startLocked(client, now, false)
+	return a.startLocked(client, now, false, false)
 }
 
 // start begins a session without a code (same-OS-user auto-login), bound to that user.
-func (a *browserAuth) start(client string) (string, *BrowserSession, bool) {
+func (a *browserAuth) start(client string, home bool) (string, *BrowserSession, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.startLocked(client, time.Now(), true)
+	return a.startLocked(client, time.Now(), true, home)
 }
 
-func (a *browserAuth) startLocked(client string, now time.Time, sameUser bool) (string, *BrowserSession, bool) {
+func (a *browserAuth) startLocked(client string, now time.Time, sameUser, home bool) (string, *BrowserSession, bool) {
 	tok := randomHex(32)
 	th := hash32(tok)
 	client = friendlyClient(client)
 	s := &storedSession{BrowserSession: BrowserSession{ID: randomHex(8), Client: client, Created: now.UTC(),
-		LastUsed: now.UTC(), Expires: now.Add(SessionTTL).UTC()}, Hash: hex.EncodeToString(th[:]), SameUser: sameUser}
+		LastUsed: now.UTC(), Expires: now.Add(SessionTTL).UTC()}, Hash: hex.EncodeToString(th[:]), SameUser: sameUser, Home: home}
 	a.sess[th] = s
 	if err := a.saveLocked(); err != nil {
 		delete(a.sess, th)
@@ -199,13 +200,13 @@ func (a *browserAuth) startLocked(client string, now time.Time, sameUser bool) (
 // check returns the live session a cookie value names, renewing it (renewed reports that the
 // expiry moved, so the cookie should be sent again). sameUser(), asked only for a session
 // bound to the daemon's OS user, must confirm the request's connection is that user's.
-func (a *browserAuth) check(tok string, sameUser func() bool) (BrowserSession, bool, bool) {
+func (a *browserAuth) check(tok string, home bool, sameUser func() bool) (BrowserSession, bool, bool) {
 	h := hash32(tok)
 	now := time.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s, ok := a.sess[h]
-	if !ok || s.SameUser && !sameUser() {
+	if !ok || s.Home != home || s.SameUser && !sameUser() {
 		return BrowserSession{}, false, false
 	}
 	if now.After(s.Expires) {
@@ -223,11 +224,11 @@ func (a *browserAuth) check(tok string, sameUser func() bool) (BrowserSession, b
 }
 
 // live reports whether tok names an unexpired session, without renewing it.
-func (a *browserAuth) live(tok string) bool {
+func (a *browserAuth) live(tok string, home bool) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s, ok := a.sess[hash32(tok)]
-	return ok && time.Now().Before(s.Expires)
+	return ok && s.Home == home && time.Now().Before(s.Expires)
 }
 
 // list returns the live sessions, oldest first; current is marked.
@@ -344,8 +345,8 @@ const SignedOutCookie = "sol_signed_out"
 
 // setSignedOutCookie sets (on) or clears the signed-out marker, HttpOnly and SameSite=Strict
 // like the session cookie, and long-lived so it outlasts the browser session.
-func setSignedOutCookie(w http.ResponseWriter, on bool) {
-	c := &http.Cookie{Name: SignedOutCookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}
+func setSignedOutCookie(w http.ResponseWriter, r *http.Request, on bool) {
+	c := &http.Cookie{Name: browserCookieName(r, SignedOutCookie), Secure: isHome(r), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}
 	if on {
 		c.Value, c.MaxAge = "1", 10*365*24*60*60
 	} else {
@@ -364,13 +365,13 @@ func (d *Daemon) signIn(w http.ResponseWriter, r *http.Request) {
 		sol.WriteError(w, sol.Errorf("forbidden", "Only the person who runs Sol on this computer can sign in this way. Run `sol open` for a login link."))
 		return
 	}
-	setSignedOutCookie(w, false)
+	setSignedOutCookie(w, r, false)
 	d.emitStatus()
 	sol.WriteJSON(w, http.StatusOK, struct{}{})
 }
 
-func setSessionCookie(w http.ResponseWriter, tok string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: tok, Path: "/", MaxAge: maxAge,
+func setSessionCookie(w http.ResponseWriter, r *http.Request, tok string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: browserCookieName(r, SessionCookie), Secure: isHome(r), Value: tok, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
 
@@ -382,6 +383,9 @@ func setSessionCookie(w http.ResponseWriter, tok string, maxAge int) {
 func sameUIOrigin(r *http.Request) bool {
 	o := r.Header.Get("Origin")
 	if o != "" {
+		if isHome(r) {
+			return o == homeOrigin
+		}
 		return o == "http://"+strings.ToLower(r.Host)
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -409,7 +413,7 @@ var loginFailed = template.Must(template.New("login").Parse(`<!doctype html>
 // again this way: signing out would otherwise undo itself on the next request. It signs back in
 // with the "Sign in" button on the locked screen (signIn), which clears the cookie.
 func (d *Daemon) autoLogin(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if c, err := r.Cookie(SignedOutCookie); err == nil && c.Value != "" {
+	if c, err := r.Cookie(browserCookieName(r, SignedOutCookie)); err == nil && c.Value != "" {
 		return "", false
 	}
 	return d.startSameUser(w, r)
@@ -417,14 +421,14 @@ func (d *Daemon) autoLogin(w http.ResponseWriter, r *http.Request) (string, bool
 
 // startSameUser is autoLogin without the signed-out check.
 func (d *Daemon) startSameUser(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if !sameUIOrigin(r) || !d.sameUser(r) {
+	if !sameUIOrigin(r) || (!isHome(r) && !d.sameUser(r)) {
 		return "", false
 	}
-	tok, s, ok := d.browser.start(r.UserAgent())
+	tok, s, ok := d.browser.start(r.UserAgent(), isHome(r))
 	if !ok {
 		return "", false
 	}
-	setSessionCookie(w, tok, int(SessionTTL/time.Second))
+	setSessionCookie(w, r, tok, int(SessionTTL/time.Second))
 	d.activity("sol.login", map[string]string{"session": s.ID, "how": "same-user"}, nil)
 	return s.ID, true
 }
@@ -542,7 +546,7 @@ func (d *Daemon) openApp(w http.ResponseWriter, r *http.Request) {
 	}
 	port := strconv.Itoa(d.UIPort())
 	origin := "http://" + sub + ".localhost:" + port
-	c, err := r.Cookie(SessionCookie)
+	c, err := r.Cookie(browserCookieName(r, SessionCookie))
 	if err != nil || c.Value == "" {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -558,11 +562,11 @@ func (d *Daemon) openApp(w http.ResponseWriter, r *http.Request) {
 
 // hasSession reports whether the request carries a live session cookie (without renewing).
 func (d *Daemon) hasSession(r *http.Request) bool {
-	c, err := r.Cookie(SessionCookie)
+	c, err := r.Cookie(browserCookieName(r, SessionCookie))
 	if err != nil || c.Value == "" {
 		return false
 	}
-	return d.browser.live(c.Value)
+	return d.browser.live(c.Value, isHome(r))
 }
 
 // rootHandler serves the UI root: the Sol app (ui/home), /login, and the admin API for the
@@ -580,7 +584,7 @@ func (d *Daemon) rootHandler() http.Handler {
 			_ = loginFailed.Execute(w, nil)
 			return
 		}
-		setSessionCookie(w, tok, int(SessionTTL/time.Second))
+		setSessionCookie(w, r, tok, int(SessionTTL/time.Second))
 		d.activity("sol.login", map[string]string{"session": s.ID}, nil)
 		to := "/"
 		if selftest && r.URL.Query().Has("selftest") {
@@ -609,7 +613,7 @@ func (d *Daemon) rootHandler() http.Handler {
 	mx.HandleFunc("/admin/", d.browserAdmin)
 	files := http.FileServerFS(home.FS)
 	mx.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if d.Host.ServeShared(w, r) {
+		if d.preferHome(w, r) || d.Host.ServeShared(w, r) {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/_sol/") {
@@ -651,11 +655,11 @@ func (d *Daemon) browserAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := ""
-	if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
-		if s, ok, renewed := d.browser.check(c.Value, func() bool { return d.sameUser(r) }); ok {
+	if c, err := r.Cookie(browserCookieName(r, SessionCookie)); err == nil && c.Value != "" {
+		if s, ok, renewed := d.browser.check(c.Value, isHome(r), func() bool { return isHome(r) || d.sameUser(r) }); ok {
 			id = s.ID
 			if renewed {
-				setSessionCookie(w, c.Value, int(SessionTTL/time.Second))
+				setSessionCookie(w, r, c.Value, int(SessionTTL/time.Second))
 			}
 		}
 	}
@@ -663,7 +667,7 @@ func (d *Daemon) browserAdmin(w http.ResponseWriter, r *http.Request) {
 		// No live session (never had one, expired, or revoked): the daemon's own user is let in.
 		var ok bool
 		if id, ok = d.autoLogin(w, r); !ok {
-			setSessionCookie(w, "", -1)
+			setSessionCookie(w, r, "", -1)
 			sol.WriteError(w, sol.Errorf("unauthorized", "This browser isn't signed in to Sol. Open Sol from your app menu, or run `sol open`"))
 			return
 		}
@@ -727,7 +731,15 @@ func truncate(s string, n int) string {
 }
 
 func (d *Daemon) localRoutingRequest(r *http.Request) bool {
+	cookie, err := r.Cookie(browserCookieName(r, SessionCookie))
+	if err != nil || r.Method != http.MethodPost || !sameUIOrigin(r) || r.Header.Get("Sec-Fetch-Site") != "same-origin" || browserSession(r.Context()) == "" || !d.browser.live(cookie.Value, isHome(r)) {
+		return false
+	}
+	// Only privateWeb.home sets this marker, after verifying the kernel
+	// socket owner for this request. Loopback and Home sessions are disjoint.
+	if isHome(r) {
+		return r.Host == solnetHomeHost && r.TLS != nil && r.TLS.ServerName == solnetHomeHost
+	}
 	remote, err := netip.ParseAddrPort(r.RemoteAddr)
-	cookie, e := r.Cookie(SessionCookie)
-	return err == nil && remote.Addr().IsLoopback() && r.Method == http.MethodPost && sameUIOrigin(r) && r.Header.Get("Sec-Fetch-Site") == "same-origin" && browserSession(r.Context()) != "" && e == nil && d.browser.live(cookie.Value) && d.sameUser(r)
+	return err == nil && remote.Addr().IsLoopback() && d.sameUser(r)
 }

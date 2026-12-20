@@ -3,14 +3,13 @@ package solnet
 import (
 	"net"
 	"net/netip"
-	"time"
 
 	"github.com/apv022/sol/internal/solnet/netstack"
 )
 
-// attachHome keeps the redirect and DNS over TCP on the host side of the TUN.
+// attachHome keeps web traffic and DNS over TCP on the host side of the TUN.
 // Only fromHost injects packets here. No peer, LAN socket or OS port forwards
-// to this stack. Port 80 is the Home redirect (when configured), port 53 the
+// to this stack. Ports 80 and 443 are optional, port 53 the
 // resolver over TCP; any other port gets the stack's reset.
 func (s *Stack) attachHome(h *host) error {
 	dev, local, err := netstack.CreateNetTUN([]netip.Addr{s.cfg.DNS}, MTU)
@@ -22,13 +21,31 @@ func (s *Stack) attachHome(h *host) error {
 		dev.Close()
 		return err
 	}
-	var ln net.Listener
-	if s.cfg.Home != nil {
-		if ln, err = local.ListenTCPAddrPort(netip.AddrPortFrom(s.cfg.DNS, 80)); err != nil {
+	var listeners []net.Listener
+	for _, web := range []struct {
+		port  uint16
+		serve func(net.Listener)
+	}{{80, s.cfg.Home}, {443, s.cfg.HomeTLS}} {
+		if web.serve == nil {
+			continue
+		}
+		ln, err := local.ListenTCPAddrPort(netip.AddrPortFrom(s.cfg.DNS, web.port))
+		if err != nil {
+			for _, l := range listeners {
+				l.Close()
+			}
 			dns.Close()
 			dev.Close()
 			return err
 		}
+		listeners = append(listeners, ln)
+	}
+	for _, ln := range listeners {
+		serve := s.cfg.Home
+		if ln.Addr().(*net.TCPAddr).Port == 443 {
+			serve = s.cfg.HomeTLS
+		}
+		s.wg.Go(func() { defer ln.Close(); serve(ln) })
 	}
 	h.home = dev
 	s.wg.Add(1)
@@ -44,32 +61,6 @@ func (s *Stack) attachHome(h *host) error {
 			}
 			if n > 0 {
 				h.write(buf[0][:sizes[0]])
-			}
-		}
-	}()
-	if ln == nil {
-		return nil
-	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer ln.Close()
-		slots := make(chan struct{}, 16)
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			select {
-			case slots <- struct{}{}:
-				s.wg.Go(func() {
-					defer func() { <-slots }()
-					defer c.Close()
-					_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-					s.cfg.Home(c)
-				})
-			default:
-				c.Close()
 			}
 		}
 	}()

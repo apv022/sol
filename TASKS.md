@@ -1,4 +1,7 @@
 # TASKS.md
+## Local browser origins
+- [ ] Secure Home uses an explicit TLS pair, original host socket, distinct sessions and a credential-free browser check. Verify fallback, lifecycle, browser and platform release gates before publication.
+
 - [x] Subscribe Devices to solnet_exit so the displayed Anchor state follows loss and recovery without a manual status check.
 ## Validation follow-up
 - [x] Publish Windows launcher requests by same-volume rename after close so the first watcher event can claim Stop. Retain the 30-second timeout and hosted WSL check.

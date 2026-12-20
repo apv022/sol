@@ -261,7 +261,13 @@ func TestHomeOnlyOnHostTunnel(t *testing.T) {
 	p := newPair(t, func(c *Config) {
 		c.DNS = dnsAddr
 		c.Lookup = func(string) (netip.Addr, bool) { return addrB, true }
-		c.Home = func(c net.Conn) { _, _ = io.WriteString(c, "home") }
+		c.Home = func(l net.Listener) {
+			if c, err := l.Accept(); err == nil {
+				defer c.Close()
+				_, _ = io.WriteString(c, "home")
+			}
+		}
+		c.HomeTLS = c.Home
 	})
 	a := p.a.answer(query(1, "HOME.SOL", dnsTypeAAAA))
 	expected := dnsAddr.As16()
@@ -276,21 +282,23 @@ func TestHomeOnlyOnHostTunnel(t *testing.T) {
 		if err = p.a.AttachHost(&onceClose{Device: dev}); err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-		c, err := netw.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(dnsAddr, 80))
-		cancel()
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = c.SetDeadline(time.Now().Add(time.Second))
-		b, err := io.ReadAll(c)
-		c.Close()
-		if err != nil || string(b) != "home" {
-			t.Fatalf("home: %s %v", b, err)
+		for _, port := range []uint16{80, 443} {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			c, err := netw.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(dnsAddr, port))
+			cancel()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = c.SetDeadline(time.Now().Add(time.Second))
+			b, err := io.ReadAll(c)
+			c.Close()
+			if err != nil || string(b) != "home" {
+				t.Fatalf("home: %s %v", b, err)
+			}
+			if _, err := p.b.Dial(t.Context(), netip.AddrPortFrom(dnsAddr, port)); err == nil {
+				t.Fatal("peer reached local web server")
+			}
 		}
 		p.a.DetachHost()
-	}
-	if _, err := p.b.Dial(t.Context(), netip.AddrPortFrom(dnsAddr, 80)); err == nil {
-		t.Fatal("peer reached local redirect")
 	}
 }

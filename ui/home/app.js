@@ -516,7 +516,7 @@ function devicesView() {
       ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, d.this ? { ...directory, services: state.services } : directory) : ''}`)}</div>
     <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
     ${solnetView((state.status || {}).solnet)}
-    ${exitControls(state.status?.solnet, ds, exitStatus, exitBusy)}</div>`;
+    ${location.origin === 'https://home.sol' ? html`<a class="btn" href="http://localhost:${state.status?.solnet?.ui_port}/?local=1#/devices">Open local routing controls</a>` : exitControls(state.status?.solnet, ds, exitStatus, exitBusy)}</div>`;
 }
 
 function inboxItem(i, mini = false) {
@@ -1219,11 +1219,37 @@ function connect() {
   });
 }
 
-watchFavicon();
-applyTheme();
-go();
-tick();
-loadAll().then(() => { connect(); if (SELFTEST) selftest(); });
+// Only a direct localhost navigation receives a daemon instance marker.
+// No credentials or URL state accompany the probe. On failure boot here.
+async function preferHome() {
+  const expected = document.querySelector('meta[name="sol-home"]')?.content;
+  if (!expected || location.hostname !== 'localhost' || location.pathname !== '/' || location.search || location.hash || top !== self) return false;
+  try {
+    const reply = await fetch('https://home.sol/_sol/home-probe', {
+      credentials:'omit', redirect:'error', referrerPolicy:'no-referrer', cache:'no-store', signal:AbortSignal.timeout(1600)
+    });
+    if (reply.ok && await reply.text() === expected && !location.hash) {
+      // A browser can intercept a top-level name after a successful
+      // fetch. Preserve a working Back destination without repeating
+      // the probe, even when restored from the page cache.
+      history.replaceState(null, '', '/?local=1');
+      addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+      location.assign('https://home.sol/');
+      return true;
+    }
+  } catch { /* Missing split DNS, browser trust or support leaves localhost usable. */ }
+  return false;
+}
+if (!await preferHome()) {
+  // A cross-site landing is just a shell. Establish at most one session
+  // before starting parallel data requests.
+  if (location.origin === 'https://home.sol' || document.querySelector('meta[name="sol-home"]')) await load('status');
+  watchFavicon();
+  applyTheme();
+  go();
+  tick();
+  loadAll().then(() => { connect(); if (SELFTEST) selftest(); });
+}
 
 // ---------- self-test hook ----------
 

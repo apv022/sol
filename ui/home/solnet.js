@@ -104,7 +104,7 @@ export function routingControls(net, busy = false, feedback = '') {
   <div data-item><details><summary>Private names in Brave</summary>
     <p>Brave can send .sol names to Solana Name Service (SNS). To keep your settings, choose Open without DNS in Services.</p>
     <p>To use private names, search Brave Settings for “Solana Name Service”. Choose Disabled for SNS resolution if you don’t use it. This affects all .sol sites in Brave. Leave Secure DNS and HTTPS protections in place.</p>
-    <p>Home opens on localhost to protect your admin session. Named services open on a separate local address for each site.</p>
+    <p>Secure Home uses a trusted certificate for home.sol. Open localhost with ?local=1 to stay on this computer.</p>
   </details></div>`;
 }
 

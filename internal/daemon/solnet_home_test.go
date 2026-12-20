@@ -1,13 +1,10 @@
 package daemon
 
 import (
-	"context"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/netip"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -41,8 +38,8 @@ func TestSolnetHomeHTTPGuard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.allowed && (!strings.Contains(string(b), "Location: http://localhost:34997/\r\n") || !strings.Contains(string(b), "Cache-Control: no-store")) {
-				t.Fatalf("wrong redirect: %q", b)
+			if tc.allowed && (strings.Contains(string(b), "Location:") || !strings.HasPrefix(string(b), "HTTP/1.1 200") || !strings.Contains(string(b), "Cache-Control: no-store")) {
+				t.Fatalf("wrong landing: %q", b)
 			}
 			if !tc.allowed && len(b) != 0 {
 				t.Fatalf("rejected request received %q", b)
@@ -80,36 +77,9 @@ func TestSolnetHomeProxy(t *testing.T) {
 	defer func() { ln.Close(); sn.wg.Wait() }()
 	cmd := exec.Command(curl, "-q", "--noproxy", "localhost", "--socks5-hostname", ln.Addr().String(), "--max-time", "4", "-fsSL", "http://home.sol")
 	b, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(b), "<title>Sol</title>") || len(d.browser.list("")) != 1 {
-		t.Fatalf("curl did not reach authenticated Home: %v", err)
+	if err != nil || !strings.Contains(string(b), d.UIURL()+"?local=1") || len(d.browser.list("")) != 0 {
+		t.Fatalf("invalid recovery page: %v", err)
 	}
-	// Optional explicit browser binary for a fresh local-only profile; no host or
-	// system DNS configuration is modified.
-	if browser := os.Getenv("SOL_TEST_HOME_FIREFOX"); browser != "" {
-		dir := t.TempDir()
-		prefs := fmt.Sprintf(`user_pref("network.proxy.type", 1);
-user_pref("network.proxy.socks", "127.0.0.1");
-user_pref("network.proxy.socks_port", %d);
-user_pref("network.proxy.socks_version", 5);
-user_pref("network.proxy.socks_remote_dns", true);
-user_pref("network.proxy.no_proxies_on", "localhost, 127.0.0.1");
-user_pref("dom.security.https_first", false);
-user_pref("network.trr.mode", 5);
-user_pref("app.update.enabled", false);
-user_pref("extensions.update.enabled", false);
-`, ln.Addr().(*net.TCPAddr).Port)
-		if err := os.WriteFile(filepath.Join(dir, "user.js"), []byte(prefs), 0600); err != nil {
-			t.Fatal(err)
-		}
-		before := len(d.browser.list(""))
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, browser, "--no-remote", "--profile", dir, "--headless", "--screenshot", filepath.Join(dir, "proof.png"), "http://home.sol")
-		if out, err := cmd.CombinedOutput(); err != nil || len(d.browser.list("")) <= before {
-			t.Fatalf("Firefox did not reach Sol UI: %v: %s", err, out)
-		}
-	}
-
 }
 
 func TestPrivateServiceDNS(t *testing.T) {

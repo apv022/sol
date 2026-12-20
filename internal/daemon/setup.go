@@ -266,7 +266,7 @@ func (s *setupServer) api(f func(r *http.Request) (any, *SetupResult, error)) ht
 		}
 		if res != nil {
 			s.used = true
-			setSignedOutCookie(w, false) // a fresh Sol signs this browser in
+			setSignedOutCookie(w, r, false) // a fresh Sol signs this browser in
 			out = map[string]bool{"ok": true}
 			sol.WriteJSON(w, http.StatusOK, out)
 			s.done <- *res

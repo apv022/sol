@@ -131,12 +131,12 @@ type Config struct {
 	// host sends there are answered (dns.go). Lookup maps a lower-case .sol
 	// name to a listed device's address; Upstream, if set, answers every other name (Android,
 	// where the VPN's resolver gets all of the phone's queries).
-	// Home handles only a host-local HTTP redirect at the resolver address.
-	// It is never registered on the peer-facing stack.
-	Home     func(net.Conn)
-	DNS      netip.Addr
-	Lookup   func(name string) (netip.Addr, bool)
-	Upstream func(ctx context.Context, query []byte) ([]byte, error)
+	// Home and HomeTLS serve host-only listeners at the resolver address.
+	// Neither listener is registered on the peer-facing stack.
+	Home, HomeTLS func(net.Listener)
+	DNS           netip.Addr
+	Lookup        func(name string) (netip.Addr, bool)
+	Upstream      func(ctx context.Context, query []byte) ([]byte, error)
 }
 
 // upstreamTimeout bounds forwarding one query to Config.Upstream.

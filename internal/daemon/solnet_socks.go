@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -27,7 +28,7 @@ import (
 // What it reaches: only Solnet destinations (solnetDial): .sol names of my listed devices and
 // addresses in my /48. IPv4 and every other name are refused with "not allowed by ruleset", so
 // it never becomes an open proxy to the internet. The reserved home.sol shortcut
-// writes a fixed redirect to the local UI and is never dialed over Solnet.
+// offers a manual recovery link and is never dialed over Solnet.
 
 // socksHandshakeTimeout bounds the SOCKS negotiation (not the connection after it).
 const socksHandshakeTimeout = 30 * time.Second
@@ -178,31 +179,23 @@ func socksReply(c net.Conn, code byte) error {
 // solnetHomeHost is a reserved local shortcut, never a device alias.
 const solnetHomeHost = "home.sol"
 
-// serveSolnetHome sends a one-shot redirect, not an admin reverse proxy. The
-// browser reconnects to the real localhost UI as itself, keeping its session,
-// origin and OS-user checks intact. The caller has gated the SOCKS connection.
+// serveSolnetHome cannot prove a browser's TUN tuple over SOCKS.
+// Offer a recovery link without redirecting or admitting an admin session.
 func serveSolnetHome(c net.Conn, localUI string) {
-	servePrivateLanding(c, localUI, nil)
-}
-
-func servePrivateLanding(c net.Conn, localUI string, service func(string) string) {
 	req, err := http.ReadRequest(bufio.NewReader(io.LimitReader(c, 8192)))
 	if err != nil {
 		return
 	}
 	host := strings.TrimSuffix(strings.ToLower(req.Host), ":80")
-	if (host != solnetHomeHost && service == nil) ||
+	if host != solnetHomeHost ||
 		(req.Method != http.MethodGet && req.Method != http.MethodHead) ||
 		req.RequestURI != "/" || req.ContentLength != 0 || len(req.TransferEncoding) != 0 ||
 		req.Header.Get("Upgrade") != "" || req.Header.Get("Sec-Fetch-Site") == "cross-site" ||
 		(req.Header.Get("Origin") != "" && req.Header.Get("Origin") != "http://"+host) {
 		return
 	}
-	if host != solnetHomeHost {
-		localUI = service(host)
-		if localUI == "" {
-			return
-		}
+	fmt.Fprint(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+	if req.Method == http.MethodGet {
+		writeRecovery(c, localUI)
 	}
-	_, _ = io.WriteString(c, "HTTP/1.1 302 Found\r\nLocation: "+localUI+"\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }

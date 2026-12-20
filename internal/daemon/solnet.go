@@ -92,6 +92,7 @@ type solnetService struct {
 // solnetStatus is sol.solnet.status: whether this device opted in, how it routes, and the
 // directory.
 type solnetStatus struct {
+	UIPort        int        `json:"ui_port,omitempty"`
 	Exit          exitStatus `json:"exit"`
 	VPN           *solnetVPN `json:"vpn,omitempty"`
 	DNSAction     string     `json:"dns_action,omitempty"`
@@ -171,7 +172,7 @@ func (d *Daemon) solnetStatus() solnetStatus {
 	d.trMu.Lock()
 	enabled, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
-	status := solnetStatus{Exit: d.exitStatusNow(false), VPN: d.solnetVPNStatus(), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
+	status := solnetStatus{UIPort: d.UIPort(), Exit: d.exitStatusNow(false), VPN: d.solnetVPNStatus(), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
 		Devices: []solnetDevice{}}
 	if !enabled {
 		return status
@@ -331,6 +332,7 @@ func (d *Daemon) resolveSolnet(target string) (solnetDevice, error) {
 type solnetNet struct {
 	d      *Daemon
 	stack  *solnet.Stack
+	web    *privateWeb
 	person identity.Ref // what it was built for: a rotated person or device rebuilds it
 	device identity.Ref
 	prefix [16]byte
@@ -414,14 +416,29 @@ func (d *Daemon) solnetApply() {
 			lns: map[int]net.Listener{}, open: map[int]bool{}, fwd: map[int]map[net.Conn]struct{}{}}
 		sn.addr = solnetAddr(sn.prefix, local)
 		sn.reroute(bundle)
-		st, err := solnet.New(solnet.Config{Addr: sn.addr, Prefix: netip.PrefixFrom(netip.AddrFrom16(sn.prefix), 48),
+		sn.web = sn.newPrivateWeb()
+		cfg := solnet.Config{Addr: sn.addr, Prefix: netip.PrefixFrom(netip.AddrFrom16(sn.prefix), 48),
 			Route: sn.route, Open: d.solnetOpen, OnChange: d.emitStatus, Log: d.log,
-			Home: func(c net.Conn) {
-				if d.UIPort() > 0 {
-					servePrivateLanding(c, d.UIURL(), sn.serviceLanding)
+			DNS: solnetDNS(sn.prefix), Lookup: sn.lookup, Upstream: sn.forwardDNS}
+		if sn.web != nil {
+			cfg.Home = sn.web.serve
+			if sn.web.cert != nil {
+				cfg.HomeTLS = sn.web.serveTLS
+			}
+		} else {
+			cfg.Home = func(l net.Listener) {
+				for {
+					c, err := l.Accept()
+					if err != nil {
+						return
+					}
+					_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+					serveSolnetHome(c, d.UIURL())
+					c.Close()
 				}
-			},
-			DNS: solnetDNS(sn.prefix), Lookup: sn.lookup, Upstream: sn.forwardDNS})
+			}
+		}
+		st, err := solnet.New(cfg)
 		if err != nil {
 			d.snErr = "the network stack did not start: " + err.Error()
 			d.log.Warn("solnet: stack did not start", "err", err)

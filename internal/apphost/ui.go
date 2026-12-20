@@ -51,11 +51,7 @@ func (h *Host) UI(port int) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			SecurityHeaders(w.Header())
-			if h.servePWA(w, r, nil) {
-				return
-			}
-			h.cfg.Root.ServeHTTP(w, r)
+			h.ServeRoot(w, r)
 			return
 		}
 		sub, ok := strings.CutSuffix(host, ".localhost")
@@ -106,6 +102,15 @@ func (h *Host) UI(port int) http.Handler {
 		}
 		h.serveApp(w, r, a, origin)
 	})
+}
+
+// ServeRoot dispatches the Home shell and its PWA resources after the
+// caller has pinned the exact listener and Host.
+func (h *Host) ServeRoot(w http.ResponseWriter, r *http.Request) {
+	SecurityHeaders(w.Header())
+	if !h.servePWA(w, r, nil) {
+		h.cfg.Root.ServeHTTP(w, r)
+	}
 }
 
 // SecurityHeaders sets the headers every UI origin's responses carry: the CSP and its
