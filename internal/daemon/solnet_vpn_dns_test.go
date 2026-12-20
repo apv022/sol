@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,6 +210,13 @@ func TestVPNReconcileOnSolnetToggle(t *testing.T) {
 			if ev.kind == "solnet_vpn" {
 				got = append(got, string(ev.data))
 			}
+		}
+		// Only Linux (including the Android shell) implements the handoff.
+		if runtime.GOOS != "linux" && runtime.GOOS != "android" {
+			if len(got) != 0 || d.solnetVPNStatus() != nil || d.vpnExitWanted() {
+				t.Fatalf("unexpected VPN on %s: %v", runtime.GOOS, got)
+			}
+			continue
 		}
 		want := "off"
 		if step.want {

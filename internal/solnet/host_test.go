@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apv022/sol/internal/solnet/netstack"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // onceClose makes Close idempotent, as a real TUN's is.
@@ -41,7 +41,7 @@ func withHost(t *testing.T, tweak ...func(*Config)) (*pair, *netstack.Net) {
 			f(c)
 		}
 	})
-	dev, hnet, err := netstack.CreateNetTUN([]netip.Addr{addrA}, nil, MTU)
+	dev, hnet, err := netstack.CreateNetTUN([]netip.Addr{addrA}, MTU)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestHomeOnlyOnHostTunnel(t *testing.T) {
 		t.Fatalf("wrong address %x", a)
 	}
 	for range 2 {
-		dev, netw, err := netstack.CreateNetTUN([]netip.Addr{addrA}, nil, MTU)
+		dev, netw, err := netstack.CreateNetTUN([]netip.Addr{addrA}, MTU)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/apv022/sol/internal/solnet"
+	"github.com/apv022/sol/internal/solnet/netstack"
 	"github.com/apv022/sol/internal/sysdns"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // TestVPNHello: v1 lines are private mode; v2 names the mode; anything else is refused.
@@ -76,7 +76,7 @@ func TestVPNWishFollowsSolnet(t *testing.T) {
 	if w := lastVPNEvent(t, d); w.Want != vpnPrivate || w.Attached != "none" {
 		t.Fatalf("after on: %+v", w)
 	}
-	dev, _, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::1")}, nil, solnet.MTU)
+	dev, _, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::1")}, solnet.MTU)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestVPNWishFollowsSolnet(t *testing.T) {
 		t.Fatalf("Solnet on again must ask the shell for the VPN again: %+v", w)
 	}
 	// The OS takes an attached interface away (revoked, replaced).
-	dev2, _, _ := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::1")}, nil, solnet.MTU)
+	dev2, _, _ := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::1")}, solnet.MTU)
 	if err := d.attachVPN(dev2, nil, vpnPrivate); err != nil {
 		t.Fatal(err)
 	}
@@ -137,12 +137,16 @@ func TestVPNExitWish(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(d.Dir(), vpnExitFile)); err != nil {
 		t.Fatalf("exit wish not persisted: %v", err)
 	}
-	late, _, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::9")}, nil, solnet.MTU)
+	late, _, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::9")}, solnet.MTU)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := d.attachVPN(late, nil, vpnPrivate); err == nil {
 		t.Fatal("late private handoff replaced exit")
+	}
+	off := false
+	if _, err := d.setSolnet(&off, nil, nil, false); err == nil || !d.vpnExitWanted() {
+		t.Fatal("Solnet Off discarded the exit guard")
 	}
 	// Exit mode with no tunnel: a public name fails and the phone's resolver is never asked.
 	port := 20000 + int(time.Now().UnixNano()%20000) + 3
@@ -163,7 +167,7 @@ func TestVPNExitWish(t *testing.T) {
 		t.Fatalf("the phone's resolver got %d queries in exit mode", n)
 	}
 	// An exit-mode interface is accepted and reported.
-	dev, _, _ := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::1"), solnet.ExitLocal4}, nil, solnet.MTU)
+	dev, _, _ := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("fd00::1"), solnet.ExitLocal4}, solnet.MTU)
 	if err := d.attachVPN(dev, nil, vpnExit); err != nil {
 		t.Fatal(err)
 	}

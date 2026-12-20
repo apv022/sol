@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apv022/sol/internal/solnet/netstack"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 var (
@@ -35,7 +35,7 @@ type fakeInternet struct {
 
 func newFakeInternet(t *testing.T) *fakeInternet {
 	t.Helper()
-	dev, n, err := netstack.CreateNetTUN([]netip.Addr{inet4, inet6, anchor4}, nil, MTU)
+	dev, n, err := netstack.CreateNetTUN([]netip.Addr{inet4, inet6, anchor4}, MTU)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func withExitHost(t *testing.T) (*pair, *netstack.Net) {
 		c.DNS = dnsAddr
 		c.Lookup = func(name string) (netip.Addr, bool) { return addrB, name == "b-0000000000000b.sol" }
 	})
-	dev, hnet, err := netstack.CreateNetTUN([]netip.Addr{addrA, ExitLocal4}, nil, MTU)
+	dev, hnet, err := netstack.CreateNetTUN([]netip.Addr{addrA, ExitLocal4}, MTU)
 	if err != nil {
 		t.Fatal(err)
 	}

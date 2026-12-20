@@ -11,8 +11,8 @@ import (
 	"time"
 
 	sold "github.com/apv022/sol/internal/daemon"
+	"github.com/apv022/sol/internal/solnet/netstack"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // sysStatus is the system-mode part of sol.solnet.status.
@@ -62,7 +62,7 @@ func (r *fakeRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (t
 	if r.deny {
 		return nil, "", "", context.DeadlineExceeded
 	}
-	dev, hnet, err := netstack.CreateNetTUN([]netip.Addr{addr}, nil, 1280)
+	dev, hnet, err := netstack.CreateNetTUN([]netip.Addr{addr}, 1280)
 	if err != nil {
 		return nil, "", "", err
 	}

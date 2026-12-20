@@ -16,9 +16,9 @@ import (
 
 	sold "github.com/apv022/sol/internal/daemon"
 	"github.com/apv022/sol/internal/identity"
+	"github.com/apv022/sol/internal/solnet/netstack"
 	"github.com/apv022/sol/internal/transport"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // Two synthetic "public internet" hosts that live on the Anchor's side of the tunnel. A fetch
@@ -66,7 +66,7 @@ func (f *fakeExitClient) Open(a transport.ExitAssignment) (tun.Device, error) {
 	if f.failOpen {
 		return nil, errors.New("injected open failure")
 	}
-	dev, h, err := netstack.CreateNetTUN([]netip.Addr{a.Client4.Addr(), a.Client6.Addr()}, nil, transport.ExitMTU)
+	dev, h, err := netstack.CreateNetTUN([]netip.Addr{a.Client4.Addr(), a.Client6.Addr()}, transport.ExitMTU)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (f *fakeExitAnchor) Available() string                   { return "" }
 func (f *fakeExitAnchor) CheckHomeLAN(s []netip.Prefix) error { return nil }
 func (f *fakeExitAnchor) Cleanup() error                      { return nil }
 func (f *fakeExitAnchor) Serve(slot int, a transport.ExitAssignment) (tun.Device, func() error, error) {
-	dev, n, err := netstack.CreateNetTUN([]netip.Addr{a.Anchor4, a.Anchor6, exitPub4, exitPub6}, nil, transport.ExitMTU)
+	dev, n, err := netstack.CreateNetTUN([]netip.Addr{a.Anchor4, a.Anchor6, exitPub4, exitPub6}, transport.ExitMTU)
 	if err != nil {
 		return nil, nil, err
 	}

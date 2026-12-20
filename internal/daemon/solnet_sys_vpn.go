@@ -219,6 +219,10 @@ func (d *Daemon) attachVPN(dev tun.Device, upstream []netip.AddrPort, mode strin
 	if err = sn.stack.AttachHost(vd); err == nil {
 		sn.setSys(sysState{name: "vpn", resolver: "vpn"})
 		d.vpnSetAttached(vd, mode)
+		// Consent can arrive after startup recovery timed out.
+		if mode == vpnExit {
+			d.kickExit()
+		}
 		d.log.Info("solnet: system routing up (VPN)", "mode", mode)
 	}
 	d.snMu.Unlock()

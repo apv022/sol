@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"time"
 
-	"golang.zx2c4.com/wireguard/tun/netstack"
+	"github.com/apv022/sol/internal/solnet/netstack"
 )
 
 // attachHome keeps the redirect and DNS over TCP on the host side of the TUN.
@@ -13,7 +13,7 @@ import (
 // to this stack. Port 80 is the Home redirect (when configured), port 53 the
 // resolver over TCP; any other port gets the stack's reset.
 func (s *Stack) attachHome(h *host) error {
-	dev, local, err := netstack.CreateNetTUN([]netip.Addr{s.cfg.DNS}, nil, MTU)
+	dev, local, err := netstack.CreateNetTUN([]netip.Addr{s.cfg.DNS}, MTU)
 	if err != nil {
 		return err
 	}

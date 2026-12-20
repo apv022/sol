@@ -330,7 +330,8 @@ func (d *Daemon) exitStatusNow(deep bool) exitStatus {
 	st.Available = st.Unavailable == ""
 	st.Serve.Unavailable = aos.Available()
 	st.Serve.Available = st.Serve.Unavailable == ""
-	if st.Available && deep {
+	// The Android permission and descriptor can disappear independently of the saved mode.
+	if st.Available && (deep || d.solnetVPNStatus() != nil) {
 		st.Guard, _ = cos.Guarded()
 	} else {
 		x.mu.Lock()
@@ -380,7 +381,10 @@ func (d *Daemon) exitStatusNow(deep bool) exitStatus {
 		}
 	}
 	if st.Mode == "anchor" && !st.Guard && st.Available {
-		st.State, st.Reason = "failed", "the OS guard is missing: public traffic may not be blocked; choose off, then on"
+		st.State, st.Reason = "failed", "The OS guard is missing. Public traffic may go directly. Choose Off, then reconnect."
+		if d.solnetVPNStatus() != nil {
+			st.Reason = "Android VPN is not attached. Traffic may go directly. Allow Sol’s VPN in System routing or choose Off."
+		}
 	}
 	return st
 }

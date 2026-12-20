@@ -253,6 +253,9 @@ func (d *Daemon) setSolnet(on *bool, proxy *int, system *bool, dry bool) (any, e
 	if on == nil && proxy == nil && system == nil {
 		return nil, sol.Errorf("bad_request", "give state (on|off), proxy (a port, 0 for off), system (on|off), or any of them")
 	}
+	if on != nil && !*on && d.vpnExitWanted() {
+		return nil, sol.Errorf("bad_request", "Turn off Internet via Anchor before disabling Solnet.")
+	}
 	if on != nil && *on && len(d.Keyring.Person()) == 0 {
 		return nil, sol.Errorf("bad_request", "join a Sol identity before enabling Solnet")
 	}

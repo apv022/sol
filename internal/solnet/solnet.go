@@ -36,8 +36,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/apv022/sol/internal/solnet/netstack"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // MTU is the stack's link MTU: the IPv6 minimum, so a packet always fits whatever path the
@@ -191,7 +191,7 @@ func New(cfg Config) (*Stack, error) {
 	if cfg.DNS.IsValid() && (!cfg.Prefix.Contains(cfg.DNS) || cfg.DNS == cfg.Addr) {
 		return nil, errors.New("solnet: the resolver address must be another address inside the prefix")
 	}
-	dev, tnet, err := netstack.CreateNetTUN([]netip.Addr{cfg.Addr}, nil, MTU)
+	dev, tnet, err := netstack.CreateNetTUN([]netip.Addr{cfg.Addr}, MTU)
 	if err != nil {
 		return nil, err
 	}

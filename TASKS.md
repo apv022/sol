@@ -1,4 +1,8 @@
 # TASKS.md
+## Validation follow-up
+- [x] Check Android VPN events on the Linux handoff implementation and require no VPN state on other platforms. Read Android guard state from the descriptor and reconcile after late consent.
+- [x] Resolve the hosted Linux DNS TCP teardown race. The MIT packet adapter reads the existing gVisor queue directly. Keep the pinned WireGuard transport and gVisor revision. Run repeated race checks and rerun hosted validation.
+
 ## Internet via Anchor
 - [x] Integrate the controller, WireGuard transport and per-client subnet grants from dotpass. Keep the private foreground helper separate. No new system privileges at install.
 - [x] Require local routing consent, current signed Anchor role and an explicit grant. Android Devices confirms changes natively. Keep the existing admin HTTP checks.
