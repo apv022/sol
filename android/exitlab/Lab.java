@@ -3,6 +3,7 @@ package app.sol;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.ConnectivityManager;
+import android.net.DnsResolver;
 import android.net.LinkProperties;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
@@ -11,6 +12,7 @@ import android.net.NetworkCapabilities;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
@@ -80,6 +82,7 @@ public final class Lab extends Activity {
                             && lp != null && lp.getDnsServers().contains(resolver) == useDns;
                 }
                 if (!matched) throw new IllegalStateException("resolver selection");
+                awaitSource("fd90::53", InetAddress.getByName("fd90::2"));
                 try (DatagramSocket socket = new DatagramSocket();
                      FileInputStream tun = new ParcelFileDescriptor.AutoCloseInputStream(guard.dup())) {
                     socket.send(new DatagramPacket(new byte[12], 12, resolver, 8088));
@@ -87,6 +90,7 @@ public final class Lab extends Activity {
                     for (int i = 0; i < 300; i++) {
                         int n = tun.read(packet);
                         if (n >= 48 && packet[6] == 17 && packet[42] == 31 && (packet[43]&255) == 152) {
+                            if (useDns) checkSystemQuery(guard);
                             Log.i(TAG, useDns ? "private Sol DNS" : "private platform DNS");
                             return;
                         }
@@ -122,10 +126,38 @@ public final class Lab extends Activity {
             }
         }
 
+        private static final String TEST4 = "198.18.0.53";
+        private static final String TEST6 = "2001:db8:53::53";
+
+        // Android may publish LinkProperties before netd installs the UID routes.
+        // UDP connect selects a source without transmitting a test packet.
+        private static InetAddress source(String address) throws Exception {
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.connect(new InetSocketAddress(address, 8088));
+                return socket.getLocalAddress();
+            }
+        }
+
+        private static void awaitSource(String address, InetAddress expected) throws Exception {
+            for (int i = 0; i < 150; i++) {
+                try {
+                    if (expected.equals(source(address))) return;
+                } catch (java.net.SocketException unavailable) {
+                    // The old interface may already be gone.
+                }
+                Thread.sleep(100);
+            }
+            throw new IllegalStateException("route for " + address);
+        }
+
         private void check() {
             try {
-                try { platform(); }
-                catch (Exception e) { Log.e(TAG, "platform failed", e); }
+                platform();
+                InetAddress before4 = source(TEST4), before6 = source(TEST6);
+                ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                Network before = cm.getActiveNetwork();
+                LinkProperties link = cm.getLinkProperties(before);
+                if (link == null || link.getDnsServers().isEmpty()) throw new IllegalStateException("no DNS");
                 privateRoute(false);
                 privateRoute(true);
                 Builder builder = new Builder().setSession("Sol isolated capture")
@@ -134,23 +166,68 @@ public final class Lab extends Activity {
                         "fd90::53", "10.90.0.2", null));
                 try (ParcelFileDescriptor guard = builder.establish()) {
                     if (guard == null) throw new SecurityException();
-                    Thread.sleep(1500);
+                    awaitSource(TEST4, InetAddress.getByName("10.90.0.2"));
+                    awaitSource(TEST6, InetAddress.getByName("fd90::2"));
                     // Simulate loss of the daemon's fd. The service retains
                     // a second reference so the kernel still captures traffic.
                     try (ParcelFileDescriptor worker = guard.dup()) { probe(worker); }
                     Log.i(TAG, "captured");
                     try (ParcelFileDescriptor worker = guard.dup()) { probe(worker); }
+                    checkSystemQuery(guard);
                     Log.i(TAG, "worker loss captured");
                 }
+                awaitSource(TEST4, before4);
+                awaitSource(TEST6, before6);
+                LinkProperties after = cm.getLinkProperties(cm.getActiveNetwork());
+                if (!before.equals(cm.getActiveNetwork()) || after == null
+                        || !link.getDnsServers().equals(after.getDnsServers()))
+                    throw new IllegalStateException("network restoration");
+                platform();
                 Log.i(TAG, "closed");
             } catch (Exception e) {
                 Log.e(TAG, "failed", e);
             } finally { stopSelf(); }
         }
 
+        // Ask through Android's default resolver with no network override.
+        // Observe the actual question on the TUN, then cancel before teardown.
+        private static void checkSystemQuery(ParcelFileDescriptor guard) throws Exception {
+            CancellationSignal cancel = new CancellationSignal();
+            try (FileInputStream tun = new ParcelFileDescriptor.AutoCloseInputStream(guard.dup())) {
+                DnsResolver.getInstance().rawQuery(null, "probe.sol", 1, 28,
+                        DnsResolver.FLAG_NO_CACHE_LOOKUP | DnsResolver.FLAG_NO_CACHE_STORE,
+                        Runnable::run, cancel, new DnsResolver.Callback<byte[]>() {
+                            @Override public void onAnswer(byte[] data, int code) { }
+                            @Override public void onError(DnsResolver.DnsException error) { }
+                        });
+                byte[] packet = new byte[2048];
+                byte[] dst = InetAddress.getByName("fd90::53").getAddress();
+                byte[] q = {5,'p','r','o','b','e',3,'s','o','l',0,0,28,0,1};
+                for (int i = 0; i < 500; i++) {
+                    int n;
+                    try {
+                        n = tun.read(packet);
+                    } catch (java.io.IOException e) {
+                        if (!(e.getCause() instanceof android.system.ErrnoException)
+                                || ((android.system.ErrnoException)e.getCause()).errno != android.system.OsConstants.EAGAIN)
+                            throw e;
+                        n = 0;
+                    }
+                    if (n >= 60 + q.length && packet[6] == 17 && packet[42] == 0 && packet[43] == 53
+                            && java.util.Arrays.equals(dst, java.util.Arrays.copyOfRange(packet, 24, 40))
+                            && java.util.Arrays.equals(q, java.util.Arrays.copyOfRange(packet, 60, 60 + q.length))) {
+                        Log.i(TAG, "system query captured");
+                        return;
+                    }
+                    Thread.sleep(10);
+                }
+                throw new IllegalStateException("system query missing");
+            } finally { cancel.cancel(); }
+        }
+
         private static void probe(ParcelFileDescriptor fd) throws Exception {
             try (FileInputStream tun = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
-                for (String address : new String[]{"198.18.0.53", "2001:db8:53::53"}) {
+                for (String address : new String[]{TEST4, TEST6}) {
                     InetAddress dst = InetAddress.getByName(address);
                     for (int port : new int[]{53, 8088}) {
                         try (DatagramSocket socket = new DatagramSocket()) {

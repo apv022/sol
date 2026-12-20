@@ -13,6 +13,8 @@ while True:
         continue
     question = data[12:end+5]
     kind = int.from_bytes(question[-4:-2], "big")
+    if question[:-4].lower().endswith(b"\x03sol\0"):
+        print("FAIL private query", flush=True)
     answer = b""
     if question[:-4].lower() == b"\x03lab\x04test\0" and kind in (1, 28):
         addr = socket.inet_pton(socket.AF_INET, "192.0.2.7") if kind == 1 else socket.inet_pton(socket.AF_INET6, "2001:db8::7")

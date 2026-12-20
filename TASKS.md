@@ -1,5 +1,6 @@
 # TASKS.md
 ## Routing after 0.3.26
+- [x] Verify Android system DNS questions in the tunnel, the upstream question sequence through failure and recovery, worker loss and restoration of the original default, routes and DNS.
 - [x] Handle default-drop ip/ip6 filter FORWARD chains while preserving existing denies. Check iptables-nft management, crash recovery, explicit Off and host policy restoration in disposable guests.
 - [x] Distinguish tagged host rules from live Anchor counters in the read-only network diagnostic.
 - [x] Delegate public DNS in private routing to the current Android network on API 29+. Exercise the Android exit adapter, dual-stack transit, .sol isolation and blocked DNS when the tunnel goes away.

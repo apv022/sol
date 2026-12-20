@@ -321,3 +321,45 @@ func TestPrivateDNSNeverForwarded(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the same resolver across a public failure and recovery. The
+// upstream log must contain exactly the questions outside the private zone.
+func TestSplitDNSRecovery(t *testing.T) {
+	var forwarded [][]byte
+	s := &Stack{ctx: t.Context(), cfg: Config{
+		Lookup: func(name string) (netip.Addr, bool) { return addrB, name == "known.sol" },
+		Upstream: func(_ context.Context, q []byte) ([]byte, error) {
+			forwarded = append(forwarded, bytes.Clone(q))
+			if len(forwarded) == 1 {
+				return nil, io.EOF
+			}
+			a := bytes.Clone(q)
+			a[2] |= 0x80
+			return a, nil
+		},
+	}}
+	for i, tc := range []struct {
+		name string
+		code byte
+	}{
+		{"known.sol.example", rcodeServFail},
+		{"missing.child.SoL", rcodeNXDomain},
+		{"known.sol", rcodeNoError},
+		{"notsol", rcodeNoError},
+		{"known.sol.example", rcodeNoError},
+	} {
+		a := s.answer(query(uint16(i), tc.name, dnsTypeAAAA))
+		if len(a) < 12 || a[3]&15 != tc.code {
+			t.Fatalf("%s: %x", tc.name, a)
+		}
+	}
+	want := [][]byte{query(0, "known.sol.example", dnsTypeAAAA), query(3, "notsol", dnsTypeAAAA), query(4, "known.sol.example", dnsTypeAAAA)}
+	if len(forwarded) != len(want) {
+		t.Fatalf("got %d upstream questions", len(forwarded))
+	}
+	for i := range want {
+		if !bytes.Equal(forwarded[i], want[i]) {
+			t.Fatalf("unexpected upstream question at %d", i)
+		}
+	}
+}
