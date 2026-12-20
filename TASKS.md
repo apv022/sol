@@ -14,6 +14,8 @@
 
 ## Android Photos
 - [x] Keep existing receipts, select multiple albums and offer all accessible media with separate consent. Save new originals directly under Photos with capture time or Undated and the full content hash. Require Photos backup format 2 before importing.
+- [x] Pin Photos b990286: newest-first timeline by normalized capture time in local date groups, verified file-name dates or Undated, All, Camera, Screenshots and Videos filters, video posters from on-device bytes and on-tap streaming with offline and unsupported-format messages. No shell, backup or storage change.
+- [ ] Check on a physical Pixel and an Android emulator. Only a Chromium stand-in with a SolAndroid stub ran: evening screenshots under the right day, a cached clip with poster and duration, an uncached clip on tap with the other device on and off, an HEVC or other undecodable clip offering Open original, and a Files listing that stays unchanged.
 
 ## Exact-source release CI
 - [x] Signed Latest requires the main push run of ci.yml on the same SHA, including both platform builds, race, WSL2 and govulncheck. Wait for pending checks. Fail on missing, skipped or unsuccessful checks, changed main, or a superseded attempt. Recheck before signing, staging and promotion.
