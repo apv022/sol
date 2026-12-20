@@ -272,7 +272,7 @@ if exitop client --operation on --device "$PID_" >"$OUT/a01.txt" 2>&1; then fail
 if exitop client --operation offer >"$OUT/a02.txt" 2>&1; then fail A02 "a non-Anchor device offered the exit"; else pass A02 "a device without the signed Anchor role cannot offer an exit: $(head -c 100 "$OUT/a02.txt")"; fi
 if exitop client --operation on --device "$AID" >"$OUT/a03.txt" 2>&1; then fail A03 "exit on before the Anchor's local enablement"; else
     snap a03; if diff -u "$OUT/snap-before.txt" "$OUT/snap-a03.txt" >"$OUT/a03.diff"; then pass A03 "Anchor without local enablement refuses; the failed on rolled back exactly"; else fail A03 "refused, but state changed (a03.diff)"; fi; fi
-exitop anchor --operation offer --subnets 10.77.0.0/24 >"$OUT/offer.json" 2>&1 || fail A04 "offer failed: $(cat "$OUT/offer.json")"
+exitop anchor --operation offer >"$OUT/offer.json" 2>&1 || fail A04 "offer failed: $(cat "$OUT/offer.json")"
 if exitop client --operation on --device "$AID" >"$OUT/a04.txt" 2>&1; then fail A04 "exit on without per-client authorization"; else
     snap a04; if diff -u "$OUT/snap-before.txt" "$OUT/snap-a04.txt" >"$OUT/a04.diff" && ! n anchor ip link show solx0 >/dev/null 2>&1; then pass A04 "enabled Anchor refuses an unauthorized client ($(head -c 80 "$OUT/a04.txt" | tr '\n' ' ')); nothing changed on either side"; else fail A04 "refused, but state changed"; fi; fi
 exitop anchor --operation authorize --device "$CID" >/dev/null
@@ -350,23 +350,17 @@ exitop client --operation status >"$OUT/status-active.json"; exitop anchor --ope
 n client nft list ruleset >"$OUT/client-ruleset-active.txt"; n anchor nft list ruleset >"$OUT/anchor-ruleset-active.txt"
 n client ip rule >"$OUT/client-rules-active.txt"; n client ip -6 rule >>"$OUT/client-rules-active.txt"
 
-# --- Home LAN: owner-only, separate from exit --------------------------------------------------
+# --- Home LAN: explicitly offered subnets only --------------------------------------------------
 pve_ok() { n client exitprobe fetch https://10.77.0.20:8006/ | grep -q "proxmox-mock src=10.77.0.1"; }
-exitop client --operation on --device "$AID" --home_lan on >/dev/null 2>&1
-if [ "$(state client)" = active ] && ! pve_ok; then pass H01 "client asks for home access, Anchor offers 10.77.0.0/24, but this client is not authorized for it: mock Proxmox unreachable"; else fail H01 "home subnet reachable without authorization"; fi
-exitop anchor --operation authorize --device "$CID" --home_lan on >/dev/null
-if wait_until 40 pve_ok; then pass H02 "after the owner authorizes home access for this client: mock Proxmox HTTPS reachable via the Anchor (seen from 10.77.0.1)"; else fail H02 "authorized home access not working"; fi
+if [ "$(state client)" = active ] && ! pve_ok; then pass H01 "internet-only offer excludes private service"; else fail H01 "unexpected private access"; fi
+exitop anchor --operation offer --subnets 10.77.0.0/24 --share_subnets all >/dev/null
+if wait_until 40 pve_ok; then pass H02 "authorized exit receives mock Proxmox HTTPS on explicit offer"; else fail H02 "shared private service unavailable"; fi
+if exitop peer --operation on --device "$AID" >/dev/null 2>&1 || n peer exitprobe fetch https://10.77.0.20:8006/ >/dev/null 2>&1; then fail H03 "unapproved sibling reached the exit or service"; else pass H03 "unapproved sibling denied"; fi
 exitop anchor --operation offer >/dev/null
 if wait_until 30 sh -c "! ip netns exec anc-client exitprobe fetch https://10.77.0.20:8006/ >/dev/null 2>&1" && wait_until 30 sh -c "[ \"\$(ip netns exec anc-client sol do --dir $T/client --json sol.solnet.exit --operation status | exitprobe get state)\" = active ]" && ! pve_ok; then
-    pass H05 "owner stops offering the subnet (client still authorized and requesting): mock Proxmox unreachable, exit still active"; else fail H05 "home subnet reachable after the offer was withdrawn"; fi
-exitop anchor --operation offer --subnets 10.77.0.0/24 >/dev/null
-if wait_until 40 pve_ok; then :; else fail H05 "re-offering did not restore home access"; fi
-exitop client --operation on --device "$AID" --home_lan off >/dev/null 2>&1
-if [ "$(state client)" = active ] && ! pve_ok; then pass H03 "exit on without the client's home request: mock Proxmox unreachable"; else fail H03 "home reachable without the client's request"; fi
-exitop client --operation on --device "$AID" --home_lan on >/dev/null 2>&1; wait_until 20 pve_ok
-exitop anchor --operation authorize --device "$CID" --home_lan off >/dev/null
-sleep 3
-if wait_until 30 sh -c "[ \"\$(ip netns exec anc-client sol do --dir $T/client --json sol.solnet.exit --operation status | exitprobe get state)\" = active ]" && ! pve_ok; then pass H04 "owner withdraws home access: tunnel re-established without it, Proxmox unreachable"; else fail H04 "home access survived withdrawal"; fi
+    pass H05 "owner stops offering the subnet (client still authorized): mock Proxmox unreachable, exit still active"; else fail H05 "home subnet reachable after the offer was withdrawn"; fi
+exitop anchor --operation offer --subnets 10.77.0.0/24 --share_subnets all >/dev/null
+if wait_until 40 pve_ok; then pass H04 "re-offering restores only the approved subnet"; else fail H04 "re-offering did not restore home access"; fi
 if probe home >/dev/null && expect_path home $VIA4 $VIA6; then :; else fail H06 "exit broken after home changes"; fi
 
 # --- Lifecycle -------------------------------------------------------------------------------

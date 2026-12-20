@@ -296,7 +296,8 @@ public final class SolnetVpn extends VpnService {
     static void wishChanged(Context c) {
         boolean keep;
         synchronized (LOCK) { keep = established != null || held != null; }
-        if (keep || VpnService.prepare(c) == null) sync(c);
+        // An Off event with no interface to release needs no permission check.
+        if (keep || ((wanted(c) || exitWanted(c)) && VpnService.prepare(c) == null)) sync(c);
     }
 
     /** Asks this service to reconcile with the node's wish. */

@@ -3,8 +3,7 @@
 Solnet only stays the default. **Internet via Anchor** is an opt-in mode in which a client
 sends all its public IPv4, IPv6 and DNS traffic through one of the same person's devices that
 the signed device list marks as an Anchor. It is in the normal build behind the admin-only
-action `sol.solnet.exit` (design/API.md), and the Solnet screen shows it only where the
-daemon reports a verified path.
+action `sol.solnet.exit` (design/API.md), and Devices shows prerequisites when the client cannot yet enforce a route.
 
 ## Where it is available
 
@@ -15,11 +14,10 @@ daemon reports a verified path.
 | macOS, Windows, others | unavailable, with the reason in status | unavailable |
 
 `exit.available` / `exit.serve.available` and their `unavailable` reasons come from the OS
-layer's own check, so the UI never offers a mode the machine cannot enforce. Linux was
-verified in the paired lab below; the Android client was exercised in an API 34 emulator with the same synthetic Linux Anchor.
+layer's own check, so the UI never offers a mode the machine cannot enforce. The paired Linux and API 34 results below describe the previous implementation. Re-run both for the shared-subnet policy.
 
 No installer grants network administration capability or enables forwarding.
-An ordinary desktop user retains the private foreground helper. The exit action
+On supported desktops NetworkManager can provide private routing independently. The exit action
 requires an already privileged Linux networking environment. Refuse a conflicting
 table, routing priority or TUN name. Scope nft cleanup to the owning data directory.
 
@@ -40,11 +38,11 @@ list changes:
 tunnel at once; `unoffer` or losing the Anchor flag ends every tunnel. The client stays blocked:
 its retries never revive an old authorization.
 
-**Home LAN is a separate decision.** The Anchor drops every private, link-local, multicast and
-own-address destination for exit clients. A home subnet becomes reachable only when all three
-hold: the Anchor offers it (`offer --subnets 192.168.1.0/24`), the owner authorized this client
-with `home_lan on`, and the client asked for it (`on --home_lan on`). Exit on never implies it.
-Withdrawing any of the three reconnects the client without that route.
+**Private subnets.** By default the Anchor blocks private destinations.
+The operator may explicitly share specific subnets with every authorized exit
+client using `sol anchor offer --subnets 192.168.1.0/24`. This never infers a LAN
+from attached interfaces. A prior per-client policy stays paused until re-offered.
+Changing the offer reconnects clients under the new policy.
 
 ## What each side does (Linux)
 
@@ -94,8 +92,7 @@ its network starts. Only an explicit Off restores ordinary routing.
   per-destination host routes; connmark save/restore and `src_valid_mark` for rp_filter. Chosen
   because it survives uplink changes without rewriting a route to the Anchor.
 - **Tailscale exit nodes** (BSD-3-Clause): no `suppress_prefixlength` split of the default
-  route, so routes a network pushes (DHCP option 121, "TunnelVision") cannot steal traffic; LAN
-  access is an explicit separate grant; forwarding sysctls are the owner's to enable. Chosen
+  route, so routes a network pushes (DHCP option 121, "TunnelVision") cannot steal traffic; the operator explicitly selects shared LAN subnets, and forwarding sysctls are the owner's to enable. Chosen
   because Sol's threat model includes hostile Wi-Fi.
 - **Mullvad-style kill switch and in-tunnel resolver**: a firewall that blocks by default rather
   than routes that merely prefer the tunnel, and DNS answered at the far end. Chosen because a

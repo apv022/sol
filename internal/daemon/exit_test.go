@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -293,5 +294,37 @@ func TestExitHandshakeWait(t *testing.T) {
 		if w := exitHandshakeWait(session.PathInfo{Transport: tr}); w < 40*time.Second {
 			t.Errorf("%q: %s", tr, w)
 		}
+	}
+}
+
+func TestAnchorAdminCLIOnly(t *testing.T) {
+	d := testDaemon(t)
+	ctx := context.WithValue(t.Context(), browserKey{}, "browser")
+	for _, op := range []string{"offer", "unoffer", "authorize", "revoke"} {
+		_, err := d.changeExit(ctx, map[string]string{"operation": op}, false)
+		var se *sol.Error
+		if !errors.As(err, &se) || se.Code != "forbidden" {
+			t.Errorf("browser accepted %s: %v", op, err)
+		}
+	}
+}
+
+func TestLegacyExitSubnetsStayPaused(t *testing.T) {
+	var cfg exitConfig
+	if err := json.Unmarshal([]byte(`{"offer":true,"home_lan":["10.77.0.0/24"],"clients":{"legacy":{"home_lan":true},"other":{}}}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.sharedSubnets()) != 0 || len(cfg.Clients) != 2 {
+		t.Fatal("legacy policy widened or grants lost")
+	}
+	cfg.ShareSubnets = true
+	b, _ := json.Marshal(cfg)
+	var next exitConfig
+	if json.Unmarshal(b, &next) != nil || len(next.sharedSubnets()) != 1 || len(next.Clients) != 2 {
+		t.Fatal("shared offer did not survive restart")
+	}
+	next.Offer = false
+	if len(next.sharedSubnets()) != 0 {
+		t.Fatal("withdrawal ignored")
 	}
 }

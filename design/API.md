@@ -516,10 +516,20 @@ the kernel route to the private resolver before reporting success.
 In the normal build, admin API only (agents and apps are refused). `operation` is one of
 `status`, `on`, `off` on a client and `offer`, `unoffer`, `authorize`, `revoke` on an Anchor.
 `device` is an exact 52-character device ID (the Anchor for `on`, the client for `authorize` and
-`revoke`). `home_lan` is `on|off`: with `on` the client asks for the Anchor's home subnets, and
-`authorize --home_lan on` lets that client have them. `offer --subnets` takes comma-separated
-private CIDRs the Anchor routes to (re-offering with a different list reconnects clients that
-have home access). Only a device the signed list marks Anchor can offer or authorize; only a
+`revoke`). A single client choice includes explicitly shared private subnets.
+Use the Anchor CLI to administer the offer. `sol anchor setup` previews temporary
+Linux session changes, `--review` prints the supervisor, and `--apply` requires local
+confirmation. The supervisor changes only missing forwarding flags and runs the
+foreground daemon as the invoking user with CAP_NET_ADMIN. A supervised stop
+restores those flags. A forced termination of the supervisor may require manual
+restoration. The host's networking services, DNS and uplink profiles stay in place.
+Forwarding changes apply host-wide. Check existing firewall and IPv6 router policy.
+Use `sol anchor status`, `sol anchor offer` (internet only) or
+`sol anchor offer --subnets 10.77.0.0/24` (internet and the named subnets for every
+authorized exit device), then `sol anchor authorize --device ID`. Use
+`sol anchor revoke --device ID` or `sol anchor unoffer` to withdraw access.
+The CLI sends `share_subnets=all` for explicit subnet offers. Legacy lists remain
+paused until explicitly offered again. Only a device the signed list marks Anchor can offer or authorize; only a
 listed sibling can be authorized. `--dry-run` reports what would change. Platforms without a
 verified OS layer answer `not_implemented` with the reason. No URL, command, route or secret is
 accepted.

@@ -255,12 +255,14 @@ func TestExitThroughAnchor(t *testing.T) {
 	})
 
 	// Not offered, then offered but not authorized: refused, and nothing is left behind.
-	for i, prep := range []map[string]any{nil, {"operation": "offer", "subnets": "10.77.0.0/24"}} {
+	for i, prep := range []map[string]any{nil, {"operation": "offer", "subnets": "10.77.0.0/24", "share_subnets": "all"}} {
 		if prep != nil {
 			exitOK(t, anchor, prep)
 		}
 		if _, err := exitDo(t, client, map[string]any{"operation": "on", "device": aid}); err == nil {
 			t.Fatalf("%d: unauthorized exit accepted", i)
+		} else if !strings.Contains(err.Error(), []string{"not offering internet", "not approved for internet"}[i]) {
+			t.Fatalf("wrong denial %d: %v", i, err)
 		}
 		st := exitOK(t, client, map[string]any{"operation": "status"})
 		if g, s, _ := co.state(); g || s || st.Mode != "off" || st.State != "off" || st.Guard {
@@ -271,12 +273,12 @@ func TestExitThroughAnchor(t *testing.T) {
 		t.Fatal("the Anchor served an unauthorized client")
 	}
 
-	// Authorized (without home access): active, both families cross with the assigned source.
-	if st := exitOK(t, anchor, map[string]any{"operation": "authorize", "device": cid}); len(st.Serve.Clients) != 1 || st.Serve.Clients[0].HomeLAN {
+	// Authorized (with the explicitly shared subnet): active, both families cross with the assigned source.
+	if st := exitOK(t, anchor, map[string]any{"operation": "authorize", "device": cid}); len(st.Serve.Clients) != 1 || !st.Serve.Clients[0].HomeLAN {
 		t.Fatalf("authorize: %+v", st.Serve)
 	}
-	st := exitOK(t, client, map[string]any{"operation": "on", "device": aid, "home_lan": "on"})
-	if st.Mode != "anchor" || st.State != "active" || !st.Guard || st.Handshake != "recent" || st.Tunnel == nil || len(st.HomeLAN.Routes) != 0 {
+	st := exitOK(t, client, map[string]any{"operation": "on", "device": aid})
+	if st.Mode != "anchor" || st.State != "active" || !st.Guard || st.Handshake != "recent" || st.Tunnel == nil || len(st.HomeLAN.Routes) != 1 || st.HomeLAN.Routes[0] != "10.77.0.0/24" {
 		t.Fatalf("on: %+v", st)
 	}
 	_, _, h := co.state()
@@ -299,29 +301,23 @@ func TestExitThroughAnchor(t *testing.T) {
 		t.Fatal("unknown operation accepted")
 	}
 
-	// Home access needs the owner's authorization for it, not just exit on.
-	exitOK(t, anchor, map[string]any{"operation": "authorize", "device": cid, "home_lan": "on"})
-	eventually(t, "the client reconnects with home routes", func() bool {
-		st := exitOK(t, client, map[string]any{"operation": "status"})
-		return st.State == "active" && len(st.HomeLAN.Routes) == 1 && st.HomeLAN.Routes[0] == "10.77.0.0/24"
-	})
+	if _, err := exitDo(t, anchor, map[string]any{"operation": "offer", "subnets": "10.77.0.0/24"}); err == nil {
+		t.Fatal("legacy offer widened")
+	}
+	if _, err := exitDo(t, anchor, map[string]any{"operation": "offer", "subnets": "10.0.0.0/7", "share_subnets": "all"}); err == nil {
+		t.Fatal("private prefix expanded into public addresses")
+	}
 	// The owner withdraws the offered subnet: the client keeps its grant but loses the route.
 	exitOK(t, anchor, map[string]any{"operation": "offer"})
 	eventually(t, "withdrawing the offered subnet drops the home routes", func() bool {
 		st := exitOK(t, client, map[string]any{"operation": "status"})
 		return st.State == "active" && len(st.HomeLAN.Routes) == 0
 	})
-	exitOK(t, anchor, map[string]any{"operation": "offer", "subnets": "10.77.0.0/24"})
+	exitOK(t, anchor, map[string]any{"operation": "offer", "subnets": "10.77.0.0/24", "share_subnets": "all"})
 	eventually(t, "offering it again brings them back", func() bool {
 		st := exitOK(t, client, map[string]any{"operation": "status"})
 		return st.State == "active" && len(st.HomeLAN.Routes) == 1
 	})
-	exitOK(t, anchor, map[string]any{"operation": "authorize", "device": cid, "home_lan": "off"})
-	eventually(t, "narrowing home access drops the home routes", func() bool {
-		st := exitOK(t, client, map[string]any{"operation": "status"})
-		return st.State == "active" && len(st.HomeLAN.Routes) == 0
-	})
-
 	// Revocation: the tunnel ends at once, the client stays blocked behind its guard.
 	exitOK(t, anchor, map[string]any{"operation": "revoke", "device": cid})
 	eventually(t, "the revoked client is blocked", func() bool {

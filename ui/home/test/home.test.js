@@ -521,7 +521,7 @@ test('A missing interface, failed lookup or rejected check never reports success
 
 import { exitControls } from '../solnet.js';
 
-test('Exit shows only on a verified platform: client selection, Off, Anchor offer and authorization', async () => {
+test('Exit uses one choice for offered subnets and keeps Anchor administration out of the browser', async () => {
   const box = document.createElement('div');
   const devices = [{this:true,admin:true,anchor:true}, {name:'Lab',id:'a',online:true,anchor:true}, {name:'Phone',id:'b',online:true}];
   const drawExit = st => render(box,exitControls({exit:st},devices,null,false));
@@ -535,18 +535,18 @@ test('Exit shows only on a verified platform: client selection, Off, Anchor offe
   const s = stub({'POST /admin/v1/actions/call':{status:200,body:{mode:'anchor',state:'active'}}});
   await createAdmin({fetch:s.fetch}).exit(route.dataset.exit,route.dataset.peer);
   assert.deepEqual(s.calls[0].body,{action:'sol.solnet.exit',args:{operation:'on',device:'a'}});
+  assert.equal(box.querySelector('input'),null);
+  drawExit({available:true,mode:'anchor',anchor:'a',state:'active',home_lan:{requested:true,routes:[]}});
+  assert.ok(box.textContent.includes('Internet only'));
+  drawExit({available:true,mode:'anchor',anchor:'a',state:'active',home_lan:{requested:true,routes:['10.77.0.0/24']}});
+  assert.ok(box.textContent.includes('Internet and home LAN · 10.77.0.0/24'));
   drawExit({available:true,mode:'anchor',anchor:'a',state:'blocked',reason:'the connection to the Anchor was lost',serve:{available:false}});
   assert.ok(box.querySelector('[data-exit="off"]'));
   assert.equal(box.querySelector('[data-exit="on"]'),null);
   assert.ok(box.textContent.includes('blocked Lab'));
-  drawExit({available:false,mode:'off',serve:{available:true,offer:false,clients:[]}});
-  assert.ok(box.querySelector('[data-exit="offer"]'));
-  drawExit({available:false,mode:'off',serve:{available:true,offer:true,clients:[{device:'b'}]}});
-  assert.ok(box.querySelector('[data-exit="revoke"][data-peer="b"]'));
-  assert.ok(box.querySelector('[data-exit="authorize"][data-peer="a"]'));
-  assert.ok(box.textContent.includes('home network stays closed'));
-  drawExit({available:false,mode:'off',serve:{available:true,offer:true,home_lan:['10.77.0.0/24'],clients:[]}});
-  assert.ok(box.textContent.includes('Home subnets 10.77.0.0/24 are open only to devices you also allowed home access'));
+  drawExit({available:false,mode:'off',serve:{anchor:true,available:true,offer:true,clients:[{device:'b'}]}});
+  assert.equal(box.querySelector('[data-exit]'),null);
+  assert.ok(box.textContent.includes('sol anchor status'));
 });
 
 test('computer join requires a Files choice and submits the selected value', async () => {

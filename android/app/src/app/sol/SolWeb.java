@@ -727,22 +727,26 @@ final class SolWeb {
             String name = label;
             act.runOnUiThread(() -> {
                 if (web==null || navigation!=generation || !AnchorRequest.devices(HOME,web.getUrl())) return;
-                if (on && android.net.VpnService.prepare(act)!=null) {
-                    solnetVpnChanged(false,"Allow Sol’s VPN using System routing first.");
-                    return;
-                }
                 new android.app.AlertDialog.Builder(act)
                     .setTitle(on ? "Route internet through " + name + "?" : "Turn off Internet via Anchor?")
-                    .setMessage(on ? "Other apps’ public IPv4, IPv6 and DNS will go through this Anchor. Its home network stays closed. If it disconnects, traffic is blocked while Sol’s VPN is running. Sol itself uses the underlying network. Android can stop the VPN."
+                    .setMessage(on ? "Other apps’ public IPv4, IPv6 and DNS will go through " + name + " (" + id.substring(0, 8) + "). "
+                        + "Only private subnets explicitly shared by its owner are included. "
+                        + "If it disconnects, traffic is blocked while Sol’s VPN is running. Sol itself uses the underlying network. Android can stop the VPN."
                         : "Apps will use this network directly again.")
                     .setNegativeButton("Cancel",null)
                     .setPositiveButton(on ? "Route through Anchor" : "Turn off",(dialog,which) -> {
                         if (web==null || navigation!=generation || !AnchorRequest.devices(HOME,web.getUrl())) return;
+                        // Preparing an already authorized VPN can displace another VPN.
+                        // A canceled confirmation must never have that side effect.
+                        if (on && android.net.VpnService.prepare(act)!=null) {
+                            solnetVpnChanged(false,"Allow Sol’s VPN using System routing first.");
+                            return;
+                        }
                         new Thread(() -> {
                             String[] result = on
                                 ? NodeService.cli2(app,"do","sol.solnet.exit","--operation","on","--device",id,"--json")
                                 : NodeService.cli2(app,"do","sol.solnet.exit","--operation","off","--json");
-                            solnetVpnChanged(on,"0".equals(result[0]) ? "" : result[1]);
+                            solnetVpnChanged(on,"0".equals(result[0]) ? "" : AnchorRequest.error(result[1]));
                         }, "anchor-route").start();
                     }).show();
             });

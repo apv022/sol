@@ -100,9 +100,10 @@ var androidExitClient func(*Daemon) ExitClientOS
 // fields are independent: a device can be both an Anchor for others and a client of another.
 type exitConfig struct {
 	// Anchor side.
-	Offer   bool                      `json:"offer,omitempty"`
-	HomeLAN []string                  `json:"home_lan,omitempty"` // owner-approved private subnets
-	Clients map[string]exitClientAuth `json:"clients,omitempty"`  // device ID -> authorization
+	ShareSubnets bool                      `json:"share_subnets,omitempty"` // only set by an explicit all-client offer
+	Offer        bool                      `json:"offer,omitempty"`
+	HomeLAN      []string                  `json:"home_lan,omitempty"` // owner-approved private subnets
+	Clients      map[string]exitClientAuth `json:"clients,omitempty"`  // device ID -> authorization
 	// Client side.
 	Mode       string `json:"mode,omitempty"` // "" (off) or "anchor"
 	Anchor     string `json:"anchor,omitempty"`
@@ -111,8 +112,24 @@ type exitConfig struct {
 
 // exitClientAuth is the owner's explicit decision on the Anchor for one client device.
 type exitClientAuth struct {
-	HomeLAN    bool      `json:"home_lan,omitempty"`
 	Authorized time.Time `json:"authorized"`
+}
+
+func (cfg exitConfig) sharedSubnets() []string {
+	if cfg.Offer && cfg.ShareSubnets {
+		return cfg.HomeLAN
+	}
+	return nil
+}
+
+func privateSubnet(p netip.Prefix) bool {
+	for _, block := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"} {
+		n := netip.MustParsePrefix(block)
+		if n.Contains(p.Addr()) && p.Bits() >= n.Bits() {
+			return true
+		}
+	}
+	return false
 }
 
 // exitServed is one live client tunnel on the Anchor.
@@ -168,12 +185,12 @@ func (x *exitState) platforms() (ExitClientOS, ExitAnchorOS) {
 
 func exitActions() []sol.ActionSpec {
 	return []sol.ActionSpec{{Name: "sol.solnet.exit", Effect: sol.EffectDestructive, Approval: sol.ApprovalAgents,
-		Description: "Internet via Anchor. On a client: status, on (device: the Anchor; home_lan: on to also ask for the Anchor's approved home subnets), off (restores routing and DNS exactly). On an Anchor: offer (local enablement; subnets: comma-separated private subnets for home access), unoffer, authorize (device; home_lan: on|off), revoke (device). While on, public IPv4, IPv6 and DNS go only through the Anchor; if it is lost they are blocked until it returns or you choose off",
+		Description: "Internet via Anchor. On a client: status, on (device: the Anchor, includes only its explicitly shared subnets), off (restores routing and DNS exactly). On an Anchor: offer (local enablement; subnets: comma-separated private subnets with share_subnets: all to share with every authorized exit device), unoffer, authorize (device), revoke (device). While on, public IPv4, IPv6 and DNS go only through the Anchor; if it is lost they are blocked until it returns or you choose off",
 		Input: &sol.Schema{Type: "object", Required: []string{"operation"}, Properties: map[string]*sol.Schema{
-			"operation": {Type: "string", Enum: enumOf([]string{"status", "on", "off", "offer", "unoffer", "authorize", "revoke"})},
-			"device":    {Type: "string"},
-			"home_lan":  {Type: "string", Enum: enumOf([]string{"on", "off"})},
-			"subnets":   {Type: "string"},
+			"operation":     {Type: "string", Enum: enumOf([]string{"status", "on", "off", "offer", "unoffer", "authorize", "revoke"})},
+			"device":        {Type: "string"},
+			"share_subnets": {Type: "string", Enum: enumOf([]string{"all"})},
+			"subnets":       {Type: "string"},
 		}}}}
 }
 
@@ -187,12 +204,32 @@ func (d *Daemon) saveExit(c exitConfig) error {
 	return fsutil.WriteFileAtomic(d.exitPath(), b, 0o600)
 }
 
+// The two roles share one file. Serialize publishing client choices with
+// Anchor grant changes, so a concurrent Off cannot resurrect a revocation.
+func (d *Daemon) saveClientChoice(next exitConfig) error {
+	x := &d.exit
+	x.aop.Lock()
+	defer x.aop.Unlock()
+	x.mu.Lock()
+	cfg := x.cfg
+	x.mu.Unlock()
+	cfg.Mode, cfg.Anchor, cfg.UseHomeLAN = next.Mode, next.Anchor, next.UseHomeLAN
+	if err := d.saveExit(cfg); err != nil {
+		return err
+	}
+	x.mu.Lock()
+	x.cfg = cfg
+	x.mu.Unlock()
+	return nil
+}
+
 // registerExit loads the exit state, puts back a client guard the mode still asks for, clears
 // leftovers of a crashed Off or crashed Anchor, and serves the exit stream on the peer mux.
 // It runs before the network starts; it still holds op so that it never interleaves with the
 // worker or an action.
 func (d *Daemon) registerExit(m *http.ServeMux) {
 	m.HandleFunc("GET "+exitPathHTTP, d.acceptExit)
+	m.HandleFunc("GET "+exitPathHTTP+"/access", d.exitAccess)
 	x := &d.exit
 	x.op.Lock()
 	defer x.op.Unlock()
@@ -214,6 +251,10 @@ func (d *Daemon) registerExit(m *http.ServeMux) {
 			d.log.Warn("exit settings unreadable; exit stays off", "error", err)
 			x.cfg = exitConfig{}
 		}
+	}
+	// Legacy per-device grants must never become an all-client offer.
+	if x.cfg.Offer && len(x.cfg.HomeLAN) > 0 && !x.cfg.ShareSubnets {
+		d.log.Warn("legacy private subnets paused; review and explicitly re-offer them with sol anchor offer")
 	}
 	cfg, cos, aos := x.cfg, x.clientOS, x.anchorOS
 	x.mu.Unlock()
@@ -300,12 +341,13 @@ type exitHomeStatus struct {
 }
 
 type exitServeStatus struct {
-	Available   bool               `json:"available"`
-	Unavailable string             `json:"unavailable,omitempty"`
-	Anchor      bool               `json:"anchor"` // the signed list marks this device an Anchor
-	Offer       bool               `json:"offer"`
-	HomeLAN     []string           `json:"home_lan,omitempty"`
-	Clients     []exitClientStatus `json:"clients"`
+	Available     bool               `json:"available"`
+	Unavailable   string             `json:"unavailable,omitempty"`
+	Anchor        bool               `json:"anchor"` // the signed list marks this device an Anchor
+	Offer         bool               `json:"offer"`
+	LegacySubnets bool               `json:"legacy_subnets,omitempty"`
+	HomeLAN       []string           `json:"home_lan,omitempty"`
+	Clients       []exitClientStatus `json:"clients"`
 }
 
 type exitClientStatus struct {
@@ -350,8 +392,8 @@ func (d *Daemon) exitStatusNow(deep bool) exitStatus {
 	x.mu.Lock()
 	cfg, link, assign := x.cfg, x.link, x.assign
 	st.State, st.Reason = x.state, x.reason
-	for id, auth := range cfg.Clients {
-		row := exitClientStatus{Device: id, Name: names[id], HomeLAN: auth.HomeLAN}
+	for id := range cfg.Clients {
+		row := exitClientStatus{Device: id, Name: names[id], HomeLAN: len(cfg.sharedSubnets()) > 0}
 		if s, ok := x.served[id]; ok {
 			row.Connected = true
 			since := s.since
@@ -361,7 +403,8 @@ func (d *Daemon) exitStatusNow(deep bool) exitStatus {
 	}
 	x.mu.Unlock()
 	slices.SortFunc(st.Serve.Clients, func(a, b exitClientStatus) int { return strings.Compare(a.Device, b.Device) })
-	st.Serve.Offer, st.Serve.HomeLAN = cfg.Offer, cfg.HomeLAN
+	st.Serve.Offer, st.Serve.HomeLAN = cfg.Offer, cfg.sharedSubnets()
+	st.Serve.LegacySubnets = len(cfg.HomeLAN) > 0 && !cfg.ShareSubnets
 	if cfg.Mode == "anchor" {
 		st.Mode, st.Anchor = "anchor", cfg.Anchor
 		st.HomeLAN = &exitHomeStatus{Requested: cfg.UseHomeLAN, Routes: []string{}}
@@ -403,10 +446,13 @@ func (d *Daemon) changeExit(ctx context.Context, args map[string]string, dry boo
 		if r := cos.Available(); r != "" {
 			return nil, sol.Errorf("not_implemented", fmt.Sprintf("Internet via Anchor is not available on this device: %s", r))
 		}
-		return d.exitOn(ctx, args["device"], args["home_lan"] == "on", dry)
+		return d.exitOn(ctx, args["device"], true, dry)
 	case "off":
 		return d.exitOff(dry)
 	case "offer", "unoffer", "authorize", "revoke":
+		if browserSession(ctx) != "" {
+			return nil, sol.Errorf("forbidden", "Manage Anchor offers and device permissions from the local CLI.")
+		}
 		if r := aos.Available(); r != "" && op != "unoffer" && op != "revoke" {
 			return nil, sol.Errorf("not_implemented", fmt.Sprintf("this device cannot be an exit: %s", r))
 		}
@@ -465,13 +511,13 @@ func (d *Daemon) exitOn(ctx context.Context, id string, home bool, dry bool) (an
 	x.stopRetryLocked()
 	x.mu.Unlock()
 	// Persist first: a crash from here on comes back guarded, as the user asked.
-	if err := d.saveExit(cfg); err != nil {
+	if err := d.saveClientChoice(cfg); err != nil {
 		return nil, err
 	}
-	x.mu.Lock()
-	x.cfg = cfg
-	x.mu.Unlock()
 	d.exitDropLink("switching Anchor")
+	if prev.Mode != "anchor" {
+		d.exitSetState("connecting", "")
+	}
 	if err := cos.Guard(d.exitPrivate()); err != nil {
 		d.exitRollback(prev)
 		return nil, fmt.Errorf("could not install the exit guard: %w", err)
@@ -501,12 +547,8 @@ func (d *Daemon) exitRollback(prev exitConfig) {
 			d.exitSetGuarded(false)
 		}
 	}
-	x.mu.Lock()
-	x.cfg.Mode, x.cfg.Anchor, x.cfg.UseHomeLAN = prev.Mode, prev.Anchor, prev.UseHomeLAN
-	cfg := x.cfg
-	x.mu.Unlock()
-	if serr := d.saveExit(cfg); serr != nil && err == nil {
-		err = serr
+	if serr := d.saveClientChoice(prev); serr != nil {
+		err = errors.Join(err, serr)
 	}
 	if err != nil {
 		d.exitSetState("failed", "rollback incomplete, choose off: "+err.Error())
@@ -529,12 +571,9 @@ func (d *Daemon) exitOff(dry bool) (any, error) {
 	cfg.Mode, cfg.Anchor, cfg.UseHomeLAN = "", "", false
 	x.mu.Unlock()
 	// Persist first: a crash during Off finishes Off at the next start.
-	if err := d.saveExit(cfg); err != nil {
+	if err := d.saveClientChoice(cfg); err != nil {
 		return nil, err
 	}
-	x.mu.Lock()
-	x.cfg = cfg
-	x.mu.Unlock()
 	d.exitDropLink("")
 	if cos.Available() == "" {
 		if err := cos.Close(); err != nil {
@@ -589,13 +628,19 @@ func (d *Daemon) exitConnect(ctx context.Context) error {
 	if err != nil {
 		return fail(err)
 	}
-	d.exitSetState("connecting", "")
+	// A retry behind the kill switch remains blocked until it succeeds.
+	x.mu.Lock()
+	blocked := x.state == "blocked"
+	x.mu.Unlock()
+	if !blocked {
+		d.exitSetState("connecting", "")
+	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	c, err := openUpgrade(cctx, ss, exitPathHTTP)
 	if err != nil {
 		if strings.Contains(err.Error(), "refused") {
-			err = sol.Errorf("forbidden", "the Anchor refused: it is not offering the exit or has not authorized this device")
+			err = exitRefusal(cctx, ss)
 		}
 		return fail(err)
 	}
@@ -888,13 +933,16 @@ func (d *Daemon) exitAnchorChange(op string, args map[string]string, dry bool) (
 		if !isAnchor {
 			return nil, sol.Errorf("forbidden", "only a device marked Anchor in the signed device list can be an exit (sol.devices.set --anchor on)")
 		}
+		if args["subnets"] != "" && args["share_subnets"] != "all" {
+			return nil, sol.Errorf("bad_request", "use sol anchor offer --subnets to share with all authorized exit clients")
+		}
 		var subnets []netip.Prefix
 		for _, s := range strings.Split(args["subnets"], ",") {
 			if s = strings.TrimSpace(s); s == "" {
 				continue
 			}
 			p, err := netip.ParsePrefix(s)
-			if err != nil || p != p.Masked() || !p.Addr().IsPrivate() {
+			if err != nil || p != p.Masked() || !privateSubnet(p) {
 				return nil, sol.Errorf("bad_request", fmt.Sprintf("home subnet %q must be a private network such as 192.168.1.0/24", s))
 			}
 			subnets = append(subnets, p)
@@ -902,7 +950,8 @@ func (d *Daemon) exitAnchorChange(op string, args map[string]string, dry bool) (
 		if err := aos.CheckHomeLAN(subnets); err != nil {
 			return nil, sol.Errorf("bad_request", fmt.Sprintf("%s", err.Error()))
 		}
-		old := strings.Join(cfg.HomeLAN, ",")
+		old := strings.Join(cfg.sharedSubnets(), ",")
+		cfg.ShareSubnets = len(subnets) > 0
 		cfg.Offer, cfg.HomeLAN = true, nil
 		for _, p := range subnets {
 			cfg.HomeLAN = append(cfg.HomeLAN, p.String())
@@ -911,9 +960,7 @@ func (d *Daemon) exitAnchorChange(op string, args map[string]string, dry bool) (
 			// Clients with home access reconnect and get only what is offered now.
 			x.mu.Lock()
 			for id := range x.served {
-				if cfg.Clients[id].HomeLAN {
-					drop = append(drop, id)
-				}
+				drop = append(drop, id)
 			}
 			x.mu.Unlock()
 		}
@@ -934,14 +981,7 @@ func (d *Daemon) exitAnchorChange(op string, args map[string]string, dry bool) (
 			if !isAnchor {
 				return nil, sol.Errorf("forbidden", "only an Anchor can authorize exit clients")
 			}
-			prev, had := cfg.Clients[id]
-			cfg.Clients[id] = exitClientAuth{HomeLAN: args["home_lan"] == "on", Authorized: time.Now().UTC()}
-			x.mu.Lock()
-			_, live := x.served[id]
-			x.mu.Unlock()
-			if live && had && prev.HomeLAN != cfg.Clients[id].HomeLAN {
-				drop = append(drop, id) // the client reconnects under the new decision
-			}
+			cfg.Clients[id] = exitClientAuth{Authorized: time.Now().UTC()}
 		} else {
 			delete(cfg.Clients, id)
 			drop = append(drop, id)
@@ -954,7 +994,7 @@ func (d *Daemon) exitAnchorChange(op string, args map[string]string, dry bool) (
 		return nil, err
 	}
 	x.mu.Lock()
-	x.cfg.Offer, x.cfg.HomeLAN, x.cfg.Clients = cfg.Offer, cfg.HomeLAN, cfg.Clients
+	x.cfg.Offer, x.cfg.HomeLAN, x.cfg.Clients, x.cfg.ShareSubnets = cfg.Offer, cfg.HomeLAN, cfg.Clients, cfg.ShareSubnets
 	x.mu.Unlock()
 	for _, id := range drop {
 		d.exitUnserve(id)
@@ -1014,7 +1054,7 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 	slot := -1
 	keys, a, err := transport.ExitAnchorHello(c, func(req transport.ExitRequest) (transport.ExitAssignment, error) {
 		// Re-check after the hello: authorization may have changed while it was in flight.
-		if _, _, err := d.exitAdmit(p); err != nil {
+		if current, now, err := d.exitAdmit(p); err != nil || now != ss || current != auth {
 			return transport.ExitAssignment{}, errors.New("not authorized")
 		}
 		x.mu.Lock()
@@ -1025,15 +1065,15 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		home := x.cfg.HomeLAN
+		home := x.cfg.sharedSubnets()
 		x.mu.Unlock()
 		if slot < 0 {
 			return transport.ExitAssignment{}, errors.New("the Anchor serves too many devices")
 		}
 		a := exitSlotAssignment(slot)
-		if req.HomeLAN && auth.HomeLAN {
+		if req.HomeLAN {
 			for _, s := range home {
-				if p, err := netip.ParsePrefix(s); err == nil {
+				if p, err := netip.ParsePrefix(s); err == nil && privateSubnet(p) && p == p.Masked() {
 					a.HomeLAN = append(a.HomeLAN, p)
 				}
 			}

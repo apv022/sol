@@ -517,7 +517,8 @@ function devicesView() {
       ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, d.this ? { ...directory, services: state.services } : directory) : ''}`)}</div>
     <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
     ${solnetView((state.status || {}).solnet)}
-    ${location.origin === 'https://home.sol' ? html`<a class="btn" href="http://localhost:${state.status?.solnet?.ui_port}/?local=1#/devices">Open local routing controls</a>` : exitControls(state.status?.solnet, ds, exitStatus, exitBusy)}</div>`;
+    ${exitControls(state.status?.solnet, ds, exitStatus, exitBusy)}
+    ${location.origin === 'https://home.sol' ? html`<a class="btn" href="http://localhost:${state.status?.solnet?.ui_port}/?local=1#/devices">Open local routing controls</a>` : ''}</div>`;
 }
 
 function inboxItem(i, mini = false) {
@@ -1013,7 +1014,7 @@ async function setSetting(patch) {
 
 document.addEventListener('click', async (e) => {
   const exit = e.target.closest('[data-exit]');
-  if (exit && (state.status?.solnet?.exit?.available || state.status?.solnet?.exit?.serve?.available)) {
+  if (exit && ['status','on','off'].includes(exit.dataset.exit)) {
     if (!e.isTrusted || exitBusy) return;
     if (window.SolAndroid?.solnetVpn) {
       exitStatus = null;

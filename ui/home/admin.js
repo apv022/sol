@@ -118,7 +118,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     /** Sets the Solnet SOCKS5 proxy port on 127.0.0.1 (0 turns it off). */
     setSolnetProxy: (port) => post('actions/call', { action: 'sol.solnet.set', args: { proxy: port } }),
     /** Turns Solnet system routing on or off (an interface for my /48 and the .sol resolver). */
-    exit: (operation, device) => post('actions/call', {action:'sol.solnet.exit', args:device ? {operation,device} : {operation}}),
+    exit: (operation, device) => post('actions/call', {action:'sol.solnet.exit', args:operation === 'on' ? {operation,device} : {operation}}),
     checkRoute: () => post('solnet/check-route'),
     setSolnetSystem: (on) => post('actions/call', { action: 'sol.solnet.set', args: { system: on ? 'on' : 'off' } }),
     backup: () => get('backup'),

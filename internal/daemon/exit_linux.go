@@ -91,9 +91,6 @@ func exitStartPlatform(c ExitClientOS, _ ExitAnchorOS) {
 
 // exitCapable reports whether this process holds CAP_NET_ADMIN in its effective set.
 func exitCapable() bool {
-	if os.Geteuid() == 0 {
-		return true
-	}
 	b, err := os.ReadFile("/proc/self/status")
 	if err != nil {
 		return false
