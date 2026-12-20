@@ -1,4 +1,9 @@
 # TASKS.md
+## Beta verification
+- [x] Pin Photos 16a020f for the continuous gallery and adjacent viewer. Verify the module checksums.
+- [x] On paired Linux guests verify signed-in Devices as an ordinary user after package replacement, automatic reconnect, announced LAN access, blocked egress on loss and clean Off.
+- [ ] On Pixel test paired VPN consent, LAN access, Wi-Fi to mobile handoff, loss, recovery and Off. Check Photos WebView scrolling, swipe, Back, dates and video. The Android upgrade drill does not test these paths.
+
 ## Local browser origins
 - [x] During the deliberate Gitbox disconnect, retry only an unavailable discovery read within the existing deadline. Keep the exact download count, health and rollback assertions.
 - [x] Exercise installed Gitbox and independent HTTP registrations on isolated HTTPS origins. Use distinct artifact bytes in the mirror test and wait for a replacement session after disconnect.

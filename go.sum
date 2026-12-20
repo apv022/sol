@@ -4,8 +4,8 @@ github.com/apv022/sol-files v0.0.0-20261220023609-96d25c595efa h1:ev5fg61dadEkxY
 github.com/apv022/sol-files v0.0.0-20261220023609-96d25c595efa/go.mod h1:ocv4HF7RjxDy8NFMXomuWbROU77Zn4y96aLcj8sk094=
 github.com/apv022/sol-notes v0.0.0-20261219221900-6ade43612eac h1:zmEdbB2IlhBsrT2ekjePFZs9zHAsTOa53Z2w0R2xhqk=
 github.com/apv022/sol-notes v0.0.0-20261219221900-6ade43612eac/go.mod h1:iKC9sQekFJMps8MyR6Q2xhW4lgxB15rJTU5jl+yRl9w=
-github.com/apv022/sol-photos v0.0.0-20261220062557-b9902869fb46 h1:Jvql24aUsGPqs5lJ92Bssx1dds+IxdFjv1FXTyGB16Y=
-github.com/apv022/sol-photos v0.0.0-20261220062557-b9902869fb46/go.mod h1:so4/LmpUucmW4fQ7MXHxl+VZYgPn4Idev/orKmJUaW0=
+github.com/apv022/sol-photos v0.0.0-20261220071323-16a020fadb6c h1:SkPyVualjcSN7obvlke1AHTtpK8KAmVxspU6VSufNVg=
+github.com/apv022/sol-photos v0.0.0-20261220071323-16a020fadb6c/go.mod h1:so4/LmpUucmW4fQ7MXHxl+VZYgPn4Idev/orKmJUaW0=
 github.com/apv022/sol-tasks v0.0.0-20261220014250-e2abb7556578 h1:tlKcZXmU/n+rmgW9WEL0cvOyHh+XgjZMv7hctONSCrY=
 github.com/apv022/sol-tasks v0.0.0-20261220014250-e2abb7556578/go.mod h1:0u770Ljht70IT6dxZYHHWrHyqdgNux0IqzuictHqmBM=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=
