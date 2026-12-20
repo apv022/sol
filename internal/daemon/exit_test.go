@@ -280,3 +280,18 @@ func TestExitDNSForwarder(t *testing.T) {
 		t.Fatalf("resolvers %q", got)
 	}
 }
+
+// TestExitHandshakeWait: every path allows at least three WireGuard initiations (REKEY_TIMEOUT
+// is 5 s), and slow or unknown paths allow more.
+func TestExitHandshakeWait(t *testing.T) {
+	for _, tr := range []string{"wg", "direct", "clearnet"} {
+		if w := exitHandshakeWait(session.PathInfo{Transport: tr}); w < 15*time.Second {
+			t.Errorf("%s: %s", tr, w)
+		}
+	}
+	for _, tr := range []string{"tor", "i2p", "ble", ""} {
+		if w := exitHandshakeWait(session.PathInfo{Transport: tr}); w < 40*time.Second {
+			t.Errorf("%q: %s", tr, w)
+		}
+	}
+}

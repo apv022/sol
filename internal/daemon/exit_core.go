@@ -609,11 +609,12 @@ func (d *Daemon) exitConnect(ctx context.Context) error {
 		return fail(fmt.Errorf("could not route through the exit: %w", err))
 	}
 	// The keepalive starts a handshake at once; wait for proof that the Anchor's peer answers.
-	deadline := time.Now().Add(8 * time.Second)
+	wait := exitHandshakeWait(ss.Path())
+	deadline := time.Now().Add(wait)
 	for link.Handshake(time.Now()) != "recent" {
 		if time.Now().After(deadline) {
 			link.Close()
-			return fail(errors.New("the Anchor accepted but the tunnel never answered"))
+			return fail(fmt.Errorf("the Anchor accepted but the tunnel did not answer within %s", wait))
 		}
 		select {
 		case <-link.Done():
@@ -628,6 +629,7 @@ func (d *Daemon) exitConnect(ctx context.Context) error {
 	x.state, x.reason = "active", ""
 	x.backoff = 0
 	x.mu.Unlock()
+	d.log.Info("exit: tunnel to the Anchor is up", "anchor", exitShort(cfg.Anchor), "path", ss.Path().Transport, "home_lan", cfg.UseHomeLAN)
 	d.wg.Add(1) // exitConnect runs on the worker or an action, never after Close's Wait
 	go func() {
 		defer d.wg.Done()
@@ -743,6 +745,7 @@ func (d *Daemon) exitFollowSession() {
 		if err != nil || !ok || cur == linkSess {
 			return
 		}
+		d.log.Info("exit: moving the tunnel to the Anchor's newer connection", "path", cur.Path().Transport)
 		d.exitDropLink("moving to a new connection with the Anchor")
 		_ = cos.Close()
 	}
@@ -755,6 +758,7 @@ func (d *Daemon) exitFollowSession() {
 	}
 	d.exitSetGuarded(true)
 	if err := d.exitConnect(d.ctx); err != nil {
+		d.log.Info("exit: could not reach the Anchor; public traffic stays blocked", "error", err)
 		d.exitSetState("blocked", err.Error())
 		d.exitScheduleRetry()
 	}
@@ -886,15 +890,28 @@ func (d *Daemon) exitAnchorChange(op string, args map[string]string, dry bool) (
 		if err := aos.CheckHomeLAN(subnets); err != nil {
 			return nil, sol.Errorf("bad_request", fmt.Sprintf("%s", err.Error()))
 		}
+		old := strings.Join(cfg.HomeLAN, ",")
 		cfg.Offer, cfg.HomeLAN = true, nil
 		for _, p := range subnets {
 			cfg.HomeLAN = append(cfg.HomeLAN, p.String())
 		}
+		if strings.Join(cfg.HomeLAN, ",") != old {
+			// Clients with home access reconnect and get only what is offered now.
+			x.mu.Lock()
+			for id := range x.served {
+				if cfg.Clients[id].HomeLAN {
+					drop = append(drop, id)
+				}
+			}
+			x.mu.Unlock()
+		}
 	case "unoffer":
 		cfg.Offer = false
+		x.mu.Lock()
 		for id := range x.served {
 			drop = append(drop, id)
 		}
+		x.mu.Unlock()
 	case "authorize", "revoke":
 		id := args["device"]
 		ref, err := identity.ParseID(id)
@@ -907,7 +924,10 @@ func (d *Daemon) exitAnchorChange(op string, args map[string]string, dry bool) (
 			}
 			prev, had := cfg.Clients[id]
 			cfg.Clients[id] = exitClientAuth{HomeLAN: args["home_lan"] == "on", Authorized: time.Now().UTC()}
-			if _, live := x.served[id]; live && had && prev.HomeLAN != cfg.Clients[id].HomeLAN {
+			x.mu.Lock()
+			_, live := x.served[id]
+			x.mu.Unlock()
+			if live && had && prev.HomeLAN != cfg.Clients[id].HomeLAN {
 				drop = append(drop, id) // the client reconnects under the new decision
 			}
 		} else {
@@ -1086,6 +1106,24 @@ func (d *Daemon) exitUnserve(id string) {
 }
 
 // exitSlotAssignment is slot n's addresses: a /30 in 10.90.0.0/24 and a /64 in fd90::/48.
+// exitHandshakeWait is how long a new tunnel may take to complete its first WireGuard handshake
+// before the attempt counts as failed. The handshake rides inside the Sol session, so it costs a
+// round trip over whatever carries that session, plus wireguard-go's own retransmission: an
+// initiation that is lost or late is resent after REKEY_TIMEOUT (5 s). The wait covers at least
+// three initiations on a direct path and more over Tor, where one round trip can take seconds;
+// a slow link then connects on the first attempt instead of looping through retries. It does
+// not weaken fail-closed: until the handshake completes, the guard blocks public traffic.
+func exitHandshakeWait(p session.PathInfo) time.Duration {
+	switch p.Transport {
+	case "tor", "i2p", "ble":
+		return 45 * time.Second
+	case "":
+		return 45 * time.Second // the Anchor dialed us; its path is unknown here
+	default:
+		return 20 * time.Second
+	}
+}
+
 func exitSlotAssignment(n int) transport.ExitAssignment {
 	b := byte(4 * n)
 	var v6 [16]byte
@@ -1098,4 +1136,12 @@ func exitSlotAssignment(n int) transport.ExitAssignment {
 		Anchor4: netip.AddrFrom4([4]byte{10, 90, 0, b + 1}),
 		Anchor6: netip.AddrFrom16(a6),
 	}
+}
+
+// exitShort is the first 8 characters of a device ID, for logs.
+func exitShort(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
