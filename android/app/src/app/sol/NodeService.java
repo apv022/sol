@@ -125,6 +125,10 @@ public class NodeService extends Service {
                     .putString(EXTRA_DEVICE, in.getStringExtra(EXTRA_DEVICE)).apply();
         }
         watchNetwork();
+        if (Build.VERSION.SDK_INT >= 29 && platformDns == null) {
+            try { platformDns = new PlatformDns(cm); }
+            catch (IOException e) { Log.w(TAG, "Platform DNS unavailable"); }
+        }
         notifier.start();
         synchronized (this) {
             if (supervisor == null || !supervisor.isAlive()) {
@@ -136,9 +140,12 @@ public class NodeService extends Service {
         return START_STICKY;
     }
 
+    private volatile PlatformDns platformDns;
+
     @Override
     public void onDestroy() {
         stopNode();
+        if (platformDns != null) platformDns.close();
         if (cm != null && netCallback != null) {
             try { cm.unregisterNetworkCallback(netCallback); } catch (RuntimeException ignored) { }
         }
@@ -202,6 +209,10 @@ public class NodeService extends Service {
         for (String a : args) cmd.add(a);
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         env(this, pb);
+        if (Build.VERSION.SDK_INT >= 29 && args[0].equals("run")) {
+            PlatformDns dns = platformDns;
+            pb.environment().put("SOL_PLATFORM_DNS", dns == null ? "" : dns.name);
+        }
         WifiManager.MulticastLock mlock = args[0].equals("run") ? multicastLock() : null;
         try {
             Process p = pb.start();

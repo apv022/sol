@@ -17,13 +17,14 @@ package daemon
 //	v2:                            {"v":2,"mode":"private"|"exit","dns":[...]}
 //	answer:                        {"ok":true,"mode":"private"} or {"ok":false,"error":"..."}
 //
-// "dns" lists the phone's resolvers at handoff; the node prefers the dns-servers file the shell
-// keeps current (solnet_vpn_dns.go). An unknown version or mode is refused, and the descriptor
+// "dns" lists the phone's resolvers at handoff; new shells use platform DNS, older ones
+// prefer the current dns-servers file (solnet_vpn_dns.go). An unknown version or mode is refused, and the descriptor
 // is closed.
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -399,4 +400,25 @@ func sameUID(c *net.UnixConn) bool {
 		ok = err == nil && int(cred.Uid) == os.Getuid()
 	})
 	return ok
+}
+
+// platformDNS asks only the shell that owns this node. A missing endpoint
+// represents a failed shell listener and must never select the legacy path.
+func platformDNS(ctx context.Context, name string, q []byte) ([]byte, error) {
+	if name == "" || len(q) > 65535 {
+		return nil, errNoUpstream
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var dialer net.Dialer
+	c, err := dialer.DialContext(ctx, "unix", "@"+name)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	if !sameUID(c.(*net.UnixConn)) {
+		return nil, errNoUpstream
+	}
+	deadline, _ := ctx.Deadline()
+	return exchangeDNSStream(ctx, c, q, deadline)
 }

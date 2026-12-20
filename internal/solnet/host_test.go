@@ -302,3 +302,22 @@ func TestHomeOnlyOnHostTunnel(t *testing.T) {
 		p.a.DetachHost()
 	}
 }
+
+// Private names must stay local even with the Android upstream installed.
+func TestPrivateDNSNeverForwarded(t *testing.T) {
+	s := &Stack{ctx: t.Context(), cfg: Config{
+		Lookup: func(name string) (netip.Addr, bool) { return addrB, name == "known.sol" },
+		Upstream: func(context.Context, []byte) ([]byte, error) {
+			t.Fatal("private name reached upstream")
+			return nil, io.EOF
+		},
+	}}
+	for _, name := range []string{"sol", "missing.SoL", "known.SOL"} {
+		for _, kind := range []uint16{dnsTypeA, dnsTypeAAAA, 65} {
+			a := s.answer(query(7, name, kind))
+			if len(a) < 12 || (name == "known.SOL" && a[3]&15 != rcodeNoError) || (name != "known.SOL" && a[3]&15 != rcodeNXDomain) {
+				t.Fatalf("%s type %d: %x", name, kind, a)
+			}
+		}
+	}
+}

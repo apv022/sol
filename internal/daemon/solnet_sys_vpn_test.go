@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -160,6 +163,12 @@ func TestVPNExitWish(t *testing.T) {
 	sn, _ := d.solnetNow()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	t.Run("platform also blocked", func(t *testing.T) {
+		t.Setenv("SOL_PLATFORM_DNS", "missing-listener")
+		if _, err := sn.forwardDNS(ctx, dnsQuery(10)); !errors.Is(err, solnet.ErrNoExit) {
+			t.Fatal(err)
+		}
+	})
 	if a, err := sn.forwardDNS(ctx, dnsQuery(11)); !errors.Is(err, solnet.ErrNoExit) {
 		t.Fatalf("exit mode with no tunnel answered: % x %v", a, err)
 	}
@@ -192,5 +201,53 @@ func TestVPNExitWish(t *testing.T) {
 	d2 := &Daemon{dir: d.Dir()}
 	if !d2.vpnExitWanted() {
 		t.Fatal("exit wish not read back after a restart")
+	}
+}
+
+// Exercise the actual Android stream protocol. A missing platform listener
+// must not route a failed query to a handed-over plaintext resolver.
+func TestVPNPlatformDNS(t *testing.T) {
+	name := fmt.Sprintf("sol-dns-%d-%d", os.Getpid(), time.Now().UnixNano())
+	ln, err := net.Listen("unix", "@"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	t.Setenv("SOL_PLATFORM_DNS", name)
+	sn := &solnetNet{}
+	local := startFakeResolver(t, "127.0.0.7", 22000+int(time.Now().UnixNano()%20000), [4]byte{192, 0, 2, 1}, false)
+	ups := []netip.AddrPort{local.udp.LocalAddr().(*net.UDPAddr).AddrPort()}
+	sn.upstream.Store(&ups)
+	go func() {
+		for i := 0; i < 2; i++ {
+			c, e := ln.Accept()
+			if e != nil {
+				return
+			}
+			frame := make([]byte, len(dnsQuery(1))+2)
+			if _, e = io.ReadFull(c, frame); e == nil {
+				frame[4] |= 0x80
+				if i == 1 {
+					frame[3]++
+				}
+				_, _ = c.Write(frame)
+			}
+			c.Close()
+		}
+	}()
+	ctx := t.Context()
+	if a, e := sn.forwardDNS(ctx, dnsQuery(1)); e != nil || a[2]&0x80 == 0 {
+		t.Fatal(a, e)
+	}
+	if _, e := sn.forwardDNS(ctx, dnsQuery(2)); e == nil {
+		t.Fatal("accepted mismatched ID")
+	}
+	ln.Close()
+	if _, e := sn.forwardDNS(ctx, dnsQuery(3)); e == nil || local.hits.Load() != 0 {
+		t.Fatal("fell back after platform failure")
+	}
+	t.Setenv("SOL_PLATFORM_DNS", "")
+	if _, e := sn.forwardDNS(ctx, dnsQuery(4)); !errors.Is(e, errNoUpstream) {
+		t.Fatal(e)
 	}
 }

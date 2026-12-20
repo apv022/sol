@@ -6,7 +6,9 @@ package daemon
 // the phone's own network (Sol's uid is outside its VPN).
 //
 // Invariants:
-//   - The resolvers are the current network's: the dns-servers file the shell rewrites on every
+//   - Current Android shells use the platform resolver via a same-UID
+//     socket after the exit check. No plaintext retry on platform failure.
+//   - For API 26-28 and older shells the resolvers are the current network's: the dns-servers file the shell rewrites on every
 //     change of the default network (sysdns.FileEnv), read on each query. The list handed over
 //     with the VPN is used only when there is no configured path (an older shell). An empty file means
 //     no network: the query fails (SERVFAIL) rather than going to a resolver of a network the
@@ -83,6 +85,9 @@ func (sn *solnetNet) forwardDNS(ctx context.Context, q []byte) ([]byte, error) {
 			}
 		}
 		return nil, solnet.ErrNoExit
+	}
+	if name, ok := os.LookupEnv("SOL_PLATFORM_DNS"); ok {
+		return platformDNS(ctx, name, q)
 	}
 	ups := sn.vpnUpstreams()
 	if len(ups) == 0 {
@@ -179,6 +184,10 @@ func exchangeDNSTCP(ctx context.Context, ap netip.AddrPort, q []byte, deadline t
 		return nil, err
 	}
 	defer c.Close()
+	return exchangeDNSStream(ctx, c, q, deadline)
+}
+
+func exchangeDNSStream(ctx context.Context, c net.Conn, q []byte, deadline time.Time) ([]byte, error) {
 	stop := context.AfterFunc(ctx, func() { _ = c.SetDeadline(time.Now()) })
 	defer stop()
 	_ = c.SetDeadline(deadline)
