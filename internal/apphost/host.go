@@ -105,6 +105,8 @@ func Listen(addr string) (net.Listener, error) {
 
 // Builtin is a first-party app compiled into the sol binary.
 type Builtin struct {
+	// RecoveryPlan projects accepted history into app-specific, non-destructive checkpoints.
+	RecoveryPlan func(string, []sol.Entry, map[string]bool) ([][]byte, bool)
 	// RecoveryField opts a private map collection into local history recovery.
 	// It identifies owner markers and rejects fields unsafe to republish.
 	RecoveryField func(feed string, op crdt.MapOp, now int64) (owner, ok bool)

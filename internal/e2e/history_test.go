@@ -173,7 +173,7 @@ func TestRetainedHistory(t *testing.T) {
 	if nonadmin.Do(t.Context(), "GET", route+"tasks", nil, &out) == nil {
 		t.Fatal("non-manager admitted")
 	}
-	for _, app := range []string{"files", "sol", "notes", "external"} {
+	for _, app := range []string{"sol", "notes", "external"} {
 		if client.Do(t.Context(), "GET", route+app, nil, &out) == nil {
 			t.Fatal("unregistered app admitted")
 		}

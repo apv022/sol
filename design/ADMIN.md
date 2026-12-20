@@ -331,3 +331,25 @@ Keep the manager online and check IDs, counts and exceptions on the existing
 joined device. No reset, rejoin, device reinstatement or data import is needed.
 A checkpoint restores current fields, including tombstones. It does not
 recreate the old transport chain or suppress rejected author warnings.
+
+### Files recovery
+
+On the current manager with the most complete retained personal tree, first
+finish syncing current writers and verify an independent copy of important
+content. Run `sol recover-history files`. Review the count of eligible paths
+(fields) in the personal tree, then use that same manager's
+`sol recover-history files --apply REVIEW` with its exact preview digest.
+A stale or interrupted attempt needs a new preview. A second successful preview
+should have no further eligible paths. Do not reconnect a removed author.
+
+Files emits only missing live directory and single-head file metadata. The
+checkpoint is ignored where an existing head, historical deletion, move or
+share boundary protects the path. Current records, conflicts, shared feeds,
+Trash, versions, moves and settings are never replayed. A conservative skip
+can leave paths needing separate investigation. The app must be updated on
+the receiver to understand the new operation. The 64 MiB review limit applies.
+
+Check a fresh replica's listing and open a known file to verify bytes from an
+online source. A listing, or an original on disk on another device, is not
+proof of available blob content. Recovery preserves on-demand choices and
+does not recreate missing bytes.

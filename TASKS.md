@@ -1,6 +1,7 @@
 # TASKS.md
 
 ## Retained private app history
+- [x] Add reviewed Files tree checkpoints for unambiguous private paths. Verify fresh join, on-demand open, stale review and rejection of removed chains. Keep existing copies when a delayed download crosses a policy change.
 
 - [x] [Local review and checkpoint](design/ADMIN.md#retained-private-collection-history) for private Tasks and Calendar collections on a managing replica with retained data. Keep device removal, signatures and app merge rules in force. Test mixed authors, a fully retired writer, retries, edits, tombstones, recurring exceptions and restart on disposable replicas.
 - [ ] Publish matching app revisions before integrating their pins. Require full release CI on that exact set. Confirm recovery separately on disposable native Android and desktop builds. Shared and unsupported collections remain out of scope.

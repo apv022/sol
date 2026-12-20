@@ -55,7 +55,7 @@ func (d *Daemon) recoverHistory(ctx context.Context, app, review string) (Histor
 	}
 	bi := d.opt.Builtins[app]
 	installed, ok := d.Host.App(app)
-	if bi.RecoveryField == nil || !ok || installed.Manifest == nil || !slices.Contains(installed.Manifest.Scopes, "feeds") || installed.Manifest.Exec != "builtin:"+app {
+	if (bi.RecoveryField == nil && bi.RecoveryPlan == nil) || !ok || installed.Manifest == nil || !slices.Contains(installed.Manifest.Scopes, "feeds") || installed.Manifest.Exec != "builtin:"+app {
 		return report, sol.Errorf("forbidden", "app does not support private history recovery")
 	}
 	active := map[string]bool{}
@@ -86,6 +86,44 @@ func (d *Daemon) recoverHistory(ctx context.Context, app, review string) (Histor
 		}
 		if len(d.Shares.List(app, name)) != 0 {
 			report.Skipped++
+			continue
+		}
+		if bi.RecoveryPlan != nil {
+			var retained []sol.Entry
+			for pos := uint64(1); pos <= fi.Pos; {
+				if err := ctx.Err(); err != nil {
+					return report, err
+				}
+				batch, err := d.Store.Read(fi.Feed, pos, int(min(fi.Pos-pos+1, 64)))
+				if err != nil || len(batch) == 0 {
+					return report, sol.Errorf("unavailable", "cannot read retained history")
+				}
+				for _, e := range batch {
+					budget -= len(e.Body) + 256
+					if budget < 0 {
+						return report, sol.Errorf("bad_request", "history exceeds 64 MiB review limit")
+					}
+					retained = append(retained, sol.Entry{Feed: e.Feed, Pos: e.Pos, Seq: e.Seq, Device: e.Device, Body: e.Body})
+					pos++
+				}
+			}
+			bodies, ok := bi.RecoveryPlan(name, retained, active)
+			if !ok {
+				report.Skipped++
+				continue
+			}
+			if len(bodies) > 0 {
+				report.Collections++
+			}
+			for i, data := range bodies {
+				if len(data) > feeds.MaxBodySize || !json.Valid(data) {
+					return report, sol.Errorf("bad_request", "invalid checkpoint")
+				}
+				pos := fi.Pos + uint64(i)
+				fmt.Fprintf(digest, "%s/%d/%x\n", name, pos, sha256.Sum256(data))
+				writes = append(writes, historyWrite{name, pos, data})
+				report.Fields++
+			}
 			continue
 		}
 		ops, ok, err := d.historyFields(ctx, fi, name, me, active, bi.RecoveryField, now, &budget)
