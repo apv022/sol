@@ -305,6 +305,17 @@ func TestExitThroughAnchor(t *testing.T) {
 		st := exitOK(t, client, map[string]any{"operation": "status"})
 		return st.State == "active" && len(st.HomeLAN.Routes) == 1 && st.HomeLAN.Routes[0] == "10.77.0.0/24"
 	})
+	// The owner withdraws the offered subnet: the client keeps its grant but loses the route.
+	exitOK(t, anchor, map[string]any{"operation": "offer"})
+	eventually(t, "withdrawing the offered subnet drops the home routes", func() bool {
+		st := exitOK(t, client, map[string]any{"operation": "status"})
+		return st.State == "active" && len(st.HomeLAN.Routes) == 0
+	})
+	exitOK(t, anchor, map[string]any{"operation": "offer", "subnets": "10.77.0.0/24"})
+	eventually(t, "offering it again brings them back", func() bool {
+		st := exitOK(t, client, map[string]any{"operation": "status"})
+		return st.State == "active" && len(st.HomeLAN.Routes) == 1
+	})
 	exitOK(t, anchor, map[string]any{"operation": "authorize", "device": cid, "home_lan": "off"})
 	eventually(t, "narrowing home access drops the home routes", func() bool {
 		st := exitOK(t, client, map[string]any{"operation": "status"})

@@ -499,4 +499,7 @@ test('Exit shows only on a verified platform: client selection, Off, Anchor offe
   drawExit({available:false,mode:'off',serve:{available:true,offer:true,clients:[{device:'b'}]}});
   assert.ok(box.querySelector('[data-exit="revoke"][data-peer="b"]'));
   assert.ok(box.querySelector('[data-exit="authorize"][data-peer="a"]'));
+  assert.ok(box.textContent.includes('home network stays closed'));
+  drawExit({available:false,mode:'off',serve:{available:true,offer:true,home_lan:['10.77.0.0/24'],clients:[]}});
+  assert.ok(box.textContent.includes('Home subnets 10.77.0.0/24 are open only to devices you also allowed home access'));
 });

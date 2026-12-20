@@ -183,6 +183,17 @@ Android VpnService DNS, macOS /etc/resolver); in user mode the proxy resolves th
 Contacts' devices are not on my personal network; sharing one service with a contact stays
 `sol service` / `sol tunnel`.
 
+## Internet via Anchor (built for Linux, 2026-12-20)
+
+Separate from the personal network: an opt-in mode in which a client sends all public IPv4,
+IPv6 and DNS through one of my Anchors (wireguard-go inside the Sol session, a guard that
+blocks rather than falls back, the Anchor's own resolvers through the tunnel). The private /48
+and `.sol` names keep using `sol0` and the Solnet resolver in both modes; Sol's own peer sockets
+are marked so the exit never carries the control connection. Only an Anchor the owner enabled
+and a client the owner authorized; home subnets are a second, separate grant. Linux client and
+Anchor in the normal build; Android only in the `sol_android_exit` build (the shell's VPN in exit
+mode). Policy, OS layers, borrowed patterns and the paired lab: design/ANCHOR_EXIT_REVIEW.md.
+
 ## Transport milestones
 
 Traffic over existing sessions (part of milestone 2) is built in user mode, above.
