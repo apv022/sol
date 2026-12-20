@@ -271,27 +271,60 @@ test('manual updates contact nothing until check and install only the offered re
   assert.deepEqual(s.calls[1].body, {ID:'sol', Offer:'record'});
 });
 
+import { solLogo, syncFavicon } from '../brand.js';
+
 test('Sol marks inherit the existing tint in either scheme or with a custom accent', async () => {
   const frame = document.createElement('iframe');
   await new Promise((resolve) => {
     frame.onload = resolve;
     frame.srcdoc = '<link rel="stylesheet" href="../../kit/tokens.css">' +
       '<link rel="stylesheet" href="../home.css">' +
-      '<svg class="brand-sun"><path fill="currentColor"/></svg>' +
-      '<svg class="hero-sol-logo"><path fill="currentColor"/></svg>';
+      '<link id="sol-favicon" rel="icon" href="../icon.svg">' +
+      solLogo('brand-sun') + solLogo('hero-sol-logo');
     document.body.append(frame);
   });
   try {
     const doc = frame.contentDocument, root = doc.documentElement;
-    const fills = () => Array.from(doc.querySelectorAll('path'), (p) => frame.contentWindow.getComputedStyle(p).fill);
-    root.dataset.theme = 'light';
+    const fills = () => Array.from(doc.querySelectorAll('circle:last-child'), (p) => frame.contentWindow.getComputedStyle(p).fill);
+    const check = (color) => {
+      syncFavicon(doc);
+      assert.equal(doc.querySelectorAll('link[rel=icon]').length, 1);
+      const url = doc.getElementById('sol-favicon').href;
+      assert.ok(url.startsWith('data:image/svg+xml,'));
+      const svg = new DOMParser().parseFromString(decodeURIComponent(url.split(',')[1]), 'image/svg+xml').documentElement;
+      assert.equal(svg.getAttribute('viewBox'), '0 0 256 256');
+      assert.equal(svg.getAttribute('width'), '256');
+      assert.equal(svg.getAttribute('height'), '256');
+      assert.equal(svg.children.length, 2);
+      const [ring, dot] = svg.children;
+      for (const c of [ring, dot]) {
+        assert.equal(c.localName, 'circle');
+        assert.equal(c.getAttribute('cx'), '128');
+        assert.equal(c.getAttribute('cy'), '128');
+      }
+      assert.equal(ring.getAttribute('stroke'), color);
+      assert.equal(ring.getAttribute('fill'), 'none');
+      assert.equal(ring.getAttribute('stroke-width'), '12');
+      assert.equal(ring.getAttribute('r'), '82');
+      assert.equal(dot.getAttribute('fill'), color);
+      assert.equal(dot.getAttribute('r'), '16');
+    };
+    root.dataset.theme = 'light'; check('#E8A100');
     assert.deepEqual(fills(), ['rgb(232, 161, 0)', 'rgb(232, 161, 0)']);
-    root.dataset.theme = 'dark';
+    root.dataset.theme = 'dark'; check('#FFB524');
     assert.deepEqual(fills(), ['rgb(255, 181, 36)', 'rgb(255, 181, 36)']);
-    root.style.setProperty('--tint', '#DC143C');
+    root.style.setProperty('--tint', '#DC143C'); check('#DC143C');
     assert.deepEqual(fills(), ['rgb(220, 20, 60)', 'rgb(220, 20, 60)']);
     root.dataset.theme = 'light';
     assert.deepEqual(fills(), ['rgb(220, 20, 60)', 'rgb(220, 20, 60)']);
+    check('#DC143C');
+    for (const c of ['#abc', '#abcd', '#12345678']) {
+      root.style.setProperty('--tint', c); check(c.toUpperCase());
+    }
+    for (const c of ['#12345', '#1234567', 'url(https://invalid.example/)', 'initial']) {
+      root.style.setProperty('--tint', c); check('#E8AF43');
+    }
+    root.style.removeProperty('--tint'); check('#E8A100');
   } finally { frame.remove(); }
 });
 

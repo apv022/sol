@@ -254,11 +254,12 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   notification opens Sol to ask.
 - **Share**: Sol is a share target for text and files (one or many). They are copied into
   `SolDrive/Inbox-from-share` and Files opens.
-- **Edge to edge**: the WebView fills the screen under transparent status and navigation bars.
-  Android's WebView does not report the bars as `env(safe-area-inset-*)`, so the activity sets
-  `--sol-inset-top/-bottom/-left/-right` (CSS px) on `<html>` on every page commit, page load and
-  inset change, for every local origin; `ui/kit/tokens.css` folds them into `--safe-*`. Only the
-  keyboard pads the view natively. Bar icons are dark in light mode and light in dark mode.
+- **Safe areas**: Home and local apps draw under transparent system bars. Sol sets
+  `--sol-inset-top/-bottom/-left/-right` in CSS pixels on the document, and
+  `ui/kit/tokens.css` folds them into `--safe-*`. For paired app origins the native shell
+  fits the WebView inside the system bars and cutout instead, even when the page uses no
+  Sol CSS. Navigation and rotation recalculate the margins. The keyboard reserves its
+  own space once, including any navigation bar it covers.
 - **Downloads**: a download the user asked for (`download=1`, or `Content-Disposition:
   attachment`) is saved to the Downloads folder under the file's own name. Anything else reached
   the download listener only because the WebView cannot show it inline (a PDF preview in Files):
