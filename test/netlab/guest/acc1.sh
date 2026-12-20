@@ -194,9 +194,12 @@ snapshot S6-mobile-system-on
 public_checks mobile-system-on
 for n in home.sol git.homelab.sol; do
     cu timeout 25 curl -sS --noproxy '*' -m 20 -L -o "$OUT/curl-mobile-$n.body" -w '%{http_code} %{url_effective}\n' "http://$n/" >"$OUT/curl-mobile-$n.txt" 2>&1
-    grep -q 'NETLAB_MARKER\|<title>Sol</title>' "$OUT/curl-mobile-$n.body" 2>/dev/null &&
-        result "mobile.curl.$n" pass "$(cat "$OUT/curl-mobile-$n.txt")" "curl-mobile-$n.txt" ||
-        result "mobile.curl.$n" fail "$(cat "$OUT/curl-mobile-$n.txt")" "curl-mobile-$n.txt"
+    eff=$(awk '{print $2}' "$OUT/curl-mobile-$n.txt" 2>/dev/null); eff=${eff#*://}; eff=${eff%%/*}
+    if grep -q 'NETLAB_MARKER\|<title>Sol</title>' "$OUT/curl-mobile-$n.body" 2>/dev/null && [ "$eff" = "$n" ]; then
+        result "mobile.curl.$n" pass "$(cat "$OUT/curl-mobile-$n.txt")" "curl-mobile-$n.txt"
+    elif grep -q 'NETLAB_MARKER\|<title>Sol</title>' "$OUT/curl-mobile-$n.body" 2>/dev/null; then
+        result "mobile.curl.$n" fail "content only via redirect to $eff (fallback, not the direct name): $(cat "$OUT/curl-mobile-$n.txt")" "curl-mobile-$n.txt"
+    else result "mobile.curl.$n" fail "$(cat "$OUT/curl-mobile-$n.txt")" "curl-mobile-$n.txt"; fi
 done
 for b in $ACC1_BROWSERS; do
     browse "$b" "http://$PUBLIC_NAME/" "$b-public-mobile" PUBLIC_WEB
@@ -212,9 +215,12 @@ jq -c '{routing,interface,resolver,system_error}' "$OUT/status-after-change.json
 public_checks after-change-system-on
 for n in home.sol git.homelab.sol; do
     cu timeout 25 curl -sS --noproxy '*' -m 20 -L -o "$OUT/curl-change-$n.body" -w '%{http_code} %{url_effective}\n' "http://$n/" >"$OUT/curl-change-$n.txt" 2>&1
-    grep -q 'NETLAB_MARKER\|<title>Sol</title>' "$OUT/curl-change-$n.body" 2>/dev/null &&
-        result "change.curl.$n" pass "$(cat "$OUT/curl-change-$n.txt")" "curl-change-$n.txt" ||
-        result "change.curl.$n" fail "$(cat "$OUT/curl-change-$n.txt")" "curl-change-$n.txt"
+    eff=$(awk '{print $2}' "$OUT/curl-change-$n.txt" 2>/dev/null); eff=${eff#*://}; eff=${eff%%/*}
+    if grep -q 'NETLAB_MARKER\|<title>Sol</title>' "$OUT/curl-change-$n.body" 2>/dev/null && [ "$eff" = "$n" ]; then
+        result "change.curl.$n" pass "$(cat "$OUT/curl-change-$n.txt")" "curl-change-$n.txt"
+    elif grep -q 'NETLAB_MARKER\|<title>Sol</title>' "$OUT/curl-change-$n.body" 2>/dev/null; then
+        result "change.curl.$n" fail "content only via redirect to $eff (fallback, not the direct name): $(cat "$OUT/curl-change-$n.txt")" "curl-change-$n.txt"
+    else result "change.curl.$n" fail "$(cat "$OUT/curl-change-$n.txt")" "curl-change-$n.txt"; fi
 done
 long_udp_wait change
 jq -c '{sent,received,loss_pct,send_errors,first_error,local}' "$OUT/public/long-change.json" >"$OUT/public/long-change.summary" 2>&1
