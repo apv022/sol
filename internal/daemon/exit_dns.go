@@ -25,6 +25,10 @@ import (
 )
 
 const (
+	// NAT mappings survive a fast Anchor restart. A returning client may
+	// immediately reuse the same source port, so its redirect must still
+	// reach the same socket address. Bind only the assigned tunnel IP.
+	exitDNSPort    = 21327
 	exitDNSMin     = 12 // a DNS header
 	exitDNSMax     = 65535
 	exitDNSUDPMax  = 4096
@@ -43,18 +47,18 @@ type exitDNS struct {
 	resolvs func() []string
 }
 
-// startExitDNS listens on an ephemeral UDP and TCP port on each address. The transit policy
+// startExitDNS listens on a stable, unprivileged UDP and TCP port on each address. The transit policy
 // redirects port 53 on the tunnel to these ports, so the daemon needs no privileged port.
 func startExitDNS(addrs []netip.Addr, resolvers func() []string) (*exitDNS, error) {
 	f := &exitDNS{ports: map[netip.Addr][2]int{}, sem: make(chan struct{}, exitDNSWorkers), resolvs: resolvers}
 	for _, a := range addrs {
-		u, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, 0)))
+		u, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, exitDNSPort)))
 		if err != nil {
 			f.Close()
 			return nil, err
 		}
 		f.udp = append(f.udp, u)
-		t, err := net.Listen("tcp", netip.AddrPortFrom(a, 0).String())
+		t, err := net.Listen("tcp", netip.AddrPortFrom(a, exitDNSPort).String())
 		if err != nil {
 			f.Close()
 			return nil, err

@@ -1,6 +1,7 @@
 # TASKS.md
 - [x] Subscribe Devices to solnet_exit so the displayed Anchor state follows loss and recovery without a manual status check.
 ## Validation follow-up
+- [x] Bind each Anchor DNS relay on the assigned tunnel address and stable unprivileged port 21327. Reuse port 61000 before and after restart in the guest to exercise surviving NAT mappings.
 - [x] Check Android VPN events on the Linux handoff implementation and require no VPN state on other platforms. Read Android guard state from the descriptor and reconcile after late consent.
 - [x] Resolve the hosted Linux DNS TCP teardown race. The MIT packet adapter reads the existing gVisor queue directly. Keep the pinned WireGuard transport and gVisor revision. Run repeated race checks and rerun hosted validation.
 

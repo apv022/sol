@@ -371,6 +371,11 @@ if probe home >/dev/null && expect_path home $VIA4 $VIA6; then :; else fail H06 
 
 # --- Lifecycle -------------------------------------------------------------------------------
 guard_drops() { n client nft list chain inet sol_exit guard_out | sed -n 's/.*counter packets \([0-9]*\).*drop.*/\1/p' | head -1; }
+# Reuse Android's first tunnel source port to exercise existing NAT mappings.
+fixed_dns() {
+    [ "$(n client env EXITPROBE_REUSE_DNS=1 exitprobe dns 10.90.0.1 "$1.lab.test")" = "2001:db8:100::10" ]
+}
+if fixed_dns before; then pass L08 "fixed source DNS before restart"; else fail L08 "no DNS before restart"; fi
 # Anchor loss.
 APID=$(daemon_pid anchor)
 obs_start wifi2 wifi c-wifi-p
@@ -387,6 +392,7 @@ if private_ok; then fail L11 "private Solnet to the dead Anchor unexpectedly wor
 n anchor sol start --dir "$T/anchor" >>"$OUT/init-anchor.log" 2>&1
 if wait_until 120 sh -c "[ \"\$(ip netns exec anc-client sol do --dir $T/client --json sol.solnet.exit --operation status | exitprobe get state)\" = active ]" && probe anchorback >/dev/null && expect_path anchorback $VIA4 $VIA6; then
     pass L12 "Anchor restarted: client reconnected by itself under its still-on mode, traffic via the Anchor again"; else fail L12 "no recovery after the Anchor restart: $(state client)"; fi
+if fixed_dns after; then pass L13 "first DNS request reusing port 61000 after restart"; else fail L13 "stale DNS mapping after restart"; fi
 # Client daemon death and restart.
 CPID=$(daemon_pid client)
 kill -9 "$CPID"; sleep 2
@@ -456,7 +462,7 @@ if [ "$(jget state <"$OUT/off-cell.json")" = off ] && ! grep -q 'sol_exit\|21327
     grep -q '^default via 10.20.0.1 dev c-cell' "$OUT/snap-celloff.txt"; then pass L54 "Off after the uplink change: no exit table, rule, route or device left; the new network's routes and resolv.conf untouched"; else fail L54 "Off on the new uplink left state (snap-celloff.txt)"; fi
 probe celldirect >/dev/null
 if expect_path celldirect $CELL4 $CELL6; then pass L55 "after Off the client uses the new uplink directly"; else fail L55 "after Off on cell: $(tr '\n' ';' <"$OUT/probe-celldirect.txt")"; fi
-for check in L00 L01 L02 A00 A01 A02 A03 A04 A05 A06 E00 E01 E02 E03 E04 E05 E06 E07 E08 E09 E10 E11 E12 H01 H02 H03 H04 H05 L10 L11 L12 L20 L21 L30 L31 L32 L40 L41 L42 L50 L51 L52 L54 L55; do
+for check in L00 L01 L02 A00 A01 A02 A03 A04 A05 A06 E00 E01 E02 E03 E04 E05 E06 E07 E08 E09 E10 E11 E12 H01 H02 H03 H04 H05 L08 L10 L11 L12 L13 L20 L21 L30 L31 L32 L40 L41 L42 L50 L51 L52 L54 L55; do
     grep -q "^$check[[:space:]]PASS[[:space:]]" "$RES" || exit 1
 done
 if grep -Eq '[[:space:]](FAIL|SKIP)[[:space:]]' "$RES"; then exit 1; fi

@@ -244,7 +244,11 @@ func query(server, name string, qtype uint16, overTCP bool) ([]byte, error) {
 	if overTCP {
 		network = "tcp"
 	}
-	c, err := net.DialTimeout(network, net.JoinHostPort(server, "53"), 3*time.Second)
+	dial := net.Dialer{Timeout: 3 * time.Second}
+	if !overTCP && os.Getenv("EXITPROBE_REUSE_DNS") == "1" {
+		dial.LocalAddr = &net.UDPAddr{Port: 61000}
+	}
+	c, err := dial.Dial(network, net.JoinHostPort(server, "53"))
 	if err != nil {
 		return nil, err
 	}
