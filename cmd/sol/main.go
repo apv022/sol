@@ -1,6 +1,6 @@
 // Command sol is the Sol daemon, its CLI, and the first-party apps in one binary.
 //
-//	sol init [--name N --device D | --join] [--listen ADDR] [--transport NAME]... [--tor-bin PATH] [--ui ADDR] [--files DIR]
+//	sol init [--name N --device D | --join [--files-mode keep|open]] [--listen ADDR] [--transport NAME]... [--tor-bin PATH] [--ui ADDR] [--files DIR]
 //	sol                          start this device in the background (same as sol start); on a
 //	                             machine with no data directory it sets Sol up first and opens it
 //	sol start | stop | restart   manage the background daemon
@@ -139,7 +139,7 @@ func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 
 const usage = `usage: sol <command> [flags]
 
-  init [--name N --device D | --join] [--listen ADDR] [--transport NAME]... [--tor-bin PATH] [--ui ADDR] [--files DIR]
+  init [--name N --device D | --join [--files-mode keep|open]] [--listen ADDR] [--transport NAME]... [--tor-bin PATH] [--ui ADDR] [--files DIR]
   (no command) | start | stop | restart       run Sol in the background; stop it; restart it
   logs [-f] [-n N]                  what the background daemon logged (-f follows)
   autostart on|off|status           start Sol when you log in (and add Sol to the app menu)
@@ -227,6 +227,7 @@ func run(args []string) error {
 	case "init", "restore":
 		name := fs.String("name", "", "your name (new person; restore: default the name your contacts know)")
 		device := fs.String("device", hostname(), "this device's name")
+		filesMode := fs.String("files-mode", "", "with init --join: keep files locally (keep) or download on open (open)")
 		join := fs.Bool("join", false, "this device will join an existing person (then: sol pair <join link>)")
 		listen := fs.String("listen", "", "transport listen address (default: a free port on 0.0.0.0)")
 		var trs list
@@ -239,7 +240,10 @@ func run(args []string) error {
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
-		cfg := daemon.Config{UI: *ui, Files: absOrEmpty(*files), TorBin: absOrEmpty(*torBin)}
+		if *filesMode != "" && (cmd != "init" || !*join) {
+			return errors.New("--files-mode requires init --join")
+		}
+		cfg := daemon.Config{UI: *ui, FilesMode: *filesMode, Files: absOrEmpty(*files), TorBin: absOrEmpty(*torBin)}
 		tcs, err := transportConfigs(trs, *listen)
 		if err != nil {
 			return err

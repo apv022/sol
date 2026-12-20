@@ -91,6 +91,8 @@ type Config struct {
 	UI string `json:"ui"`
 	// Files is the synced folder (SOL_FILES).
 	Files string `json:"files"`
+	// FilesMode is this computer's join choice. Empty preserves legacy defaults.
+	FilesMode string `json:"files_mode,omitempty"`
 	// DeviceName is the name a device made with --join gives itself when it joins (the join
 	// request carries it, PROTOCOL.md "Settled in C3"). Unused once the device belongs to a
 	// person: the device list holds its name.
@@ -141,6 +143,9 @@ func keysDir(dir string) string { return filepath.Join(dir, "keys") }
 func Init(dir string, o InitOptions) error {
 	if Initialised(dir) { // an Ed25519-era identity counts: Start upgrades it, Init must not touch it
 		return ErrExists
+	}
+	if mode := o.Config.FilesMode; mode != "" && (!o.Join || (mode != "keep" && mode != "open")) {
+		return errors.New("choose keep or open for Files when joining")
 	}
 	if o.Join && o.Config.DeviceName == "" {
 		o.Config.DeviceName = o.Device
@@ -584,7 +589,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	}
 	d.onApps = o.OnApps
 	if d.Host, err = apphost.New(apphost.Config{AppsDir: filepath.Join(o.Dir, "apps"),
-		DataDir: filepath.Join(o.Dir, "appdata"), RunDir: filepath.Join(d.runDir, "apps"), Files: files,
+		DataDir: filepath.Join(o.Dir, "appdata"), RunDir: filepath.Join(d.runDir, "apps"), Files: files, FilesOnOpen: cfg.FilesMode == "open",
 		API: d.apiURL, Tokens: d.API, Builtins: o.Builtins, InProcess: o.InProcessApps, Exe: o.Exe,
 		Bridge: d.API.Handler(), Me: d.me, Anchor: d.anchor, Root: d.rootHandler(), Peer: d.peerHost, Sibling: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if host, _, err := net.SplitHostPort(r.Host); err == nil && strings.HasSuffix(host, ".paired-app.localhost") {

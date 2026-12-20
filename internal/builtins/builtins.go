@@ -60,8 +60,10 @@ func runFiles(ctx context.Context, env apphost.Env) error {
 		return err
 	}
 	role := files.RoleDesktop
-	if onAndroid() {
-		role = files.RoleAndroid // folders default to online only: a phone doesn't mirror everything
+	// The pinned Files app uses Role solely as a storage profile. This one
+	// keeps Notes and honours explicit pins before reconciling the tree.
+	if onAndroid() || env.FilesOnOpen {
+		role = files.RoleAndroid
 	}
 	return files.New(api, files.Config{Root: env.Files, DataDir: env.Data, Listener: ln, Logf: logf, Role: role}).Run(ctx)
 }

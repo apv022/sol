@@ -18,7 +18,7 @@ const token = q.get('setup') || (() => { try { return sessionStorage.getItem(KEY
 if (q.has('setup')) history.replaceState(null, '', '/');
 
 const root = document.getElementById('setup');
-let defaults = { name: '', device: '', files: '' };
+let defaults = { chooseFiles: true, name: '', device: '', files: '' };
 
 async function call(method, path, body) {
   const r = await fetch(path, { method, headers: { 'Sol-Setup': token, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -49,6 +49,11 @@ function form(kind) {
       <p class="err" role="alert"></p><div class="dlg-actions">${back}<button class="primary" type="submit">Start Sol</button></div></form>`,
     join: html`<h1>Add to my Sol</h1><p class="muted">On a device that already has Sol, open Devices, choose Add my device, and paste its link here.</p>
       <form class="form" data-kind="join">${device}<label>Link<input name="link" placeholder="sol://join…" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      ${defaults.chooseFiles ? html`<fieldset><legend>Files on this computer</legend>
+        <label class="check"><input type="radio" name="filesMode" value="keep" required>Keep files on this device</label>
+        <label class="check"><input type="radio" name="filesMode" value="open" required>Download files on open</label>
+        <p class="hint muted">Both options show your files and keep Notes available offline. To open a file you haven’t downloaded, a device with a copy must be online. Without an Anchor, keep your other device connected.</p>
+      </fieldset>` : ''}
       <p class="err" role="alert"></p><div class="dlg-actions">${back}<button class="primary" type="submit">Join</button></div></form>`,
     restore: html`<h1>Restore</h1><p class="muted">Your 24 backup words bring back who you are. Files come back by syncing from your devices that still have them.</p>
       <form class="form" data-kind="restore"><label>Backup words<textarea name="words" rows="4" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="24 words, separated by spaces"></textarea></label>

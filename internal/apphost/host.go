@@ -71,16 +71,20 @@ var (
 
 // Env is the environment of one app run.
 type Env struct {
-	API    string // SOL_API
-	Token  string // SOL_APP_TOKEN
-	Listen string // SOL_APP_LISTEN
-	Data   string // SOL_APP_DATA
-	Files  string // SOL_FILES ("" when the app declares no folders)
+	API         string // SOL_API
+	Token       string // SOL_APP_TOKEN
+	Listen      string // SOL_APP_LISTEN
+	Data        string // SOL_APP_DATA
+	FilesOnOpen bool   // Files only: use the on-demand storage profile
+	Files       string // SOL_FILES ("" when the app declares no folders)
 }
 
 // Environ returns e as KEY=value pairs.
 func (e Env) Environ() []string {
 	out := []string{"SOL_API=" + e.API, "SOL_APP_TOKEN=" + e.Token, "SOL_APP_LISTEN=" + e.Listen, "SOL_APP_DATA=" + e.Data}
+	if e.FilesOnOpen {
+		out = append(out, "SOL_FILES_ON_OPEN=1")
+	}
 	if e.Files != "" {
 		out = append(out, "SOL_FILES="+e.Files)
 	}
@@ -90,7 +94,7 @@ func (e Env) Environ() []string {
 // EnvFromOS reads an Env from the process environment (`sol app run`).
 func EnvFromOS() Env {
 	return Env{API: os.Getenv("SOL_API"), Token: os.Getenv("SOL_APP_TOKEN"), Listen: os.Getenv("SOL_APP_LISTEN"),
-		Data: os.Getenv("SOL_APP_DATA"), Files: os.Getenv("SOL_FILES")}
+		FilesOnOpen: os.Getenv("SOL_FILES_ON_OPEN") == "1", Data: os.Getenv("SOL_APP_DATA"), Files: os.Getenv("SOL_FILES")}
 }
 
 // Listen opens the listener an app serves on (SOL_APP_LISTEN form), removing a stale unix
@@ -130,12 +134,13 @@ type Tokens interface {
 
 // Config configures a Host.
 type Config struct {
-	AppsDir string // installed apps: <AppsDir>/<id>/app.json
-	DataDir string // SOL_APP_DATA roots: <DataDir>/<id>
-	RunDir  string // app sockets
-	Files   string // the synced folder (SOL_FILES)
-	API     string // SOL_API
-	Tokens  Tokens
+	AppsDir     string // installed apps: <AppsDir>/<id>/app.json
+	DataDir     string // SOL_APP_DATA roots: <DataDir>/<id>
+	RunDir      string // app sockets
+	FilesOnOpen bool   // local download preference for the Files builtin
+	Files       string // the synced folder (SOL_FILES)
+	API         string // SOL_API
+	Tokens      Tokens
 	// Builtins are the first-party apps, by the name after "builtin:".
 	Builtins map[string]Builtin
 	// InProcess runs builtins as goroutines instead of child processes.
@@ -502,6 +507,7 @@ func (h *Host) env(a *app, token string) (Env, error) {
 	e := Env{API: h.cfg.API, Token: token, Listen: a.addr, Data: data}
 	if len(a.m.Folders) > 0 {
 		e.Files = h.cfg.Files
+		e.FilesOnOpen = a.m.ID == "files" && h.cfg.FilesOnOpen
 	}
 	return e, nil
 }

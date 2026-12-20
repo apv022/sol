@@ -1,4 +1,8 @@
 # TASKS.md
+## Joining computer storage
+- [x] Require a Files choice in computer setup and save it before pairing. CLI users can select `sol init --join --files-mode open` or `keep`. Omission on the CLI preserves existing automation. The pinned app calls its on-demand storage profile "android" in files.status even on a computer. This profile preserves Notes and explicit keep overrides.
+- [x] Two synthetic peers without an Anchor tested both choices, new names after restart, only the opened file fetched, retained cache and offline behavior. No changes to Tasks or Calendar.
+
 ## Solnet on changing networks
 - [x] Adapt dotpass e56062c private routing and TCP DNS to the current main. Keep WireGuard, the fixed foreground helper and resolvectl. Vendored dnsmessage handles DNS messages. No new privileged service, D-Bus client, web proxy or exit protocol.
 - [x] Disposable Android 34 emulator, Devices screen and real VPN consent. Solnet Off removed routing and On established a fresh interface. Verified local and public lookups, no resolvers on Wi-Fi loss, restored public DNS and explicit VPN Off. No physical phone or cellular handover claim.

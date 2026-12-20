@@ -98,6 +98,8 @@ func RunSetup(ctx context.Context, o SetupOptions) (SetupResult, error) {
 			return SetupResult{}, err
 		}
 	}
+	// Reset retains config.json, but a new identity chooses its own storage policy.
+	cfg.FilesMode = ""
 	addr := cfg.UI
 	if addr == "" {
 		addr = "127.0.0.1:7777"
@@ -155,7 +157,7 @@ var ErrSetupStopped = errors.New("daemon: setup stopped")
 func (s *setupServer) handler() http.Handler {
 	mx := http.NewServeMux()
 	mx.HandleFunc("GET /setup/v1/state", s.api(func(r *http.Request) (any, *SetupResult, error) {
-		return map[string]string{"name": s.o.Name, "device": s.o.Device, "files": s.cfg.Files}, nil, nil
+		return map[string]any{"chooseFiles": !isAndroid() && !AndroidShell(), "name": s.o.Name, "device": s.o.Device, "files": s.cfg.Files}, nil, nil
 	}))
 	mx.HandleFunc("POST /setup/v1/stop", s.api(func(r *http.Request) (any, *SetupResult, error) {
 		s.once.Do(func() { close(s.stop) })
@@ -190,7 +192,7 @@ func (s *setupServer) handler() http.Handler {
 		return nil, &SetupResult{}, nil
 	}))
 	mx.HandleFunc("POST /setup/v1/join", s.api(func(r *http.Request) (any, *SetupResult, error) {
-		var in struct{ Link, Device string }
+		var in struct{ Link, Device, FilesMode string }
 		if err := readSetup(r, &in); err != nil {
 			return nil, nil, err
 		}
@@ -201,6 +203,12 @@ func (s *setupServer) handler() http.Handler {
 		dev := deviceOr(in.Device, s.o.Device)
 		cfg := s.cfg
 		cfg.DeviceName = dev
+		if !isAndroid() && !AndroidShell() {
+			if in.FilesMode != "keep" && in.FilesMode != "open" {
+				return nil, nil, sol.Errorf("bad_request", "Choose how to download files on this computer.")
+			}
+			cfg.FilesMode = in.FilesMode
+		}
 		err := Init(s.o.Dir, InitOptions{Join: true, Device: dev, Config: cfg, Builtins: s.o.Builtins})
 		return nil, &SetupResult{JoinLink: link}, err
 	}))

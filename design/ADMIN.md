@@ -175,6 +175,10 @@ requests carrying the setup token (header `Sol-Setup`), a random secret in the U
 and in `<dir>/setup.url` (0600, for `sol open`); POSTs from a browser must carry the UI origin's
 own `Origin`. After a successful choice the server stops and the same process starts the
 daemon on the same address; the page waits for `/admin/v1/status` to answer and opens the app.
+On a computer, join requires `filesMode` set to `keep` or `open` when state advertises
+`chooseFiles`. It is saved before pairing. Both modes list all names. The Files builtin
+receives `SOL_FILES_ON_OPEN=1` in open mode and keeps Notes and explicit pins. Android
+retains its own default. Neither mode changes collection history.
 
 `POST /admin/v1/reset {"confirm": "<my name>"}` (Settings, This device, **Remove Sol from this
 device**; `sol reset --confirm NAME`) stops the daemon; the process moves everything in the data

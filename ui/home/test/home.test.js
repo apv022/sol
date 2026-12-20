@@ -530,3 +530,36 @@ test('Exit requires a gated build and separate host consent, grant and selection
   assert.ok(box.querySelector('[data-exit="off"]'));
   assert.equal(box.querySelector('[data-exit="on"]'),null);
 });
+
+test('computer join requires a Files choice and submits the selected value', async () => {
+  const root = document.createElement('main');
+  root.id = 'setup';
+  document.body.append(root);
+  const saved = window.fetch;
+  const choices = [];
+  window.fetch = async (url, options) => {
+    if (url === '/setup/v1/state') return Response.json({ chooseFiles: true, device: 'Laptop' });
+    if (url === '/setup/v1/join') choices.push(JSON.parse(options.body).filesMode);
+    return Response.json({ message: 'Try again' }, { status: 400 });
+  };
+  try {
+    sessionStorage.setItem('sol-setup-token', 'test');
+    await import('../setup.js');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    root.querySelector('[data-go="join"]').click();
+    root.querySelector('[name="link"]').value = 'sol://join/test';
+    assert.ok(!root.querySelector('form').checkValidity());
+    assert.ok(root.textContent.includes('Without an Anchor'));
+    for (const mode of ['open', 'keep']) {
+      root.querySelector('input[value="' + mode + '"]').click();
+      root.querySelector('form').requestSubmit();
+      for (let i = 0; i < 50 && !root.querySelector('form'); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(root.querySelector('input:checked').value, mode);
+    }
+    assert.equal(choices.join(','), 'open,keep');
+  } finally {
+    window.fetch = saved;
+    sessionStorage.removeItem('sol-setup-token');
+    root.remove();
+  }
+});
