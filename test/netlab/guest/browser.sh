@@ -139,6 +139,11 @@ browse() {
         --arg verdict "$verdict" --arg reason "$reason" \
         '{browser:$browser,url:$url,final_url:$final,title:$title,first_http:$first,location:$location,
           upstream_sol_queries:$leaks,private_marker_requests:$marker_requests,https_syns:$https_syn,waited_s:$waited,verdict:$verdict,reason:$reason}' >"$d/summary.json"
+    # Brave's GPU process can crash under TCG and take the browser down ("GPU process isn't
+    # usable. Goodbye."); say so, since the URL/title then come from the last DevTools sample.
+    if [ "$b" = brave ] && grep -q "GPU process isn't usable" "$d/browser.log" 2>/dev/null; then
+        reason="$reason; NOTE: Brave exited early (GPU process crash under TCG), last DevTools sample $(tail -1 "$d/tab-timeline.txt" | awk '{print $1}')"
+    fi
     [ -n "${BROWSE_NOTE:-}" ] && reason="$BROWSE_NOTE: $reason"
     [ -n "${BROWSE_DIAG:-}" ] && { reason="DIAGNOSTIC ($BROWSE_DIAG), not acceptance: $verdict, $reason"; verdict=info; }
     local sys
