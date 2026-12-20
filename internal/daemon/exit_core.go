@@ -189,10 +189,13 @@ func (d *Daemon) saveExit(c exitConfig) error {
 
 // registerExit loads the exit state, puts back a client guard the mode still asks for, clears
 // leftovers of a crashed Off or crashed Anchor, and serves the exit stream on the peer mux.
-// It runs before the network starts.
+// It runs before the network starts; it still holds op so that it never interleaves with the
+// worker or an action.
 func (d *Daemon) registerExit(m *http.ServeMux) {
 	m.HandleFunc("GET "+exitPathHTTP, d.acceptExit)
 	x := &d.exit
+	x.op.Lock()
+	defer x.op.Unlock()
 	x.mu.Lock()
 	if x.clientOS == nil {
 		x.clientOS = newExitClientOS(d)

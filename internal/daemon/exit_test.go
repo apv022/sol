@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -105,33 +106,57 @@ func TestExitInNormalBuild(t *testing.T) {
 	}
 }
 
-// recordingClient is an ExitClientOS that only records calls.
+// recordingClient is an ExitClientOS that only records calls. The daemon's exit worker runs
+// alongside the test, so it is locked.
 type recordingClient struct {
+	mu      sync.Mutex
 	guarded bool
 	calls   []string
 }
 
+func (r *recordingClient) note(c string) {
+	r.mu.Lock()
+	r.calls = append(r.calls, c)
+	r.mu.Unlock()
+}
 func (r *recordingClient) Available() string { return "" }
 func (r *recordingClient) Guard(netip.Prefix) error {
+	r.mu.Lock()
 	r.guarded = true
-	r.calls = append(r.calls, "guard")
+	r.mu.Unlock()
+	r.note("guard")
 	return nil
 }
-func (r *recordingClient) Guarded() (bool, error) { return r.guarded, nil }
+func (r *recordingClient) Guarded() (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.guarded, nil
+}
 func (r *recordingClient) Open(transport.ExitAssignment) (tun.Device, error) {
+	r.note("open")
 	return nil, errors.New("no")
 }
 func (r *recordingClient) Switch(transport.ExitAssignment) error { return errors.New("no") }
 func (r *recordingClient) Health() string                        { return "" }
-func (r *recordingClient) Close() error                          { r.calls = append(r.calls, "close"); return nil }
+func (r *recordingClient) Close() error                          { r.note("close"); return nil }
 func (r *recordingClient) Unguard() error {
+	r.mu.Lock()
 	r.guarded = false
-	r.calls = append(r.calls, "unguard")
+	r.mu.Unlock()
+	r.note("unguard")
 	return nil
+}
+func (r *recordingClient) snapshot() (bool, []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.guarded, append([]string(nil), r.calls...)
 }
 
 // TestExitStartRecovery: a mode that survived a restart puts the guard back before the network
-// starts (blocked, never direct); a guard left by an Off that crashed is removed.
+// starts (blocked, never direct); a guard left by an Off that crashed is removed. The running
+// daemon's worker may also retry (and close a capture it never opened) in between, so the test
+// checks the order that matters rather than an exact call list: the guard comes first, nothing is
+// ever opened (there is no Anchor), and after Off the guard is gone and never comes back.
 func TestExitStartRecovery(t *testing.T) {
 	d := testDaemon(t)
 	write := func(c exitConfig) {
@@ -145,13 +170,19 @@ func TestExitStartRecovery(t *testing.T) {
 	write(exitConfig{Mode: "anchor", Anchor: "someanchor"})
 	d.registerExit(http.NewServeMux())
 	st := d.exitStatusNow(true)
-	if !r.guarded || st.Mode != "anchor" || st.State != "blocked" || !st.Guard {
-		t.Fatalf("restart with exit on: guard %v %+v", r.guarded, st)
+	g, calls := r.snapshot()
+	if !g || calls[0] != "guard" || st.Mode != "anchor" || st.State != "blocked" || !st.Guard {
+		t.Fatalf("restart with exit on: guard %v %v %+v", g, calls, st)
 	}
+	d.kickExit() // let the worker try (and fail) against the missing Anchor
+	time.Sleep(50 * time.Millisecond)
 	write(exitConfig{})
 	d.registerExit(http.NewServeMux())
-	if r.guarded || strings.Join(r.calls, ",") != "guard,close,close,unguard" {
-		t.Fatalf("leftover guard after Off: %v", r.calls)
+	d.kickExit()
+	time.Sleep(50 * time.Millisecond)
+	g, calls = r.snapshot()
+	if all := strings.Join(calls, ","); g || !strings.HasSuffix(all, "close,unguard") || strings.Contains(all, "open") {
+		t.Fatalf("leftover guard after Off: %v", calls)
 	}
 	if st := d.exitStatusNow(true); st.Mode != "off" || st.State != "off" || st.Guard {
 		t.Fatalf("status %+v", st)
