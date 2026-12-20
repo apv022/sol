@@ -132,18 +132,26 @@ func TestHostedGitbox(t *testing.T) {
 		ID, URL, Progress, Version string
 		Offer                      json.RawMessage
 	}
-	discover := func() row {
+	lookup := func() (row, error) {
 		t.Helper()
 		raw, err := act(client, "sol.apps.hosted", map[string]string{"device": host.DeviceID()})
-		must(err)
+		if err != nil {
+			return row{}, err
+		}
 		var rows []row
 		must(json.Unmarshal(raw, &rows))
 		for _, a := range rows {
 			if a.ID == "git" {
-				return a
+				return a, nil
 			}
 		}
-		return row{}
+		return row{}, nil
+	}
+	discover := func() row {
+		t.Helper()
+		a, err := lookup()
+		must(err)
+		return a
 	}
 	var label string
 	eventually(t, "real Gitbox", func() bool {
@@ -259,7 +267,16 @@ func TestHostedGitbox(t *testing.T) {
 	close(resume)
 	waitSession(t, client, host)
 	waitSession(t, host, client)
-	eventually(t, "healthy", func() bool { a := discover(); return a.Version == "0.3.1" && strings.HasPrefix(a.Progress, "Healthy") })
+	// The replacement can itself give way to a better connection while the
+	// host recovers. Retry only discovery, never the update request.
+	eventually(t, "healthy", func() bool {
+		a, err := lookup()
+		if errCode(err) == "unavailable" {
+			return false
+		}
+		must(err)
+		return a.Version == "0.3.1" && strings.HasPrefix(a.Progress, "Healthy")
+	})
 	if downloads.Load() != 1 {
 		t.Fatalf("downloads: %d", downloads.Load())
 	}

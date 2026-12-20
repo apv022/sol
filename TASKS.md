@@ -1,5 +1,6 @@
 # TASKS.md
 ## Local browser origins
+- [x] During the deliberate Gitbox disconnect, retry only an unavailable discovery read within the existing deadline. Keep the exact download count, health and rollback assertions.
 - [x] Exercise installed Gitbox and independent HTTP registrations on isolated HTTPS origins. Use distinct artifact bytes in the mirror test and wait for a replacement session after disconnect.
 - [ ] Verify registered service and native launcher origins, cookie isolation, alias retirement and direct-port and hashed fallbacks on the release candidate.
 - [ ] Secure Home uses an explicit TLS pair, original host socket, distinct sessions and a credential-free browser check. Verify fallback, lifecycle, browser and platform release gates before publication.
