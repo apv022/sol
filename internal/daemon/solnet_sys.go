@@ -67,6 +67,7 @@ func solnetDNS(prefix [16]byte) netip.Addr {
 var errRoutingPermission = errors.New("Use the terminal command below to attach a private interface for this session.")
 
 type sysState struct {
+	native     bool
 	permission bool
 	name       string // the interface (empty: none)
 	resolver   string
@@ -108,7 +109,8 @@ func (sn *solnetNet) syncSystem(want bool) {
 		sn.setSys(sysState{err: err.Error(), permission: errors.Is(err, errRoutingPermission)})
 		return
 	}
-	sn.setSys(sysState{name: name, resolver: resolver})
+	_, native := r.(interface{ networkManager() })
+	sn.setSys(sysState{name: name, resolver: resolver, native: native})
 	sn.d.log.Info("solnet: system routing up", "interface", name, "resolver", resolver)
 }
 

@@ -165,7 +165,12 @@ type linuxExitClient struct {
 	dir string // the daemon's data directory, for the restore record
 }
 
-func (c *linuxExitClient) Available() string { return exitPlatformReason() }
+func (c *linuxExitClient) Available() string {
+	if !exitCapable() {
+		return "Internet via Anchor is unavailable. NetworkManager can set up private .sol routing, but this installation cannot enforce the exit firewall and peer socket policy. Keep internet routing off."
+	}
+	return exitPlatformReason()
+}
 
 // exitGuardRules is the persistent kill switch. Capture chains start empty (Switch fills them).
 func exitGuardRules(private netip.Prefix) string {

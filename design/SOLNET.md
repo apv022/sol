@@ -65,17 +65,24 @@ on exposes nothing new; `sol service add ssh 22` makes
 - **Linux.** `sol0`, a TUN holding this device's address as `/48`, so the kernel routes
   exactly my personal prefix to it; the default route is untouched. A route for the /48 or
   inside it on another interface is a conflict and system mode stays off. In Devices, enable
-  System routing and copy `sol network-setup --sudo`. Run it from the same
-  trusted installation as the node. Inspect the embedded helper first with
-  `sol network-setup --review`. Only sudo prompts in the terminal. Never grant
-  passwordless access to Python. The isolated Python 3 helper needs iproute2,
-  systemd-resolved and resolvectl. It checks the running image, creates a new
-  temporary TUN or repairs the active link, and hands the fd to the local
-  unprivileged node. It starts resolved when needed, without enabling it or
-  editing resolv.conf. The resolver may remain running after Off. The node
-  checks the route, link settings, resolved and getent. NSS must use the
-  system resolver. Repeat after restarting Sol or losing resolver state.
-  Off removes the TUN and its link DNS. No new file capability or service.
+  System routing from an active desktop login. On Linux, NetworkManager creates
+  a volatile connection restricted to that user. Its D-Bus owner lives as long
+  as the session. Autoconnect and default routes are disabled. The user-space
+  adapter uses the OS Python 3 GIO bindings without elevation. It checks the
+  existing systemd-resolved stub, the session's permissions, the TUN address
+  and MTU, and the exact per-link DNS route before reporting success. A startup
+  failure, disconnect or daemon exit releases just this connection. Sol remembers
+  the system routing choice and recreates it on startup if permission allows.
+  Keep existing profiles and resolver configuration. An existing sol0 is a
+  conflict. Turn off the old private session before enabling the new one.
+  The earlier terminal handoff is a separate explicit legacy path.
+- **Native integration principle.** Prefer OS routing, VPN consent and resolver
+  services when they preserve Sol's security and behavior. Start with Linux,
+  then assess native macOS and Windows equivalents separately. Sol owns
+  identity, authorization, transport and any policy the OS cannot enforce.
+  A NetworkManager TUN alone does not mark Sol's already-open peer sockets,
+  enforce the crash-persistent nftables guard, or redirect arbitrary port-53
+  traffic. Keep that exit path unavailable without those guarantees.
 - **Names.** A resolver at `<prefix>::53` answers `*.sol` from the directory (AAAA, TTL 60;
   unknown devices NXDOMAIN). On Linux systemd-resolved sends it only `~sol`
   (`resolvectl dns/domain/default-route sol0`); without resolved, see the split DNS option below. Devices cannot reach the resolver: their packets must be

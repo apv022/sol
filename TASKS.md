@@ -32,6 +32,7 @@
 - [x] Two synthetic peers without an Anchor tested both choices, new names after restart, only the opened file fetched, retained cache and offline behavior. No changes to Tasks or Calendar.
 
 ## Solnet on changing networks
+- [ ] Test the user-owned volatile NetworkManager profile, DNS changes, prior sol0 conflicts and Off independently of the exit. Gate the native exit on marked-peer, DNS and persistent kill switch guarantees.
 - [x] Adapt dotpass e56062c private routing and TCP DNS to the current main. Keep WireGuard, the fixed foreground helper and resolvectl. Vendored dnsmessage handles DNS messages. No new privileged service, D-Bus client, web proxy or exit protocol.
 - [x] Disposable Android 34 emulator, Devices screen and real VPN consent. Solnet Off removed routing and On established a fresh interface. Verified local and public lookups, no resolvers on Wi-Fi loss, restored public DNS and explicit VPN Off. No physical phone or cellular handover claim.
 - [x] Disposable Linux VM with systemd-resolved, home.sol AAAA on sol0 and route rollback. No host routing changes.

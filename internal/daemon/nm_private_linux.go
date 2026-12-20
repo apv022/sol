@@ -1,0 +1,134 @@
+package daemon
+
+import (
+	_ "embed"
+	"errors"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"syscall"
+	"time"
+
+	"golang.zx2c4.com/wireguard/tun"
+)
+
+//go:embed nm_private.py
+var nmPrivate string
+
+// One socket owns one unprivileged bus client. The child exits when the
+// socket closes, including on a daemon crash. Never adopt an existing sol0.
+type nmRouter struct {
+	control *net.UnixConn
+	done    chan struct{}
+}
+
+func (r *nmRouter) Down(_ string) {
+	if r.control != nil {
+		r.control.Close()
+		select {
+		case <-r.done:
+		case <-time.After(5 * time.Second):
+		}
+		r.control = nil
+	}
+}
+
+func (r *nmRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (tun.Device, string, string, error) {
+	fail := func(err error) (tun.Device, string, string, error) { r.Down(""); return nil, "", "", err }
+	if !addr.Is6() || !addr.IsPrivate() || !prefix.Contains(addr) || prefix.Bits() != 48 || dns != solnetDNS(prefix.Addr().As16()) || r.control != nil {
+		return nil, "", "", errors.New("invalid private interface request")
+	}
+	routes, err := os.Open("/proc/net/ipv6_route")
+	if err != nil {
+		return fail(err)
+	}
+	err = routeConflict(routes, prefix, "")
+	routes.Close()
+	if err != nil {
+		return fail(err)
+	}
+	if _, err := net.InterfaceByName(solnetIfName); err == nil {
+		return fail(errors.New("sol0 already exists. Turn off the previous private routing session before enabling NetworkManager"))
+	}
+	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return fail(err)
+	}
+	in, out := os.NewFile(uintptr(pair[0]), "control"), os.NewFile(uintptr(pair[1]), "adapter")
+	defer out.Close()
+	control, err := net.FileConn(in)
+	in.Close()
+	if err != nil {
+		return fail(err)
+	}
+	cmd := exec.Command("/usr/bin/python3", "-I", "-c", nmPrivate, addr.String(), dns.String())
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+	cmd.ExtraFiles = []*os.File{out}
+	if err := cmd.Start(); err != nil {
+		control.Close()
+		return fail(errors.New("NetworkManager private routing requires Python 3 and GIO"))
+	}
+	out.Close()
+	r.control = control.(*net.UnixConn)
+	done := make(chan struct{})
+	r.done = done
+	go func() { _ = cmd.Wait(); close(done) }()
+	r.control.SetReadDeadline(time.Now().Add(22 * time.Second))
+	return r.receive(addr)
+}
+
+func (r *nmRouter) receive(addr netip.Addr) (tun.Device, string, string, error) {
+	fail := func(err error) (tun.Device, string, string, error) { r.Down(""); return nil, "", "", err }
+	buf, extra := make([]byte, 48), make([]byte, syscall.CmsgSpace(4))
+	n, oob, flags, _, err := r.control.ReadMsgUnix(buf, extra)
+	// Timeout and a closed bus client carry no descriptor. Never use
+	// byte counts from an unsuccessful recvmsg to index its buffers.
+	if err != nil {
+		return fail(errors.New("NetworkManager activation did not finish. Check the local session and retry private routing"))
+	}
+	var fds []int
+	msgs, _ := syscall.ParseSocketControlMessage(extra[:oob])
+	for _, msg := range msgs {
+		rights, _ := syscall.ParseUnixRights(&msg)
+		fds = append(fds, rights...)
+	}
+	if flags&(syscall.MSG_CTRUNC|syscall.MSG_TRUNC) != 0 || string(buf[:n]) != "1" || len(fds) != 1 {
+		for _, fd := range fds {
+			syscall.Close(fd)
+		}
+		switch string(buf[:n]) {
+		case "permission":
+			return fail(errors.New("NetworkManager denied private routing. Enable it from an active local desktop session with permission to control your own connections"))
+		case "resolver":
+			return fail(errors.New("NetworkManager could not confirm split DNS with the existing systemd-resolved stub. Private routing stayed off"))
+		case "conflict":
+			return fail(errors.New("another connection already manages .sol DNS"))
+		}
+		return fail(errors.New("private routing unavailable. Check NetworkManager, systemd-resolved, Python GIO and TUN access"))
+	}
+	fd := fds[0]
+	syscall.CloseOnExec(fd)
+	dev, name, err := tun.CreateUnmonitoredTUNFromFD(fd)
+	if err != nil {
+		syscall.Close(fd)
+		return fail(err)
+	}
+	iface, e := net.InterfaceByName(name)
+	if name != solnetIfName || e != nil || iface.MTU != 1280 {
+		dev.Close()
+		return fail(errors.New("unexpected NetworkManager interface"))
+	}
+	addrs, e := iface.Addrs()
+	if e == nil {
+		for _, a := range addrs {
+			if a.String() == netip.PrefixFrom(addr, 48).String() {
+				return dev, name, "systemd-resolved", nil
+			}
+		}
+	}
+	dev.Close()
+	return fail(errors.New("NetworkManager did not configure the private address"))
+}
+
+func (*nmRouter) networkManager() {}

@@ -110,6 +110,12 @@ export function serviceRow(device, net, s, manage, audience) {
 // OS approval stays in the user's terminal.
 export function routingControls(net, busy = false, feedback = '') {
   const active = net.routing === 'system' && net.interface === 'sol0';
+  if (location.origin !== 'https://home.sol' && active && net.dns_action === 'networkmanager') {
+    return html`<div data-item class="wrap"><span class="grow">NetworkManager private routing
+      <span class="row-sub">Only this device’s private network and .sol names use sol0. Turning it off removes the temporary connection.</span></span>
+      <button type="button" data-routing="check" ${busy ? raw('disabled') : ''}>Check route and DNS</button></div>
+      ${feedback ? html`<div data-item role="status">${feedback}</div>` : ''}`;
+  }
   if (location.origin === 'https://home.sol' || !net.enabled || !net.system || (net.authorization !== 'sudo' && net.dns_action !== 'sudo')) return html``;
   const command = 'sol network-setup --sudo';
   const configured = active && net.resolver === 'systemd-resolved';
@@ -135,7 +141,7 @@ export async function requestRouting(admin, action) {
   if (action !== 'check') throw Error('Unknown routing request.');
   const net = await admin.checkRoute();
   if (net?.routing !== 'system' || net.interface !== 'sol0' || net.resolver !== 'systemd-resolved') {
-    throw Error('Setup is incomplete. Run the terminal command again.');
+    throw Error('Private routing is incomplete. Check the current network and DNS in Devices.');
   }
   return net;
 }

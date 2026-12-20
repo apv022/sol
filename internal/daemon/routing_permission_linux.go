@@ -171,7 +171,7 @@ func checkLinuxRoute(parent context.Context, dns string) string {
 		out, err := run("resolvectl", key, solnetIfName)
 		_, value, ok := strings.Cut(strings.TrimSpace(out), ": ")
 		if err != nil || !ok || value != want {
-			return "Private DNS settings are missing or changed. Run the setup command again"
+			return "Private DNS settings are missing or changed. Review the active resolver and reconnect private routing"
 		}
 	}
 	return verifySplit(dns, run)
@@ -189,7 +189,9 @@ func (d *Daemon) checkPrivateRoute(r *http.Request) (any, error) {
 		d.snMu.Unlock()
 		return nil, errors.New("Private interface changed during check")
 	}
-	sn.setSys(sysState{name: solnetIfName, resolver: result})
+	sn.mu.Lock()
+	sn.sys.resolver = result
+	sn.mu.Unlock()
 	d.snMu.Unlock()
 	d.emitStatus()
 	st.Resolver = result

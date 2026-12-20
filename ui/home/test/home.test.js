@@ -509,6 +509,14 @@ test('Linux offers a fixed command and a read-only route and lookup check', asyn
   assert.equal(box.querySelector('button'),null);
 });
 
+test('NetworkManager offers diagnostics without a privileged command', () => {
+  const box = document.createElement('div');
+  render(box, routingControls({enabled:true,system:true,routing:'system',interface:'sol0',dns_action:'networkmanager'}));
+  assert.ok(box.textContent.includes('NetworkManager'));
+  assert.equal(box.querySelector('[data-copy-solnet]'),null);
+  assert.equal(box.querySelector('[data-routing]').dataset.routing,'check');
+});
+
 test('A missing interface, failed lookup or rejected check never reports success', async () => {
   for (const response of [{status:403,body:{error:{message:'denied'}}},{status:200,body:{}},{status:200,body:{routing:'system',interface:'sol0'}}]) {
     const s = stub({'POST /admin/v1/solnet/check-route':response});

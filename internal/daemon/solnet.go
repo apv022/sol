@@ -195,6 +195,9 @@ func (d *Daemon) solnetStatus() solnetStatus {
 			// them while the TUN and our last setup result survive.
 			if sys.name == "sol0" {
 				status.DNSAction = splitAction()
+				if sys.native {
+					status.DNSAction = "networkmanager"
+				}
 			}
 		} else if system {
 			status.SystemError = sys.err
