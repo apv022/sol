@@ -7,7 +7,7 @@ import (
 
 func TestDefaultApps(t *testing.T) {
 	all := All()
-	for _, id := range []string{"files", "notes", "calendar", "tasks"} {
+	for _, id := range []string{"files", "notes", "photos", "calendar", "tasks"} {
 		b := all[id]
 		m, err := sol.ParseManifest(b.Manifest)
 		if err != nil {
@@ -33,7 +33,7 @@ func TestAndroidDeclarations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		feature := map[string]string{"notes": "microphone", "files": "share-file"}[id]
+		feature := map[string]string{"notes": "microphone", "files": "share-file", "photos": "media-backup"}[id]
 		if feature != "" && (len(m.Android) != 1 || m.Android[0] != feature) {
 			t.Fatal(id, m.Android)
 		}

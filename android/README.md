@@ -95,7 +95,7 @@ network resolvers. Normal internet traffic does not use a Sol exit node.
 
 Notes asks for microphone access when you start recording a voice memo. You can
 deny it and keep editing notes. Local apps declaring `microphone` need one-use approval and Android recording permission.
-Use **Apps → Revoke microphone and file access** to stop recording and cancel pending requests. Camera capture is disabled.
+Use **Apps → Revoke microphone, photo backup and file access** to stop recording and cancel pending requests. Camera capture is disabled.
 
 Internet; foreground service and notifications (the running notification and the Inbox
 notifications above); network state (to notice Wi-Fi/cellular switches); calendar, only if you
@@ -452,3 +452,28 @@ Test it with the client in `android/testclient/` (never shipped): `android/testc
 open "Sol test client", tap Connect to Sol, Allow; it calls `/v1/whoami` and shows the answer.
 It then shows in Sol's Apps grid with its icon, and tapping it opens the test client.
 Revoke with Settings > Connected apps and tap Call whoami again: `401`.
+
+### Camera backup in Photos
+
+Open Photos in Sol, tap Enable backup, grant Android media access and choose Camera
+or another local album. Existing and new supported photos and videos in the chosen
+album are imported automatically. Backup starts off and uses Wi-Fi by default.
+Android 14 and newer can restrict access to selected items. In that mode only granted
+items from the chosen album are available. New shots require a broader grant or
+reselection through Album and access. Original metadata access preserves exact bytes
+including embedded location metadata. Photos does not extract coordinates.
+Revoking access pauses imports. Off cancels jobs without changing Android permissions.
+Files and phone originals are retained. Phone deletions do not delete backups, and
+deleting from Files does not remove phone originals.
+
+The phone schedules a check after selection, on MediaStore changes and recurring checks at Android's 15-minute
+minimum interval. Android can delay work. Reopen Sol after a force-stop and open Photos
+again if the local session expires. The switch governs new imports to the phone's Files
+library. Sol's normal sync network settings still govern replication of existing Files data.
+Uploaded means committed to Files locally. Check the paired desktop before relying on
+a second copy. The gallery's Refresh button reloads both the timeline and backup state.
+
+Files receives a complete verified blob and an exclusive write under Photos/Android-<id>/
+with UTC modification date and a content suffix. A retry accepts an existing file only if
+its full hash matches. No source is renamed, changed or deleted. An existing shared
+destination pauses import. To keep photos private, leave the destination unshared.

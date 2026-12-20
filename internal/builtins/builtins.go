@@ -14,6 +14,7 @@ import (
 	"github.com/apv022/sol-calendar"
 	"github.com/apv022/sol-files"
 	"github.com/apv022/sol-notes"
+	"github.com/apv022/sol-photos"
 	"github.com/apv022/sol-tasks"
 	"github.com/apv022/sol/internal/apphost"
 	"github.com/apv022/sol/sdk/go/sol"
@@ -24,6 +25,7 @@ func All() map[string]apphost.Builtin {
 	return map[string]apphost.Builtin{
 		"files":    {Manifest: legacyAndroid(files.ManifestJSON, "share-file"), Icons: files.Icons(), Run: runFiles, RecoveryPlan: files.RecoveryPlan},
 		"notes":    {Manifest: legacyAndroid(notes.ManifestJSON, "microphone"), Icons: notes.Icons(), Run: runNotes},
+		"photos":   {Manifest: legacyAndroid(photos.ManifestJSON, "media-backup"), Icons: photos.Icons(), Run: runPhotos},
 		"tasks":    {Manifest: tasks.ManifestJSON, Icons: tasks.Icons(), Run: runTasks, RecoveryField: tasks.RecoveryField},
 		"calendar": {Manifest: calendar.ManifestJSON, Icons: calendar.Icons(), Run: runCalendar, RecoveryField: calendar.RecoveryField},
 	}
@@ -103,3 +105,15 @@ func runCalendar(ctx context.Context, env apphost.Env) error {
 // onAndroid reports whether this sol runs inside the Android app (the node binary is built for
 // linux or android; the Android runtime always sets ANDROID_ROOT).
 func onAndroid() bool { return runtime.GOOS == "android" || os.Getenv("ANDROID_ROOT") != "" }
+
+func runPhotos(ctx context.Context, env apphost.Env) error {
+	api, err := sol.New(env.API, env.Token)
+	if err != nil {
+		return err
+	}
+	ln, err := apphost.Listen(env.Listen)
+	if err != nil {
+		return err
+	}
+	return photos.Run(ctx, api, ln)
+}

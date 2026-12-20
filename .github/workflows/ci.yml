@@ -38,7 +38,7 @@ jobs:
           RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
         run: |
           set +e
-          go test $RACE -v ./... github.com/apv022/sol-files/... github.com/apv022/sol-notes/... github.com/apv022/sol-tasks/... github.com/apv022/sol-calendar/... > test.log 2>&1
+          go test $RACE -v ./... github.com/apv022/sol-files/... github.com/apv022/sol-notes/... github.com/apv022/sol-photos/... github.com/apv022/sol-tasks/... github.com/apv022/sol-calendar/... > test.log 2>&1
           rc=$?
           grep -E '^(--- FAIL|FAIL|ok |panic:)|_test\.go:[0-9]+:' test.log
           exit $rc

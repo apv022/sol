@@ -44,6 +44,24 @@ import java.net.URL;
 final class SolWeb {
     static final String ORIGIN_SUFFIX = "localhost";
     static final String HOME = "http://localhost:" + NodeService.PORT + "/";
+    private static final int REQ_PHOTOS = 9;
+    private boolean photoWifi = true;
+    private int photoEpoch = -1, photoPage = -1;
+
+    private void choosePhotoAlbum() {
+        int epoch = photoEpoch, page = photoPage;
+        java.util.function.BooleanSupplier valid = () -> current("photos", epoch, page)
+            && appUrl("photos").equals(pageUrl);
+        if (valid.getAsBoolean()) PhotoMedia.choose(act, photoWifi, valid);
+    }
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener photoChange =
+        (prefs,key) -> photoChanged();
+
+    private void photoChanged() {
+        if (web != null && appUrl("photos").equals(web.getUrl()))
+            web.evaluateJavascript("window.dispatchEvent(new Event('sol-photos'))",null);
+    }
+
     static final int REQ_FILE = 1;
     /** The calendar permissions request (calendarSync(true)); activities forward the result to permissionsResult. */
     static final int REQ_CALENDAR = 3;
@@ -216,6 +234,7 @@ final class SolWeb {
     void build() {
         if (web != null) return;
         ClientAccess.register(this);
+        PhotoJob.prefs(act).registerOnSharedPreferenceChangeListener(photoChange);
         web = new WebView(act);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setVisibility(View.INVISIBLE);
@@ -386,6 +405,7 @@ final class SolWeb {
         finishMicrophone(false);
         root.removeView(web);
         ClientAccess.unregister(this);
+        PhotoJob.prefs(act).unregisterOnSharedPreferenceChangeListener(photoChange);
         web.destroy();
         web = null;
         pageUrl = null;
@@ -600,6 +620,11 @@ final class SolWeb {
 
     /** Activities forward Android permission results here. */
     void permissionsResult(int req, int[] grants) {
+        if (req == REQ_PHOTOS) {
+            choosePhotoAlbum();
+            photoChanged();
+            return;
+        }
         boolean ok = grants.length > 0;
         for (int g : grants) ok &= g == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (req == REQ_MIC) {
@@ -802,6 +827,37 @@ final class SolWeb {
         /** True inside the Android app: the page can hide what makes no sense here (Sign out). */
         @android.webkit.JavascriptInterface
         public boolean isApp() { return local(); }
+
+        private boolean photos() {
+            return appUrl("photos").equals(pageUrl) && PhotoJob.builtin(act);
+        }
+
+        @android.webkit.JavascriptInterface
+        public String photoStatus() { return photos() ? PhotoJob.status(act) : "{}"; }
+
+        @android.webkit.JavascriptInterface
+        public void photoChoose(boolean wifi) {
+            if (!photos()) return;
+            act.runOnUiThread(() -> {
+                if (!appUrl("photos").equals(pageUrl)) return;
+                photoEpoch = ClientAccess.generation();
+                photoPage = navigation;
+                photoWifi = wifi;
+                if ((PhotoMedia.access(act) & 3) == 3 && PhotoMedia.originals(act))
+                    choosePhotoAlbum();
+                else act.requestPermissions(PhotoMedia.permissions(),REQ_PHOTOS);
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void photoOff() { if (photos()) PhotoJob.off(act); }
+
+        @android.webkit.JavascriptInterface
+        public void photoWifi(boolean wifi) {
+            if (!photos()) return;
+            PhotoJob.prefs(act).edit().putBoolean("wifi", wifi).apply();
+            PhotoJob.schedule(act);
+        }
 
         // ---- Notes' recorder (NotesRecorder): only the Notes page may use any of these ----
 

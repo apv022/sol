@@ -618,6 +618,10 @@ authority and do not change hosting, channel trust or Android permissions.
   digits, dots, underscores or dashes, excluding dot and dot-dot. Verify
   access in the receiving app. Android intent extras are never credentials.
   The current Raygent client still needs its legacy chat extra.
+* `media-backup` is reserved for the local Photos builtin. Android media
+  permission and explicit native album selection enable background import
+  of originals to Files. Revoke or Off stops future imports and leaves
+  camera originals and previous Files copies untouched.
 * `microphone` requests foreground WebView audio capture at an installed
   local app origin. Android RECORD_AUDIO and one-use native consent are
   both required. Notes owns its private native recorder and upload format.
@@ -629,7 +633,7 @@ authority and do not change hosting, channel trust or Android permissions.
 Sol Home can revoke ongoing capture and pending consent. File handoff
 cannot recall bytes already delivered to a chosen recipient. Hosted pages
 and Shared Services cannot request these local bridges. Legacy defaults
-apply only to the bundled Notes and Files implementations.
+apply only to the bundled Notes, Photos and Files implementations.
 
 ### Installed update source
 

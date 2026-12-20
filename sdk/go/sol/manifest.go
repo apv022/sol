@@ -101,7 +101,7 @@ func (m *Manifest) Validate() error {
 	}
 	for _, feature := range m.Android {
 		switch feature {
-		case "notice-thread", "microphone", "share-file":
+		case "notice-thread", "microphone", "share-file", "media-backup":
 		default:
 			return fmt.Errorf("app.json: unknown Android feature %q", feature)
 		}

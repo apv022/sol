@@ -172,7 +172,7 @@ func TestNoInlineStyles(t *testing.T) {
 func appFiles(t *testing.T, patterns ...string) []string {
 	t.Helper()
 	var files []string
-	for _, id := range []string{"files", "notes", "tasks", "calendar"} {
+	for _, id := range []string{"files", "notes", "photos", "tasks", "calendar"} {
 		b, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/apv022/sol-"+id).Output()
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
