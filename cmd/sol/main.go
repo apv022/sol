@@ -165,6 +165,7 @@ const usage = `usage: sol <command> [flags]
   reset --confirm NAME              remove Sol from this device (identity archived, synced folder kept), then set up again
   restore --words "..." [--from LINK] [--name N] [--device D] [init's --listen/--transport/--ui/--files]
   anchor setup|status|offer|authorize|revoke|unoffer   manage this Linux Anchor (sol anchor --help)
+  network-install --role client|anchor --uid N [--forward] [--apply]   review or install Linux system networking
   network-setup --review | --sudo    inspect or run one-time Linux private routing setup as your regular user
   network-changed [reason]
   nearby ad [-] | nearby match - | nearby interfaces [IPv4...] | nearby report <state> [detail]
@@ -199,6 +200,8 @@ func run(args []string) error {
 	switch cmd {
 	case "anchor":
 		return anchorCmd(rest)
+	case "network-install":
+		return networkInstall(rest)
 	case "network-setup":
 		return networkCmd(rest)
 	case "update":

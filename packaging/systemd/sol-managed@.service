@@ -1,3 +1,7 @@
+# Adapted from Tailscale cmd/tailscaled/tailscaled.service
+# Copyright (c) 2020 Tailscale Inc & contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+# See TAILSCALE-LICENSE and packaging/UPSTREAM.md.
 [Unit]
 Description=Unprivileged Sol with system networking for UID %i
 Requires=sol-netd@%i.socket

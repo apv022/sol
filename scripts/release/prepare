@@ -34,7 +34,7 @@ esac
 grep -F "versionName='$v'" "$root/$r.badging"
 if [[ $r == sol ]]; then
  for arch in amd64 arm64; do
-  (cd sol; bash scripts/release/check-network-package "$d/sol-network-linux-$arch.tar.gz" "$arch" "$v")
+  (cd sol; bash scripts/release/check-network-package "$d/sol-network-linux-$arch.tar.gz" "$arch" "$v" "$d/sol-linux-$arch")
  done
 fi
 cd "$d"

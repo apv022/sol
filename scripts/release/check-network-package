@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Run before signing, from the Sol checkout. Read the archive without extracting.
 set -euo pipefail
-python3 - "$1" "$2" "$3" <<'PY'
+python3 - "$@" <<'PY'
 import pathlib, sys, tarfile
-path, arch, version = sys.argv[1:]
+path, arch, version, *image = sys.argv[1:]
+if image and pathlib.Path(path).read_bytes() not in pathlib.Path(image[0]).read_bytes():
+    sys.exit("Linux executable lacks its exact network package")
 machine = {"amd64": 62, "arm64": 183}[arch]
-files = {"VERSION": (version+"\n").encode(),
+files = {"TAILSCALE-LICENSE": pathlib.Path("packaging/TAILSCALE-LICENSE").read_bytes(),
+         "VERSION": (version+"\n").encode(),
          "LINUX_NETWORK.md": pathlib.Path("design/LINUX_NETWORK.md").read_bytes()}
 for unit in ("sol-netd@.service","sol-netd@.socket","sol-managed@.service","sol-forward@.service"):
     files[unit] = (pathlib.Path("packaging/systemd")/unit).read_bytes()

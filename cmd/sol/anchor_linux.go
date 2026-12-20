@@ -63,11 +63,11 @@ func (c anchorChecks) plan(out io.Writer) (bool, error) {
 		}
 	}
 	if c.capable && c.v4 == "1" && c.v6 == "1" {
-		fmt.Fprintln(out, "Already configured. Review sol anchor status.")
+		fmt.Fprintln(out, "Already configured. Review sol anchor status. If a connected client has no traffic, an administrator can inspect forwarding and NAT with sol network-install --diagnose.")
 		return false, nil
 	}
 	if !c.capable {
-		return false, errors.New("install the reviewed systemd units and select the anchor role for sol-netd. Start sol-managed with your existing directory, then repeat setup. See design/LINUX_NETWORK.md")
+		return false, errors.New("review sol network-install --role anchor --uid " + strconv.Itoa(os.Getuid()) + " --forward in the signed Linux build. An administrator must approve setup")
 	}
 	fmt.Fprintln(out, "Start the temporary sol-forward service. Sol continues to run as your normal user. Its previous offer and grants remain in effect.")
 	if c.v4 == "0" {

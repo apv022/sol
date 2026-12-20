@@ -18,12 +18,13 @@ for arch in amd64 arm64; do
  if [[ $arch == amd64 ]]; then other=arm64; fi
  reject "$file" "$other" "$SOL_VERSION"
  reject "$file" "$arch" wrong-version
+ reject "$file" "$arch" "$SOL_VERSION" /dev/null
  echo "PASS $arch and mismatched build rejection"
 done
 # Corrupt only an expected unit, retaining the production file list.
 mkdir "$out/bad"
 tar -C "$out/bad" -xzf "$file"
 echo changed >> "$out/bad/sol-netd@.service"
-(cd "$out/bad" && tar --owner=0 --group=0 -czf "$out/wrong-unit.tar.gz" VERSION LINUX_NETWORK.md sol-netd sol-*@.*)
+(cd "$out/bad" && tar --owner=0 --group=0 -czf "$out/wrong-unit.tar.gz" VERSION LINUX_NETWORK.md TAILSCALE-LICENSE sol-netd sol-*@.*)
 reject "$out/wrong-unit.tar.gz" "$arch" "$SOL_VERSION"
 echo 'PASS modified service rejection'

@@ -332,6 +332,9 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 		if err != nil {
 			return nil, err
 		}
+		if runtime.GOOS == "linux" && strings.HasPrefix(path, "/opt/sol-network/build-") {
+			return nil, errors.New("This installation is managed by systemd. An administrator must run network-install from the verified new Linux release to update Sol and its network service together")
+		}
 		// The desktop CLI may be updating the same executable without a daemon.
 		lock, err := fsutil.LockImage(path)
 		if err != nil {

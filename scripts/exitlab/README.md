@@ -134,3 +134,76 @@ and run `go test -count=1 -v ./internal/e2e -run '^TestSolnetPrivateManagement$'
 from the repository root. The test opens a registered loopback origin with
 a disposable profile, checks arrival at the paired service, rejects an
 untrusted origin and verifies withdrawal.
+
+## Paired installer and traffic checks
+
+Use fresh **offline**, RAM-only systemd guests with their own kernels.
+Require both `sol.disposable=1` and `sol.pairlab=1` in the guest cmdline.
+The installer test refuses any other environment. Never run it on a host.
+Allow no real uplink. The paired reference uses Debian 13 with systemd 257,
+a NetworkManager client and networkd Anchor with the resolved stub on both,
+local UID 1000, nftables, TUN, tcpdump and exitprobe. Connect the client to
+an isolated router namespace on the Anchor over virtio. Provide synthetic
+dual-stack HTTP, UDP echo and DNS there, and a separate service link from
+the Anchor to the mock Proxmox HTTPS server on 10.77.0.20 port 8006.
+Use DNS answers for *.lab.test with real addresses on this test router.
+Keep the guest uplink DNS distinct from Sol's private server.
+
+Build two versions of the matching Linux executable with the embedded
+network package. Put the first at /usr/bin/sol, the second at /next-sol,
+and include install-check in each initramfs. Do not preinstall any Sol
+units, capabilities or helper. Initialize a node as UID 1000 in its default
+directory. On the server assign the signed Anchor role before stopping the
+ordinary daemon. Run the following as guest root with the actual version
+strings, omitting the release tag's leading v.
+
+```sh
+bash /install-check anchor "$old" "$new"   # server
+bash /install-check client "$old" "$new"   # desktop
+```
+
+Require rejection for non-admin apply and UID 0, a working first install,
+automatic restoration after the injected server failure, and successful
+update, rollback and re-update. The final Sol PID must run under UID 1000
+with empty capability sets. Use /opt/sol-network/current/sol for the rest.
+
+1. Pair as users. Offer just 10.77.0.0/24 alongside internet access.
+   Check denial before authorization. Grant the laptop explicitly.
+   Snapshot routes, rules, addresses, resolvectl dns/domain, resolv.conf
+   link and nft rules. Exclude time-varying RA expiry values.
+2. From a signed-in Firefox session in Devices, enable Solnet and System
+   routing. Snapshot again. Select Route through Anchor. Check every line
+   of `exitprobe probe` including both families, TCP and UDP DNS and the
+   name fetch. Check the public source and the service-side source using
+   the destination logs. Verify `resolvectl query --cache=no home.sol`
+   uses sol0. The private name must never appear at the router resolver.
+3. For a controlled later-filter denial only in the isolated Anchor guest,
+   create this fixture before a fresh connection. Compare the administrator
+   diagnostic before and after new requests.
+
+   ```sh
+   nft 'add table inet lab_docker'
+   nft 'add chain inet lab_docker FORWARD { type filter hook forward priority filter; policy drop; }'
+   nft 'add rule inet lab_docker FORWARD iifname "solx*" counter'
+   sol network-install --diagnose
+   nft list chain inet lab_docker FORWARD
+   nft delete table inet lab_docker
+   ```
+
+   During denial the synthetic chain counts Sol-accepted packets, NAT and
+   reply counts stay zero, and redirected DNS can still work. Removing just
+   this fixture must restore traffic. No third-party firewall is required.
+4. Capture the client's physical interface. Cut only the virtual cable
+   beyond peer timeout. Check blocked UI, failed public IPv4, IPv6, DNS
+   and LAN requests, private DNS and local admin recovery. Restore the
+   cable. Wait for automatic reconnect and repeat the probes. Include
+   uncached DNS after resolved falls back to TCP. A slow reverse query
+   must not delay ordinary lookups on that stream. Check the capture for
+   any direct request, including DNS, and packet loss in the capture.
+   The deterministic relay test is
+   `go test -race ./internal/daemon -run TestExitDNSPipeline`.
+5. Revoke, verify blocking, authorize again and verify recovery. Choose
+   Off and compare the private-only snapshot, then disable system routing
+   and compare the initial snapshot. Remove both managed installations.
+   Check the original forwarding flags and that no managed links remain.
+   Destroy both guests.

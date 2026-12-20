@@ -177,7 +177,7 @@ type linuxExitClient struct {
 
 func (c *linuxExitClient) Available() string {
 	if !exitCapable() {
-		return "Internet via Anchor is unavailable. NetworkManager can set up private .sol routing, but this installation cannot enforce the exit firewall and peer socket policy. Keep internet routing off."
+		return "Internet via Anchor is unavailable. NetworkManager can set up private .sol routing, but this installation cannot enforce the exit firewall and peer socket policy. Review sol network-install --role client --uid " + strconv.Itoa(os.Getuid()) + " in the signed Linux build. An administrator must approve setup."
 	}
 	return exitPlatformReason()
 }
@@ -611,10 +611,10 @@ func exitAnchorRules(name string, a transport.ExitAssignment, uplinks []string, 
 	fmt.Fprintf(&b, "\t\tiifname %q ip saddr != %s counter drop\n\t\tiifname %q ip6 saddr != %s counter drop\n", name, c4, name, c6)
 	fmt.Fprintf(&b, "\t\tiifname != %q ip daddr %s drop\n\t\tiifname != %q ip6 daddr %s drop\n\t}\n", name, c4, name, c6)
 	fmt.Fprintf(&b, "\tchain dns_redirect {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n")
-	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s udp dport 53 redirect to :%d\n", name, a4, dns[a4][0])
-	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s tcp dport 53 redirect to :%d\n", name, a4, dns[a4][1])
-	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s udp dport 53 redirect to :%d\n", name, a6, dns[a6][0])
-	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s tcp dport 53 redirect to :%d\n\t}\n", name, a6, dns[a6][1])
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s udp dport 53 counter redirect to :%d\n", name, a4, dns[a4][0])
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s tcp dport 53 counter redirect to :%d\n", name, a4, dns[a4][1])
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s udp dport 53 counter redirect to :%d\n", name, a6, dns[a6][0])
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s tcp dport 53 counter redirect to :%d\n\t}\n", name, a6, dns[a6][1])
 	fmt.Fprintf(&b, "\tchain tunnel_in {\n\t\ttype filter hook input priority filter - 10; policy accept;\n")
 	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s udp dport %d accept\n", name, a4, dns[a4][0])
 	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s tcp dport %d accept\n", name, a4, dns[a4][1])
@@ -625,10 +625,10 @@ func exitAnchorRules(name string, a transport.ExitAssignment, uplinks []string, 
 	fmt.Fprintf(&b, "\t\tiifname %q counter drop\n\t}\n", name)
 	fmt.Fprintf(&b, "\tchain transit {\n\t\ttype filter hook forward priority filter - 10; policy accept;\n")
 	if len(home4) > 0 {
-		fmt.Fprintf(&b, "\t\tiifname %q ip daddr {%s } accept\n", name, strings.TrimSuffix(strings.TrimPrefix(nftSet(home4), " elements = {"), " };"))
+		fmt.Fprintf(&b, "\t\tiifname %q ip daddr {%s } counter accept\n", name, strings.TrimSuffix(strings.TrimPrefix(nftSet(home4), " elements = {"), " };"))
 	}
 	if len(home6) > 0 {
-		fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr {%s } accept\n", name, strings.TrimSuffix(strings.TrimPrefix(nftSet(home6), " elements = {"), " };"))
+		fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr {%s } counter accept\n", name, strings.TrimSuffix(strings.TrimPrefix(nftSet(home6), " elements = {"), " };"))
 	}
 	fmt.Fprintf(&b, "\t\tiifname %q ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } counter drop\n", name)
 	fmt.Fprintf(&b, "\t\tiifname %q ip daddr @own4 counter drop\n", name)
@@ -636,10 +636,10 @@ func exitAnchorRules(name string, a transport.ExitAssignment, uplinks []string, 
 	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr @own6 counter drop\n", name)
 	fmt.Fprintf(&b, "\t\tiifname %q oifname { %s } counter accept\n", name, strings.Join(quoted, ", "))
 	fmt.Fprintf(&b, "\t\tiifname %q counter drop\n", name)
-	fmt.Fprintf(&b, "\t\toifname %q ct state established,related accept\n", name)
+	fmt.Fprintf(&b, "\t\toifname %q ct state established,related counter accept\n", name)
 	fmt.Fprintf(&b, "\t\toifname %q counter drop\n\t}\n", name)
 	fmt.Fprintf(&b, "\tchain nat_post {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n")
-	fmt.Fprintf(&b, "\t\tiifname %q oifname != %q masquerade\n\t}\n}\n", name, name)
+	fmt.Fprintf(&b, "\t\tiifname %q oifname != %q counter masquerade\n\t}\n}\n", name, name)
 	return b.String()
 }
 

@@ -59,6 +59,11 @@ folder `~/SolDrive`, starts in the background and opens Sol in your browser, alr
 (on a fresh machine you get the setup page first: Start new, Add to my Sol, or Restore).
 Sol also appears in your app menu.
 
+For Linux **Internet via Anchor**, see [system service setup](design/LINUX_NETWORK.md).
+The signed Linux build with `sol network-install` includes the service.
+A single administrator setup selects the desktop or Anchor role. Managed
+installs also update through that command.
+
 Options: `SOL_VERSION=<tag>`, `SOL_BIN_DIR=<dir>`, `SOL_NO_PATH=1`, `SOL_NO_START=1`,
 `SOL_REPO=owner/name` (see the top of [install.sh](install.sh)). Release assets are named
 `sol-<os>-<arch>` and listed in `SHA256SUMS`.

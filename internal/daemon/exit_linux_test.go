@@ -67,8 +67,8 @@ func TestExitAnchorRules(t *testing.T) {
 	for _, want := range []string{
 		`iifname "solx3" ip saddr != 10.90.0.14 counter drop`, `iifname "solx3" ip6 saddr != fd90:0:0:3::2 counter drop`,
 		"192.168.0.0/16", "10.0.0.0/8", "169.254.0.0/16", "ip6 daddr != 2000::/3 counter drop", "ip daddr @own4 counter drop", "ip6 daddr @own6 counter drop",
-		`oifname { "eth0" } counter accept`, `oifname "solx3" ct state established,related accept`, `oifname "solx3" counter drop`,
-		`iifname "solx3" oifname != "solx3" masquerade`, "redirect to :40001", `iifname "solx3" counter drop`,
+		`oifname { "eth0" } counter accept`, `oifname "solx3" ct state established,related counter accept`, `oifname "solx3" counter drop`,
+		`iifname "solx3" oifname != "solx3" counter masquerade`, "redirect to :40001", `iifname "solx3" counter drop`,
 	} {
 		if !strings.Contains(r, want) {
 			t.Errorf("transit policy lacks %q", want)
@@ -80,7 +80,7 @@ func TestExitAnchorRules(t *testing.T) {
 	nftCheck(t, r)
 	a.HomeLAN = []netip.Prefix{netip.MustParsePrefix("10.77.0.0/24")}
 	r = exitAnchorRules("solx3", a, []string{"eth0", "wlan0"}, own4, own6, dns)
-	home := strings.Index(r, `ip daddr { 10.77.0.0/24 } accept`)
+	home := strings.Index(r, `ip daddr { 10.77.0.0/24 } counter accept`)
 	if home < 0 || home > strings.Index(r, "10.0.0.0/8") {
 		t.Fatalf("home subnet must be accepted before the private block:\n%s", r)
 	}

@@ -1,21 +1,105 @@
-# Linux system networking candidate
+# Linux system networking
 
-The system package is opt-in. Use an isolated test machine for evaluation.
-These files are under review and have no install hook. A normal Sol update
-must neither elevate Sol nor activate the service. Use one account per host.
-Routing through an Anchor changes the whole host's egress, including other
-users. A system administrator must explicitly select that account.
+Sol's ordinary Linux install runs under your account. Internet via Anchor
+also needs a system service. The signed Linux amd64 and arm64 executables
+with `network-install` contain the matching service and units. The separate
+network archive is optional for inspection and distribution packaging.
+Downloading or updating Sol never automatically authorizes system networking.
 
-## Optional Linux download
+## One administrator setup
 
-Use the matching sol-linux-ARCH executable and sol-network-linux-ARCH.tar.gz
-from the same release. The archive has its own VERSION, service binary,
-four systemd units and this guide. Verify both files against SHA256SUMS
-after authenticating that list against Sol's signed release record.
-A checksum list fetched on its own is insufficient. Do not extract into
-the system tree. Inspect the files as an ordinary user, then have an
-administrator install just the reviewed files in step 1. Downloading or
-updating Sol does not install a service or grant network permissions.
+Use one account per host. Selecting an exit affects **all users**. This path
+needs Linux with systemd 254 or newer, a working systemd-resolved stub,
+iproute2, nftables and /dev/net/tun. The manager must support OpenFile for
+sequential-packet sockets and descriptor preservation on restart. The
+paired guest test uses systemd 257. On older or incompatible hosts use
+ordinary user mode and the private-name options below. Do not replace
+resolv.conf, grant broad Polkit permissions or give the app file capabilities.
+
+1. Start with an initialized account. On an Anchor confirm the existing
+   signed Anchor role. Choose Off, disconnect serving clients, disable
+   private system routing, stop the unmanaged daemon with `sol stop` and
+   turn off its autostart. Retire manually installed units first. A conflicting
+   interface, listener or exit guard must be resolved before proceeding.
+2. Have an administrator authenticate the **exact** Linux executable
+   against Sol's signed release record and keep it in a protected location.
+   A checksum list downloaded alone is insufficient. The examples use
+   `/trusted/sol-linux-amd64` for that file. Never elevate an unverified
+   or user-replaceable binary. Run the preview as the regular Sol owner.
+   Supply the same `--dir /absolute/path` on every invocation for data
+   outside `~/.local/share/sol`. Choose just one of these roles.
+3. For a desktop, preview then approve the same command with `--apply`.
+
+   ```sh
+   /trusted/sol-linux-amd64 network-install --uid "$(id -u)" --role client
+   sudo /trusted/sol-linux-amd64 network-install --uid "$(id -u)" --role client --apply
+   ```
+
+   This selects resolved-client. NetworkManager retains the uplink. The
+   system service handles the private TUN and resolved scope without
+   borrowing an interactive login. Select an approved Anchor in Devices.
+   Check internet, DNS and the displayed shared subnets. Choose Off to
+   return to the previous network.
+
+4. On a headless Anchor, review the effects of host forwarding below
+   before including the optional `--forward` flag.
+
+   ```sh
+   /trusted/sol-linux-amd64 network-install --uid "$(id -u)" --role anchor --forward
+   sudo /trusted/sol-linux-amd64 network-install --uid "$(id -u)" --role anchor --forward --apply
+   ```
+
+   Existing networkd links, DHCP and bridges stay with their current
+   manager. As the regular owner use `/opt/sol-network/current/sol anchor status`.
+   Manage the offer, exact subnets, device grants and revocation through
+   the [Anchor CLI](API.md). Every authorized exit device gets every
+   explicitly shared subnet. Setup preserves existing policy and creates
+   no new grants or offers.
+
+The installed CLI is `/opt/sol-network/current/sol`. Use that path for
+this installation. The system manager starts sol-managed@N under the
+selected UID N and activates sol-netd through its socket. Check their
+journal and `systemctl status sol-managed@N sol-netd@N` on failure.
+Boot startup remains a separate decision. Administrators can explicitly
+enable sol-managed@N.service. The forwarding request is temporary.
+
+## Updating, undoing and removing
+
+Disconnect first, as in step 1. Repeat the command with a verified new
+image to update the managed pair. Keep the same UID, role and directory.
+Include `--forward` again to request temporary forwarding. The installer
+checks the running version, systemd PID and service channel. A failed start
+attempts to restore the previous installation. The ordinary app updater
+cannot replace system files.
+
+For an explicit rollback use the installed CLI with the same administrator
+command and `--rollback --apply`. This restores the prior build and removes
+the one replaced. Back up data separately. Rolling back executables does
+not restore user data. To uninstall, disable any boot enablement first,
+withdraw the Anchor offer if applicable and use `--remove --apply` without
+`--forward`. The installer stops the units and removes its links and managed
+builds. It leaves the account and its data in place. Confirm the original
+routes, DNS and forwarding settings before resuming ordinary Sol.
+
+Forwarding is host-wide. Changing IPv4 forwarding can reset kernel defaults.
+IPv6 forwarding can affect router advertisements. The temporary service
+records and restores the two flags it changes when stopped. It cannot
+guarantee that DHCP, RA and all per-link defaults will be unchanged.
+Review these effects first. No persistent sysctl configuration is installed.
+
+## Connected but no internet or shared LAN
+
+On the Anchor compare `sudo /opt/sol-network/current/sol network-install --diagnose`
+before and after the client makes fresh DNS, internet and shared LAN requests.
+This reads forwarding and aggregate nftables counters without changing
+policy. DNS redirects are local. Successful DNS alone does not establish
+forwarded connectivity. NAT counts new flows, not every packet. If Sol
+accepts new traffic but masquerade stays at zero, inspect other forward
+filters and routing. If masquerade advances but replies do not, check
+upstream connectivity and return policy. A default-drop chain is a lead
+to check against its counters. Never flush the host firewall or disable
+the exit guard. Older tables without counters require a managed update
+and reconnection for this measurement.
 
 ## Private names with an existing resolver
 
@@ -35,8 +119,8 @@ System routing supports these existing desktop configurations.
 
 * NetworkManager with systemd-resolved and the resolved stub symlink.
   Check `resolvectl status sol0` for `~sol`, the private server and
-  `DefaultRoute=no`. The separately commissioned resolved-client role
-  below also requires the stub.
+  `DefaultRoute=no`. The managed resolved-client role
+  above also requires the stub.
 * NetworkManager's own dnsmasq plugin, with an active authorized session,
   a managed primary uplink and its regular DNS servers. This mode requires
   an **existing administrator-managed** regular file pinned to just
@@ -71,7 +155,7 @@ DNS backend does not grant permission to route Internet traffic via an Anchor.
 
 ## Process boundary
 
-Use systemd 257 or a build verified to pass a connected sequential-packet
+Use systemd 254 or newer with support for passing a connected sequential-packet
 Unix socket with OpenFile and a named descriptor. Sol runs as the owner's
 numeric UID with an empty capability bounding set. The system manager opens
 the root-only socket before dropping privileges. Both ends verify the root
@@ -102,68 +186,6 @@ after receipt may time out. Restart the managed unit if the connection
 was lost and retry Off after restoring the service. An unreadable preference is insufficient to
 remove an existing guard. Kernel state cannot protect early boot before Sol
 starts. This is not an always-on boot policy.
-
-## Explicit commissioning and removal
-
-1. Verify the package and exact build on the test machine. The administrator
-   installs the matching static executables as root-owned, non-writable
-   files at `/usr/bin/sol` and `/usr/libexec/sol-netd` and the unit files in
-   `packaging/systemd` under the system unit directory. Check all parents.
-   Do not install a user-writable binary, set file capabilities or add a
-   Polkit rule. Verify the unit files with systemd-analyze. Reload the
-   system manager. Check TUN, iproute2 and nftables first.
-2. Substitute the selected numeric UID for N. Turn the previous exit Off.
-   Disable the previous private session before migrating. Stop the old
-   daemon and disable competing startup entries. Do not adopt or delete a
-   pre-existing sol0, sole0, exit table or rule. Investigate a conflict
-   before proceeding. Confirm the service uses the owner's existing home
-   and data directory. For a nonstandard location configure the managed
-   unit's ExecStart explicitly with the matching local directory.
-3. For a desktop the default service role is client. Private-only mode uses
-   a volatile NetworkManager profile with a never-default /48, an eligible resolver
-   as described above and only the ~sol routing domain. It requires an authorized
-   local session, GIO and Python 3. Check actual permissions in that session.
-   A background system unit can lack authorization even while the same
-   user has permission in their logged-in session. Do not grant a broad
-   rule or create a login for the daemon. On a host already using the
-   systemd-resolved stub, an administrator can explicitly choose a
-   different role before starting the service. In a root-owned drop-in
-   for `sol-netd@N.service` under `[Service]`, set
-   `Environment=SOL_ROLE=resolved-client` and reload systemd.
-   This lets the dedicated service configure only the new private TUN
-   and its per-link resolved scope. NetworkManager retains the uplink.
-   Confirm that `resolvectl status sol0` shows only ~sol, Sol's private
-   resolver and DefaultRoute=no. Check `resolvectl query home.sol` and
-   a normal public lookup. Turn off private routing if the scope is
-   missing. Never replace resolv.conf or switch resolver backends.
-4. For a headless Anchor set `Environment=SOL_ROLE=anchor` in a root-owned
-   service drop-in for `sol-netd@N.service`. Check that the signed list
-   already marks this device as an Anchor. Leave networkd, DHCP, service
-   links and container bridges under the existing operator's management.
-   Networkd provides link configuration, not authorization to mark sockets.
-5. Start `sol-managed@N.service` for this session. Verify the actual UIDs
-   and CapEff values. Only explicitly enable the unit for boot after
-   reviewing persistence. On a client use Devices to choose an Anchor.
-   On a server run `sol anchor setup`, inspect `--review` and the matching
-   service source, then `--apply` only to enable missing forwarding flags
-   temporarily. The system manager independently authorizes starting the
-   one-shot. No grant or subnet is implied. Use the CLI in [API.md](API.md)
-   for the offer, device authorization and revocation.
-6. To undo, choose Off, withdraw the offer on a server, stop
-   `sol-forward@N.service`, disable private routing and verify the original
-   DNS, rules, routes and forwarding flags. Stop the managed unit, socket
-   and helper. Disable any boot enablement before removing their files.
-   Keep restore records until cleanup succeeds. For updates replace the
-   matching package pair and restart the managed service and helper in
-   that order after clean shutdown. Do not mix a desktop self-restart
-   with an active managed instance.
-
-Forwarding is a host-wide administrative decision. Changing IPv4 forwarding
-can reset kernel defaults. IPv6 forwarding can affect router advertisements.
-The temporary service records and restores the two flags it changes. It
-cannot guarantee that DHCP, RA and all per-link defaults will be unchanged.
-Do not use this on a host where those effects have not been reviewed. No
-persistent sysctl configuration is installed.
 
 ## Reference checks
 

@@ -1,7 +1,12 @@
+# Adapted from Tailscale cmd/tailscaled/tailscaled.service
+# Copyright (c) 2020 Tailscale Inc & contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+# See TAILSCALE-LICENSE and packaging/UPSTREAM.md.
 [Unit]
 Description=Sol network operations for UID %i
 Requires=sol-netd@%i.socket
-After=sol-netd@%i.socket
+Wants=network-pre.target
+After=sol-netd@%i.socket network-pre.target NetworkManager.service systemd-resolved.service
 
 [Service]
 Type=exec

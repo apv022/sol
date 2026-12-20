@@ -1,0 +1,53 @@
+#!/bin/bash
+# Disposable paired guest only. Run after initializing UID 1000, with
+# its unmanaged Sol stopped and the signed Anchor role assigned on that side.
+set -euo pipefail
+grep -qw 'sol.disposable=1' /proc/cmdline || exit 2
+grep -qw 'sol.pairlab=1' /proc/cmdline || exit 2
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C SYSTEMD_PAGER=cat
+test "$(id -u)" = 0
+test ! -e /opt/sol-network/current
+test -x /next-sol
+role=${1:?client or anchor}
+old=${2:?initial version}
+new=${3:?update version}
+[[ $old =~ ^[0-9a-zA-Z.-]+$ && $old != "$new" ]]
+extra=()
+case $role in
+ anchor) extra=(--forward) ;;
+ client) ;;
+ *) exit 2 ;;
+esac
+args=(network-install --uid 1000 --role "$role" "${extra[@]}" --apply)
+sol "${args[@]}"
+current=/opt/sol-network/current
+original=$(readlink "$current")
+test "$(cat "$current/VERSION")" = "$old"
+echo PASS first_install
+if setpriv --reuid=1000 --regid=1000 --init-groups --reset-env /next-sol "${args[@]}"; then exit 51; fi
+if /next-sol network-install --uid 0 --role "$role" --apply; then exit 52; fi
+if [[ $role == anchor ]]; then
+    dir=/run/systemd/system/sol-managed@1000.service.d
+    mkdir -p "$dir"
+    test ! -e "$dir/fault.conf"
+    printf '[Service]\nExecStartPre=/usr/bin/grep -qxF %s /opt/sol-network/current/VERSION\nRestart=no\n' "$old" >"$dir/fault.conf"
+    if /next-sol "${args[@]}"; then exit 53; fi
+    test "$(readlink "$current")" = "$original"
+    systemctl is-active sol-managed@1000
+    systemctl is-active sol-forward@1000
+    rm "$dir/fault.conf"
+    systemctl daemon-reload
+    echo PASS automatic_rollback
+fi
+/next-sol "${args[@]}"
+test "$(cat "$current/VERSION")" = "$new"
+/next-sol "${args[@]}" --rollback
+test "$(readlink "$current")" = "$original"
+test "$(cat "$current/VERSION")" = "$old"
+/next-sol "${args[@]}"
+test "$(cat "$current/VERSION")" = "$new"
+pid=$(systemctl show -p MainPID --value sol-managed@1000)
+grep -Eq '^Uid:[[:space:]]+1000[[:space:]]+1000' "/proc/$pid/status"
+grep -Eq '^CapEff:[[:space:]]+0+$' "/proc/$pid/status"
+grep -Eq '^CapBnd:[[:space:]]+0+$' "/proc/$pid/status"
+echo PASS version_update_and_rollback

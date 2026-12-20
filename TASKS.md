@@ -1,8 +1,14 @@
 # TASKS.md
+## Linux system networking after 0.3.25
+- [x] Embed the exact network package and redistribution terms in the Linux release. Provide an explicit administrator install, update, rollback and removal for one owner. Keep the user daemon unprivileged.
+- [x] Test both roles and startup failure in paired disposable guests. Compare nftables forward, DNS, NAT and reply counters with and without a later default-drop chain. See scripts/exitlab/README.md.
+- [ ] Confirm the actual Pixel failure with paired Android and before/after Anchor forwarding evidence. A synthetic filter reproduced the symptom on Linux. No physical cause has been established.
+- [ ] Separate Home report on 0.3.25, solarae resolves home.sol to its private address and serves the HTTP recovery page, but port 443 refuses connections before TLS. Check the existing daemon directory for the operator-provided pair described in design/SOLNET.md and startup warnings. Keep localhost recovery and browser trust policy intact.
+
 ## Private DNS after 0.3.24
 - [x] Reject ordinary upstream files and unknown resolvers without a sudo loop. Keep Open without DNS available for registered sites. Check the isolated localhost origin with Firefox.
 - [x] Verify a pinned regular file backed by the NetworkManager dnsmasq plugin and an existing local zone. Leave the resolver and uplink untouched. Test mixed DNS, scope loss and rollback alongside the resolved stub in scripts/exitlab/dns-backends.
-- [ ] Obtain approval before publishing this separate change. No physical host changes are part of this check.
+- [x] Approved and published separately as 0.3.25 at 936aa26. Verified the signed releases and assets.
 
 ## Beta verification
 - [x] Pin Photos 16a020f for the continuous gallery and adjacent viewer. Verify the module checksums.
