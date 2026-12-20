@@ -17,6 +17,58 @@ the system tree. Inspect the files as an ordinary user, then have an
 administrator install just the reviewed files in step 1. Downloading or
 updating Sol does not install a service or grant network permissions.
 
+## Private names with an existing resolver
+
+A regular `/etc/resolv.conf` listing upstream DNS servers cannot route a
+suffix to a separate server. Adding Sol as a global nameserver could break
+ordinary lookups or expose private names to a fallback server. Sol leaves the
+file, NetworkManager settings and browser DNS policy alone.
+
+For immediate access keep Solnet on. In Devices select the paired device,
+open Services and choose **Open without DNS** on a registered HTTP service.
+This uses an isolated localhost origin and the normal registration and access
+checks. It does not enable system DNS, SSH by name or a VPN. Use localhost
+with `?local=1` for Home. Avoid typing private names into a browser or running
+a system lookup until the private route is confirmed.
+
+System routing supports these existing desktop configurations.
+
+* NetworkManager with systemd-resolved and the resolved stub symlink.
+  Check `resolvectl status sol0` for `~sol`, the private server and
+  `DefaultRoute=no`. The separately commissioned resolved-client role
+  below also requires the stub.
+* NetworkManager's own dnsmasq plugin, with an active authorized session,
+  a managed primary uplink and its regular DNS servers. This mode requires
+  an **existing administrator-managed** regular file pinned to just
+  `nameserver 127.0.0.1`, NetworkManager `rc-manager=unmanaged` and NSS
+  `hosts: files dns`. Use a dedicated, root-owned
+  `/etc/NetworkManager/dnsmasq.d/sol.conf` containing only `local=/sol/`
+  loaded when the plugin starts. The adapter accepts one such configuration
+  file and no other overrides, search suffixes, fallback nameservers or
+  negative DNS priorities. The local zone prevents forwarding private
+  requests when the volatile connection goes away. NetworkManager supplies
+  the actual server for `~sol` only while the private connection is active.
+  A generated file can revert to public DNS when the plugin stops. Sol
+  declines that configuration. This support assumes the stock NetworkManager
+  plugin, standard paths and readable service metadata. It does not apply
+  to standalone dnsmasq or an arbitrary loopback proxy.
+
+These are eligibility checks, not instructions to point a working computer
+at an unconfigured local server. If the resolver is different, leave System
+routing off and use the local link. An administrator choosing to migrate
+should follow the distribution's NetworkManager and resolver documentation,
+preserve the current DNS policy and a backup, and confirm ordinary resolution
+before enabling System routing. The legacy terminal helper cannot migrate
+resolvers or repair a NetworkManager connection.
+
+Use **Check route and DNS** in Devices. On dnsmasq, Sol verifies the running
+plugin, its exact per-interface DNS configuration and an OS lookup of
+`home.sol.` against the local private server address. It withdraws its
+connection on loss of scope. Check a public name independently. Turning
+System routing off removes the volatile profile, route and dynamic DNS
+entry. Existing administrator settings stay in place. Changing this private
+DNS backend does not grant permission to route Internet traffic via an Anchor.
+
 ## Process boundary
 
 Use systemd 257 or a build verified to pass a connected sequential-packet
@@ -68,8 +120,8 @@ starts. This is not an always-on boot policy.
    and data directory. For a nonstandard location configure the managed
    unit's ExecStart explicitly with the matching local directory.
 3. For a desktop the default service role is client. Private-only mode uses
-   a volatile NetworkManager profile with a never-default /48, the existing
-   resolved stub and only the ~sol routing domain. It requires an authorized
+   a volatile NetworkManager profile with a never-default /48, an eligible resolver
+   as described above and only the ~sol routing domain. It requires an authorized
    local session, GIO and Python 3. Check actual permissions in that session.
    A background system unit can lack authorization even while the same
    user has permission in their logged-in session. Do not grant a broad

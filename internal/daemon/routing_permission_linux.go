@@ -22,8 +22,15 @@ import (
 // elevation, run commands on behalf of the sender, or change Sol settings.
 const NetworkSetupSocket = "network-setup.sock"
 
+// UsesResolvedStub restricts the legacy terminal handoff to installations
+// already wired to resolved. It must never start an unrelated resolver.
+func UsesResolvedStub() bool {
+	path, err := filepath.EvalSymlinks("/etc/resolv.conf")
+	return err == nil && (path == "/run/systemd/resolve/stub-resolv.conf" || path == "/usr/lib/systemd/resolv.conf")
+}
+
 func routingBroker() string {
-	if androidShell() || managedNetwork() != nil {
+	if androidShell() || managedNetwork() != nil || !UsesResolvedStub() {
 		return ""
 	}
 	return "sudo"
@@ -83,7 +90,7 @@ func (d *Daemon) receiveSetup(c *net.UnixConn) {
 		return
 	}
 	op := "create"
-	if st.Routing == "system" && st.Interface == solnetIfName {
+	if st.Routing == "system" && st.Interface == solnetIfName && st.DNSAction == "sudo" {
 		op = "repair"
 	} else if st.Authorization != "sudo" {
 		return
@@ -145,14 +152,14 @@ func (d *Daemon) receiveSetup(c *net.UnixConn) {
 			return
 		}
 	}
-	result := checkLinuxRoute(d.ctx, st.DNS)
+	result := checkLinuxRoute(d.ctx, st.DNS, false)
 	sn.setSys(sysState{name: solnetIfName, resolver: result})
 	if result == "systemd-resolved" {
 		fmt.Fprintln(c, "verified")
 	}
 }
 
-func checkLinuxRoute(parent context.Context, dns string) string {
+func checkLinuxRoute(parent context.Context, dns string, dnsmasq bool) string {
 	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()
 	run := func(tool string, args ...string) (string, error) {
@@ -169,6 +176,17 @@ func checkLinuxRoute(parent context.Context, dns string) string {
 	if err != nil || !strings.Contains(" "+strings.Join(strings.Fields(out), " ")+" ", " dev sol0 ") {
 		return "Private route through sol0 was not confirmed"
 	}
+	if dnsmasq {
+		cmd := exec.CommandContext(ctx, "/usr/bin/python3", "-I", "-c", nmPrivate, "--check-dnsmasq", dns)
+		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/bin:/bin"}
+		if cmd.Run() != nil {
+			return "NetworkManager dnsmasq scope changed. Use Open without DNS and reconnect private routing"
+		}
+		return verifySystemLookup(dns, "dnsmasq", run)
+	}
+	if !UsesResolvedStub() {
+		return privateDNSHelp
+	}
 	for key, want := range map[string]string{"domain": "~sol", "default-route": "no", "dns": dns} {
 		out, err := run("resolvectl", key, solnetIfName)
 		_, value, ok := strings.Cut(strings.TrimSpace(out), ": ")
@@ -182,10 +200,10 @@ func checkLinuxRoute(parent context.Context, dns string) string {
 func (d *Daemon) checkPrivateRoute(r *http.Request) (any, error) {
 	st := d.solnetStatus()
 	if st.Interface != solnetIfName || st.Routing != "system" {
-		return nil, errors.New("System routing is not active. Run the terminal setup command first")
+		return nil, errors.New("System routing is off. Check the resolver in Devices or choose Services → Open without DNS")
 	}
 	sn, _ := d.solnetNow()
-	result := checkLinuxRoute(r.Context(), st.DNS)
+	result := checkLinuxRoute(r.Context(), st.DNS, st.Resolver == "dnsmasq")
 	d.snMu.Lock()
 	if sn == nil || sn != d.sn || !sn.stack.HostAttached() || st.Address != sn.addr.String() {
 		d.snMu.Unlock()
@@ -197,7 +215,7 @@ func (d *Daemon) checkPrivateRoute(r *http.Request) (any, error) {
 	d.snMu.Unlock()
 	d.emitStatus()
 	st.Resolver = result
-	if result != "systemd-resolved" {
+	if !privateNamesReady(result) {
 		return nil, errors.New(result)
 	}
 	return st, nil
@@ -208,9 +226,13 @@ func verifySplit(dns string, run func(string, ...string) (string, error)) string
 	if err != nil || !hasWord(out, dns) {
 		return "split DNS applied but resolved did not confirm home.sol on sol0"
 	}
-	out, err = run("getent", "ahostsv6", "home.sol.")
+	return verifySystemLookup(dns, "systemd-resolved", run)
+}
+
+func verifySystemLookup(dns, resolver string, run func(string, ...string) (string, error)) string {
+	out, err := run("getent", "ahostsv6", "home.sol.")
 	if err != nil || len(strings.Fields(out)) == 0 {
-		return "resolved answered but the system lookup failed. Check NSS integration or use Open without DNS"
+		return "The system lookup failed. Check NSS integration or use Open without DNS"
 	}
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		fields := strings.Fields(line)
@@ -218,7 +240,7 @@ func verifySplit(dns string, run func(string, ...string) (string, error)) string
 			return "system lookup returned an unexpected home.sol address"
 		}
 	}
-	return "systemd-resolved"
+	return resolver
 }
 
 func hasWord(output, expected string) bool {

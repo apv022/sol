@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -653,6 +654,7 @@ func TestSolnetPrivateManagement(t *testing.T) {
 	change := func(from, to *sold.Daemon, op string, port int) error {
 		return admin(t, from)("POST", "/admin/v1/actions/call", map[string]any{"action": "sol.solnet.share", "args": map[string]any{"device": to.DeviceID(), "operation": op, "protocol": "http", "name": "site", "port": port}}, nil)
 	}
+	browserHit := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Sol-Self") != "" || r.Header.Get("Cookie") != "" {
 			http.Error(w, "credential leak", 400)
@@ -661,6 +663,12 @@ func TestSolnetPrivateManagement(t *testing.T) {
 		if r.URL.Path == "/redirect" {
 			http.Redirect(w, r, "https://example.invalid/next", http.StatusFound)
 			return
+		}
+		if r.URL.Path == "/" && strings.Contains(r.UserAgent(), "Firefox/") {
+			select {
+			case browserHit <- struct{}{}:
+			default:
+			}
 		}
 		io.WriteString(w, "private")
 	}))
@@ -724,6 +732,24 @@ func TestSolnetPrivateManagement(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		if len(label) != 56 || visit(label, "") != 200 || visit(label, "https://untrusted.invalid") == 200 || visit(strings.Repeat("0", 56), "") == 200 {
 			t.Fatal("website gate")
+		}
+		// Exercise the actual isolated origin, including browser localhost
+		// resolution. No .sol route, synthetic Host or trust exception.
+		if os.Getenv("SOL_TEST_FIREFOX") != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			dir := t.TempDir()
+			url := "http://web." + label + ".solnet.localhost:" + strconv.Itoa(a.UIPort()) + "/"
+			cmd := exec.CommandContext(ctx, "../../scripts/test-firefox.sh", "--headless", "--no-remote", "--profile", dir, "--screenshot", filepath.Join(dir, "service.png"), url)
+			if err := cmd.Run(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-browserHit:
+				t.Log("Firefox reached the registered service in user mode")
+			default:
+				t.Fatal("Open without DNS did not reach the registered service")
+			}
 		}
 		// A second, absolute redirect belongs to the registered app.
 		// Never follow it or send credentials outside the test.

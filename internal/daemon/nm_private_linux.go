@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"net"
@@ -129,7 +130,8 @@ func (r *nmRouter) receivePhase(addr netip.Addr, activating bool) (tun.Device, s
 		}
 		return r.receivePhase(addr, true)
 	}
-	if !activating || truncated || string(buf[:n]) != "1" || len(fds) != 1 {
+	reply := string(buf[:n])
+	if !activating || truncated || (reply != "1" && reply != "dnsmasq") || len(fds) != 1 {
 		for _, fd := range fds {
 			syscall.Close(fd)
 		}
@@ -141,12 +143,16 @@ func (r *nmRouter) receivePhase(addr netip.Addr, activating bool) (tun.Device, s
 				return fail(errors.New("NetworkManager denied the Sol background service. If this computer already uses the systemd-resolved stub, ask its administrator to review the resolved-client role in LINUX_NETWORK.md. Private routing stayed off"))
 			}
 			return fail(errors.New("NetworkManager denied private routing. Enable it from an active local desktop session with permission to control your own connections"))
+		case "plain":
+			return fail(errors.New("A file listing ordinary DNS servers cannot route .sol separately. " + privateDNSHelp))
+		case "guard":
+			return fail(errors.New("NetworkManager dnsmasq needs a dedicated local .sol zone and a fixed loopback resolver. " + privateDNSHelp))
 		case "resolver":
-			return fail(errors.New("NetworkManager could not confirm split DNS with the existing systemd-resolved stub. Private routing stayed off"))
+			return fail(errors.New("NetworkManager could not verify the active split DNS resolver. " + privateDNSHelp))
 		case "conflict":
 			return fail(errors.New("another connection already manages .sol DNS"))
 		}
-		return fail(errors.New("private routing unavailable. Check NetworkManager, systemd-resolved, Python GIO and TUN access"))
+		return fail(errors.New("Private routing unavailable. Check NetworkManager, split DNS, Python GIO and TUN access or use Services → Open without DNS"))
 	}
 	fd := fds[0]
 	syscall.CloseOnExec(fd)
@@ -164,12 +170,27 @@ func (r *nmRouter) receivePhase(addr netip.Addr, activating bool) (tun.Device, s
 	if e == nil {
 		for _, a := range addrs {
 			if a.String() == netip.PrefixFrom(addr, 48).String() {
-				return trackNMDevice(dev, r.done), name, "systemd-resolved", nil
+				resolver := "systemd-resolved"
+				if reply == "dnsmasq" {
+					resolver = reply
+				}
+				return trackNMDevice(dev, r.done), name, resolver, nil
 			}
 		}
 	}
 	dev.Close()
 	return fail(errors.New("NetworkManager did not configure the private address"))
+}
+
+const privateDNSHelp = "System routing stayed off. Use Devices → Services → Open without DNS, or ask your administrator about the resolved stub or guarded NetworkManager dnsmasq in LINUX_NETWORK.md. Terminal setup cannot change the resolver."
+
+// Only query a private name once the plugin owns the exact route and the
+// TUN is answering. A failed NSS check rolls back this volatile profile.
+func (*nmRouter) verifyAttached(ctx context.Context, resolver, dns string) error {
+	if resolver == "dnsmasq" && checkLinuxRoute(ctx, dns, true) != resolver {
+		return errors.New("The system lookup through NetworkManager dnsmasq failed. " + privateDNSHelp)
+	}
+	return nil
 }
 
 func (*nmRouter) networkManager() {}

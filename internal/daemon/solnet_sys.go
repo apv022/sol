@@ -19,6 +19,7 @@ package daemon
 //     keeps working in user mode and the status says what is missing.
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 
@@ -66,6 +67,10 @@ func solnetDNS(prefix [16]byte) netip.Addr {
 // sysState is system mode's state for status.
 var errRoutingPermission = errors.New("Use the terminal command below to attach a private interface for this session.")
 
+func privateNamesReady(resolver string) bool {
+	return resolver == "systemd-resolved" || resolver == "dnsmasq"
+}
+
 type sysState struct {
 	native     bool
 	permission bool
@@ -108,6 +113,16 @@ func (sn *solnetNet) syncSystem(want bool) {
 		r.Down(name)
 		sn.setSys(sysState{err: err.Error(), permission: errors.Is(err, errRoutingPermission)})
 		return
+	}
+	if verifier, ok := r.(interface {
+		verifyAttached(context.Context, string, string) error
+	}); ok {
+		if err := verifier.verifyAttached(sn.d.ctx, resolver, solnetDNS(sn.prefix).String()); err != nil {
+			sn.stack.DetachHost()
+			r.Down(name)
+			sn.setSys(sysState{err: err.Error()})
+			return
+		}
 	}
 	_, native := r.(interface{ networkManager() })
 	sn.setSys(sysState{name: name, resolver: resolver, native: native})

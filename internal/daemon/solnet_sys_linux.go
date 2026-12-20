@@ -47,6 +47,9 @@ func newSolnetRouter(d *Daemon) SolnetRouter {
 // Up creates sol0 with addr/48 (the kernel adds exactly the /48 route for it) and points
 // systemd-resolved's ~sol domain at the resolver.
 func (r linuxRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (tun.Device, string, string, error) {
+	if !UsesResolvedStub() {
+		return nil, "", "", errors.New("This routing mode requires the systemd-resolved stub. Use Services → Open without DNS")
+	}
 	if f, err := os.Open("/proc/net/ipv6_route"); err == nil {
 		err = routeConflict(f, prefix, solnetIfName)
 		f.Close()

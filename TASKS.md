@@ -1,4 +1,9 @@
 # TASKS.md
+## Private DNS after 0.3.24
+- [x] Reject ordinary upstream files and unknown resolvers without a sudo loop. Keep Open without DNS available for registered sites. Check the isolated localhost origin with Firefox.
+- [x] Verify a pinned regular file backed by the NetworkManager dnsmasq plugin and an existing local zone. Leave the resolver and uplink untouched. Test mixed DNS, scope loss and rollback alongside the resolved stub in scripts/exitlab/dns-backends.
+- [ ] Obtain approval before publishing this separate change. No physical host changes are part of this check.
+
 ## Beta verification
 - [x] Pin Photos 16a020f for the continuous gallery and adjacent viewer. Verify the module checksums.
 - [x] On paired Linux guests verify signed-in Devices as an ordinary user after package replacement, automatic reconnect, announced LAN access, blocked egress on loss and clean Off.

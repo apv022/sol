@@ -14,7 +14,7 @@ import (
 )
 
 func TestNMActivationDenial(t *testing.T) {
-	for _, msg := range []string{"permission", "managed-permission", "uplink", "resolver", "conflict", "1", "timeout"} {
+	for _, msg := range []string{"permission", "managed-permission", "uplink", "plain", "guard", "resolver", "dnsmasq", "conflict", "1", "timeout"} {
 		t.Run(msg, func(t *testing.T) {
 			managed := msg == "managed-permission"
 			if managed {
@@ -42,6 +42,9 @@ func TestNMActivationDenial(t *testing.T) {
 			dev, _, _, err := r.receive(netip.MustParseAddr("fd01::123"))
 			if dev != nil || err == nil || r.control != nil {
 				t.Fatal("failed activation retained a session")
+			}
+			if (msg == "plain" || msg == "guard" || msg == "resolver") && (!strings.Contains(err.Error(), "Open without DNS") || strings.Contains(err.Error(), "--sudo")) {
+				t.Fatal(err)
 			}
 			if msg == "permission" && (!strings.Contains(err.Error(), "denied") || strings.Contains(err.Error(), "resolved-client") != managed) {
 				t.Fatal(err)

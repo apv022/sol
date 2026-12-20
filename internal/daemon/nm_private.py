@@ -3,8 +3,10 @@ import array
 import fcntl
 import os
 import pwd
+import re
 import select
 import socket
+import stat
 import struct
 import sys
 import time
@@ -49,16 +51,102 @@ def profile(addr, dns):
     }
 
 
-def activate(bus, ctl, addr, dns):
-    def manager(key):
-        return prop(bus, NM, ROOT + "/DnsManager", NM + ".DnsManager", key)
+def dns_property(bus, key):
+    return prop(bus, NM, ROOT + "/DnsManager", NM + ".DnsManager", key)
 
-    if manager("Mode") != "systemd-resolved" or os.path.realpath("/etc/resolv.conf") not in (
-            "/run/systemd/resolve/stub-resolv.conf", "/usr/lib/systemd/resolv.conf"):
+
+def sole_server(text, server):
+    # A fallback nameserver or search suffix can send a negative answer
+    # outside the private zone. Do not try to fix an ambiguous configuration.
+    rows = [line.split("#")[0].split(";")[0].split() for line in text.splitlines()]
+    return ([r for r in rows if r and r[0] != "options"] == [["nameserver", server]]
+            and all(len(r) == 1 or r[0] != "options" or
+                    set(r[1:]) <= {"edns0", "trust-ad", "rotate", "single-request"}
+                    for r in rows if r))
+
+
+def protected(path):
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022 or st.st_size > 65536:
         raise RuntimeError("resolver")
-    configuration = manager("Configuration")
+    return st
+
+
+def existing_backend(bus):
+    mode = dns_property(bus, "Mode")
+    path = "/etc/resolv.conf"
+    if mode == "systemd-resolved" and os.path.realpath(path) in (
+            "/run/systemd/resolve/stub-resolv.conf", "/usr/lib/systemd/resolv.conf"):
+        return mode
+    if mode != "dnsmasq":
+        raise RuntimeError("plain" if mode == "default" else "resolver")
+    # NM may write public servers into its generated resolv.conf when
+    # dnsmasq stops. Only use an administrator-pinned loopback file.
+    if dns_property(bus, "RcManager") != "unmanaged":
+        raise RuntimeError("guard")
+    protected(path)
+    with open(path) as f:
+        if not sole_server(f.read(), "127.0.0.1"):
+            raise RuntimeError("guard")
+    protected("/etc/nsswitch.conf")
+    with open("/etc/nsswitch.conf") as f:
+        hosts = [line.split("#")[0].split() for line in f if line.lstrip().startswith("hosts:")]
+        if hosts != [["hosts:", "files", "dns"]]:
+            raise RuntimeError("guard")
+    # NM's D-Bus configuration alone does not prove its plugin is alive.
+    # Require the stock plugin and an operator-provided local zone loaded
+    # before this instance started. It absorbs requests during teardown.
+    directory = "/etc/NetworkManager/dnsmasq.d"
+    folder = os.lstat(directory)
+    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != 0 or folder.st_mode & 0o022:
+        raise RuntimeError("guard")
+    files = os.listdir(directory)
+    if len(files) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]+[.]conf", files[0]):
+        raise RuntimeError("guard")
+    guard = os.path.join(directory, files[0])
+    pidfile = "/run/NetworkManager/dnsmasq.pid"
+    if max(folder.st_ctime_ns, protected(guard).st_ctime_ns) >= protected(pidfile).st_mtime_ns:
+        raise RuntimeError("guard")
+    with open(guard) as f:
+        if [s.strip() for s in f if s.strip() and not s.lstrip().startswith("#")] != ["local=/sol/"]:
+            raise RuntimeError("guard")
+    pid, = call(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                "GetConnectionUnixProcessID", V("(s)", (NM + ".dnsmasq",)))
+    with open(pidfile) as f:
+        if f.read().strip() != str(pid):
+            raise RuntimeError("guard")
+    with open("/proc/%d/cmdline" % pid, "rb") as f:
+        args = f.read().split(b"\0")
+        if not {b"--listen-address=127.0.0.1", b"--conf-dir=/etc/NetworkManager/dnsmasq.d",
+                b"--no-resolv", b"--conf-file=/dev/null"}.issubset(args):
+            raise RuntimeError("guard")
+    return mode
+
+
+def private_domain(domain):
+    name = domain.lstrip("~").rstrip(".").lower()
+    return name == "sol" or name.endswith(".sol")
+
+
+def dnsmasq_scope(bus, dns):
+    if existing_backend(bus) != "dnsmasq" or prop(bus, NM, ROOT, NM, "PrimaryConnection") == "/":
+        return False
+    configs = dns_property(bus, "Configuration")
+    ours = [c for c in configs if c.get("interface") == "sol0"]
+    others = [c for c in configs if c not in ours]
+    return (len(ours) == 1 and ours[0].get("nameservers") == [dns]
+            and ours[0].get("domains") == ["~sol"]
+            and any(c.get("interface") and c.get("nameservers") for c in others)
+            and not any(c.get("priority", 0) < 0 or dns in c.get("nameservers", [])
+                        or any(private_domain(d) for d in c.get("domains", [])) for c in others))
+
+
+def activate(bus, ctl, addr, dns):
+    backend = existing_backend(bus)
+    configuration = dns_property(bus, "Configuration")
     for cfg in configuration:
-        if any(d.lstrip("~").rstrip(".").lower() == "sol" for d in cfg.get("domains", [])):
+        if any(private_domain(d) for d in cfg.get("domains", [])) or (
+                backend == "dnsmasq" and (cfg.get("priority", 0) < 0 or dns in cfg.get("nameservers", []))):
             raise RuntimeError("conflict")
     rights, = call(bus, NM, ROOT, NM, "GetPermissions")
     # Never raise a background authentication dialog or install a rule.
@@ -101,6 +189,10 @@ def activate(bus, ctl, addr, dns):
             # TUNSETIFF, IFF_TUN | IFF_NO_PI. Kernel enforces the owner.
             fcntl.ioctl(tun, 0x400454ca, struct.pack("16sH", b"sol0", 0x1001))
             def scoped():
+                if backend == "dnsmasq":
+                    return dnsmasq_scope(bus, dns)
+                if existing_backend(bus) != backend:
+                    return False
                 link, = call(bus, RES, RES_ROOT, RES + ".Manager", "GetLink", V("(i)", (idx,)))
                 info, = call(bus, RES, link, "org.freedesktop.DBus.Properties", "GetAll",
                              V("(s)", (RES + ".Link",)))
@@ -117,7 +209,7 @@ def activate(bus, ctl, addr, dns):
                 time.sleep(.1)
             else:
                 raise RuntimeError("resolver")
-            ctl.sendmsg([b"1"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [tun.fileno()]))])
+            ctl.sendmsg([b"dnsmasq" if backend == "dnsmasq" else b"1"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [tun.fileno()]))])
         # Uplink changes and resolver restarts can invalidate the scope.
         # Drop only this volatile connection if its DNS ownership changes.
         while not select.select([ctl], [], [], 2)[0]:
@@ -128,8 +220,12 @@ def activate(bus, ctl, addr, dns):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--check-dnsmasq":
+        sys.exit(0 if dnsmasq_scope(Gio.bus_get_sync(Gio.BusType.SYSTEM, None), sys.argv[2]) else 1)
     with socket.socket(fileno=3) as control:
         try:
             activate(Gio.bus_get_sync(Gio.BusType.SYSTEM, None), control, *sys.argv[1:])
         except RuntimeError as err:
             control.send(str(err).encode())
+        except (OSError, GLib.Error, UnicodeError):
+            control.send(b"resolver")

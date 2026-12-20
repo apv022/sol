@@ -486,6 +486,14 @@ test('Services uses a signed short alias, a private default and a guarded remove
   assert.equal(box.querySelector('a').href, 'http://' + peer.host + ':3690/');
   assert.equal(box.querySelector('[data-act="rm-service"]'), null);
   net.routing = 'user';
+  net.system = true;
+  net.system_error = 'Split DNS unavailable';
+  paint();
+  const local = 'http://web.' + svc.local_site + '.solnet.localhost:' + location.port + '/';
+  assert.equal(fallback().href, local);
+  assert.equal(websiteLinks(net,dirs)[0].url, local);
+  assert.equal(box.querySelector('[data-copy-solnet]').dataset.copySolnet, local);
+  assert.equal(box.querySelector('[data-route-setup]'), null);
   svc.local_site = 'x.invalid';
   paint();
   assert.equal(box.querySelector('a'), null);
@@ -548,12 +556,17 @@ test('Linux offers a fixed command and a read-only route and lookup check', asyn
   assert.equal(box.querySelector('button'),null);
 });
 
-test('NetworkManager offers diagnostics without a privileged command', () => {
+test('NetworkManager offers diagnostics without a privileged command', async () => {
   const box = document.createElement('div');
   render(box, routingControls({enabled:true,system:true,routing:'system',interface:'sol0',dns_action:'networkmanager'}));
   assert.ok(box.textContent.includes('NetworkManager'));
   assert.equal(box.querySelector('[data-copy-solnet]'),null);
   assert.equal(box.querySelector('[data-routing]').dataset.routing,'check');
+  const route = {routing:'system',interface:'sol0',resolver:'dnsmasq',dns_action:'networkmanager'};
+  const s = stub({'POST /admin/v1/solnet/check-route':{status:200,body:route}});
+  assert.deepEqual(await requestRouting(createAdmin({fetch:s.fetch}), 'check'),route);
+  render(box, routingControls({enabled:true,system:true,routing:'user',system_error:'Split DNS unavailable'}));
+  assert.equal(box.querySelector('[data-copy-solnet]'),null);
 });
 
 test('A missing interface, failed lookup or rejected check never reports success', async () => {

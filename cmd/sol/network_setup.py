@@ -18,7 +18,7 @@ if image.st_uid not in (0, uid) or image.st_mode & 0o022 or owner != uid or (ima
 stream = sock.makefile("rb")
 plan = stream.readline(128).decode().split()
 if len(plan) != 2 or plan[0] not in ("create", "repair"):
-    sys.exit("Turn on Solnet and system routing in Devices first.")
+    sys.exit("No legacy setup request. Use Services → Open without DNS or check the active resolver in Devices.")
 addr = ipaddress.IPv6Address(plan[1])
 prefix = ipaddress.IPv6Network((addr, 48), strict=False)
 dns = str(prefix.network_address + 0x53)

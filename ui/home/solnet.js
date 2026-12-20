@@ -2,7 +2,8 @@ import { html, raw } from '/sol.js';
 
 const list = (v) => Array.isArray(v) ? v : [];
 
-const namesConfigured = (net) => ['vpn', 'systemd-resolved'].includes(net.resolver);
+const desktopDNS = net => ['systemd-resolved', 'dnsmasq'].includes(net.resolver);
+const namesConfigured = net => net.resolver === 'vpn' || desktopDNS(net);
 
 // Only the daemon's own device row supplies this address. Check its private /48
 // and device suffix before using an IPv6 literal as a browser destination.
@@ -32,7 +33,7 @@ function serviceAddress(net, device, service) {
     (location.origin === 'https://home.sol' || ['localhost', '127.0.0.1'].includes(location.hostname)) && Number.isInteger(uiPort) && uiPort > 0 && uiPort <= 65535
     ? 'http://web.' + service.local_site + '.solnet.localhost:' + uiPort + '/' : '';
   const target = system && !namesConfigured(net) ? literal(net, device) : (device.alias === host.slice(0, -21) + '.sol' ? device.alias : host);
-  if (system && net.resolver === 'systemd-resolved' && device.reachable && service.http === true &&
+  if (system && desktopDNS(net) && device.reachable && service.http === true &&
       /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(service.name) && /^[0-9a-f]{56}$/.test(service.local_site)) {
     const direct = 'http://' + target + ':' + port + '/';
     for (const deviceName of [target, host]) {
@@ -44,7 +45,7 @@ function serviceAddress(net, device, service) {
     if (local) return {address: target + ':' + port, url: local, direct};
   }
   const address = (target || host) + ':' + port;
-  if (net.routing === 'user') return { address, url: local };
+  if (net.routing === 'user') return { address: local || address, url: local, withoutDNS: true };
   return { address, url: target && service.http === true && device.reachable && system ? 'http://' + address + '/' : '',
     fallback: system ? local : '' };
 }
@@ -82,11 +83,11 @@ export function servicePanel(device, net, directory) {
   if (!services.length) return html`${add}<div data-item class="muted">No services registered on ${device.name}.</div>`;
   if (device.this) return html`${add}${services.map((s) => serviceRow(device, net, s, true, list(s.people).length ? 'My devices + contacts' : 'My devices'))}`;
   const hint = !peer.reachable ? 'Connected to Sol, but the Solnet route is unavailable.'
-    : net.routing !== 'system' ? services.some((s) => s.local_site) ? 'Open here without changing network settings.' : 'Enable system routing to open websites.'
+    : net.routing !== 'system' ? services.some((s) => s.http && s.local_site) ? 'Open without DNS uses an isolated local address. System DNS stays unchanged.' : 'No local website link is available.'
     : !namesConfigured(net) ? 'Sol could not confirm split DNS. Links use private IPv6.'
     : 'Each named site has its own address. Use the port or open without DNS if your browser cannot reach it.';
   return html`${add}<div data-item><span class="grow">Registered on ${device.name}<span class="row-sub">Apps may be stopped. ${hint} ${net.system_error || ''}</span>
-      ${net.routing === 'user' && services.some((s) => s.http && !s.local_site) ? html`<button type="button" data-route-setup>Enable system routing</button>` : ''}</span></div>
+      ${net.routing === 'user' && !net.system && services.some((s) => s.http && !s.local_site) ? html`<button type="button" data-route-setup>Enable system routing</button>` : ''}</span></div>
     ${services.map((s) => serviceRow(peer, net, s, directory.manage))}`;
 }
 
@@ -99,10 +100,10 @@ export function serviceRow(device, net, s, manage, audience) {
     <span class="row-title wraps">${link.url ? html`<a rel="noopener noreferrer" target="_blank" href="${link.url}">${title}</a>` : title}</span>
     <span class="row-sub wraps">${device.name} · ${audience || (s.contacts ? 'My devices + contacts' : 'My devices')} · ${local && !net?.enabled ? 'Solnet off' : 'Registered'}</span>
     <span class="row-sub wraps"><code>${link.address}</code></span></span>
-    ${link.url ? html`<a class="btn tinted" rel="noopener noreferrer" target="_blank" href="${link.url}">Open</a>` : ''}
+    ${link.url ? html`<a class="btn tinted" rel="noopener noreferrer" target="_blank" href="${link.url}">${link.withoutDNS ? 'Open without DNS' : 'Open'}</a>` : ''}
     ${link.direct ? html`<a class="btn" rel="noopener noreferrer" target="_blank" href="${link.direct}">Open on port ${s.port}</a>` : ''}
     ${link.fallback ? html`<a class="btn" rel="noopener noreferrer" target="_blank" href="${link.fallback}">Open without DNS</a>` : ''}
-    <button type="button" data-copy-solnet="${link.address}">Copy address</button>
+    ${!link.withoutDNS || link.url ? html`<button type="button" data-copy-solnet="${link.address}">Copy address</button>` : ''}
     ${manage && !s.contacts ? html`<button type="button" class="danger" data-act="rm-service" data-device="${device.id}" data-id="${s.name}">Stop sharing</button>` : ''}</div>`;
 }
 
@@ -118,7 +119,7 @@ export function routingControls(net, busy = false, feedback = '') {
   }
   if (location.origin === 'https://home.sol' || !net.enabled || !net.system || (net.authorization !== 'sudo' && net.dns_action !== 'sudo')) return html``;
   const command = 'sol network-setup --sudo';
-  const configured = active && net.resolver === 'systemd-resolved';
+  const configured = active && desktopDNS(net);
   return html`<div data-item class="wrap">
     <span class="grow">
       <span class="row-title">${configured ? 'Private DNS is configured' : 'Finish private routing in a terminal'}</span>
@@ -140,7 +141,7 @@ export function routingControls(net, busy = false, feedback = '') {
 export async function requestRouting(admin, action) {
   if (action !== 'check') throw Error('Unknown routing request.');
   const net = await admin.checkRoute();
-  if (net?.routing !== 'system' || net.interface !== 'sol0' || net.resolver !== 'systemd-resolved') {
+  if (net?.routing !== 'system' || net.interface !== 'sol0' || !desktopDNS(net)) {
     throw Error('Private routing is incomplete. Check the current network and DNS in Devices.');
   }
   return net;

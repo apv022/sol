@@ -121,7 +121,7 @@ func (sn *solnetNet) siteURL(owner siteOwner) string {
 		return ""
 	}
 	sn.mu.Lock()
-	ready := sn.sys.resolver == "systemd-resolved"
+	ready := privateNamesReady(sn.sys.resolver)
 	sn.mu.Unlock()
 	if !ready {
 		return ""

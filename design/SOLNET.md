@@ -69,7 +69,7 @@ on exposes nothing new; `sol service add ssh 22` makes
   a volatile connection restricted to that user. Its D-Bus owner lives as long
   as the session. Autoconnect and default routes are disabled. The user-space
   adapter uses the OS Python 3 GIO bindings without elevation. It checks the
-  existing systemd-resolved stub, the session's permissions, the TUN address
+  existing resolved stub or guarded NetworkManager dnsmasq, the session's permissions, the TUN address
   and MTU, and the exact per-link DNS route before reporting success. A startup
   failure, disconnect or daemon exit releases just this connection. Sol remembers
   the system routing choice and recreates it on startup if permission allows.
@@ -213,16 +213,11 @@ TLS and current paired UI permission. A share never confers app permissions.
 The local `solnet-sites.json` permanently binds each name to its full device,
 app or service ID and port. A conflict falls back to the longer name or localhost.
 
-If resolved is inactive and the OS already uses a local dnsmasq instance, copy
-the exact `server=/sol/<resolver IPv6>` rule from Devices → System routing into
-that instance's configuration, one rule per line. Reload its configuration by
-restarting that resolver. Leave upstream servers and default routes alone.
-Only use the address from this device's current Solnet status. Remove the rule
-when retiring Solnet. Never set the private resolver as the only global DNS server.
-With NetworkManager use its dnsmasq configuration only if that backend is active.
-Sol does not switch resolver backends. Without confirmed split DNS the UI offers
-verified private IPv6. Check OS lookup with `getent ahostsv6 home.sol`, then open
-the explicit HTTP URL in the browser. Browser-specific DNS can bypass OS rules.
+For regular resolver files see [private names with an existing resolver](LINUX_NETWORK.md#private-names-with-an-existing-resolver).
+NetworkManager can supply a volatile `~sol` route to an eligible local dnsmasq.
+A list of ordinary upstream nameservers cannot express split DNS. Do not
+add Sol to that list. Leave browser DNS policy in place and use **Open without
+DNS** in Services when system or browser resolution is unavailable.
 
 Linux user mode can open a website from Devices without installing anything. A distinct
 `web.<binding>.solnet.localhost` origin on the existing loopback UI listener binds the
@@ -232,28 +227,13 @@ strips Sol headers and cookies, scopes response cookies to the site and never of
 a general dial interface. Android uses the VPN permission flow and external browser.
 System routing and OS DNS are optional and separate. No system files are changed.
 
-### Reproduce terminal repair on a disposable Linux desktop
+### Check private routing on a disposable Linux desktop
 
-Use a fresh VM with systemd, no external NIC, a regular resolv.conf, NSS
-with resolve support, Python 3, sudo and iproute2. Use a regular test
-account with normal terminal sudo consent. Start the same tested Sol
-binary on PATH and in the node. Use only a synthetic identity.
-
-1. Note the normal routes, resolver file and a control lookup on the VM's
-   local synthetic DNS server. In Devices turn on Solnet and System routing.
-   Read `sol network-setup --review` and cancel `sol network-setup --sudo`
-   once. Confirm no sol0 was added. Run it again and approve in the terminal.
-2. Use **Check route and DNS**. Verify `resolvectl status sol0` shows only
-   ~sol, the private ::53 address and DefaultRoute=no. Check `getent ahostsv6
-   home.sol.` and `curl --noproxy '*' -I http://home.sol/`. Home should
-   offer recovery or redirect only to HTTPS Home. Repeat the control lookup.
-3. In the guest root console restart systemd-resolved. Some versions keep
-   the settings. To simulate their loss run `resolvectl revert sol0` there.
-   Check again in Devices. It should report missing settings. Run the copied
-   command once and confirm the check now passes.
-4. Turn System routing off. Confirm sol0 disappears and the control lookup,
-   default routes and resolver file still match. Re-enable and repeat setup
-   for the new session. Stopping the node should remove the interface too.
+Run the [resolver fixture](../scripts/exitlab/README.md#private-resolver-fixture)
+for regular files, unsupported DNS, NetworkManager dnsmasq and the resolved
+stub. Use the legacy terminal command only if Devices offers it for a legacy
+session on a system already using the resolved stub. NetworkManager handles
+its own connection lifetime.
 
 ### Private DNS and Internet via Anchor
 

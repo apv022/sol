@@ -108,3 +108,29 @@ routing rules, routes, firewall state, forwarding flags and resolver
 symlink. It runs without a login or a connected exit. A live tunnel
 upgrade, a release installer and pre-service migration need their own
 tests. Do not mix different versions of the two executables.
+
+## Private resolver fixture
+
+Use the disposable Debian image described above without any attached NIC.
+Use the normal getty login program, a free tty1, an empty
+`/etc/NetworkManager/dnsmasq.d`, D-Bus, Polkit and logind. Install the
+test build as `/usr/bin/sol` in the image. Copy `dns-backends` to
+`/runlab` and run it as the root service on the serial console after those
+three services have started. Add both `sol.disposable=1` and
+`sol.dnsfixture=1` to the test kernel command line. The script refuses
+to run without both. Never run this script on a normal installation.
+It changes accounts, getty, resolver files and networking in the RAM disk.
+
+The script creates its own synthetic uplink and upstream query log. The
+unprivileged daemon starts from the active tty1 login. Expect
+`DNS_RESULT=0`, user mode for plain upstream, external and mixed DNS,
+the expected private address and an unchanged public answer with both
+supported backends, automatic teardown after a guard change and no private
+queries at the synthetic upstream. Route and resolver snapshots must match
+after Off. Destroy the VM after reading the serial result.
+
+For the user-mode web check set `SOL_TEST_FIREFOX` to a Linux Firefox binary
+and run `go test -count=1 -v ./internal/e2e -run '^TestSolnetPrivateManagement$'`
+from the repository root. The test opens a registered loopback origin with
+a disposable profile, checks arrival at the paired service, rejects an
+untrusted origin and verifies withdrawal.

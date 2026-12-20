@@ -238,7 +238,7 @@ func (d *Daemon) preferHome(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	sn.mu.Lock()
-	ready := sn.sys.resolver == "systemd-resolved"
+	ready := privateNamesReady(sn.sys.resolver)
 	sn.mu.Unlock()
 	if !ready {
 		return false

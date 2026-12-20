@@ -28,13 +28,16 @@ func networkCmd(args []string) error {
 	if len(args) != 1 || args[0] != "--sudo" || os.Geteuid() == 0 || os.Getenv("SOL_ANDROID_SHELL") == "1" {
 		return errors.New("run sol network-setup --sudo as your regular desktop user, or --review to inspect the helper")
 	}
+	if !daemon.UsesResolvedStub() {
+		return errors.New("terminal setup only works with an existing systemd-resolved stub. It cannot switch resolvers. Use Devices → Services → Open without DNS, or see LINUX_NETWORK.md for split DNS options")
+	}
 	socket, err := filepath.Abs(filepath.Join(daemon.DefaultDir(), daemon.NetworkSetupSocket))
 	if err != nil {
 		return err
 	}
 	info, err := os.Lstat(socket)
 	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) || info.Mode().Perm()&0077 != 0 {
-		return errors.New("no private setup socket. Start this version of Sol as your regular user and turn on system routing in Devices")
+		return errors.New("no legacy setup request. Use Devices → Services → Open without DNS, or check the active resolver in LINUX_NETWORK.md")
 	}
 	file, err := os.Stat("/proc/self/exe")
 	if err != nil {

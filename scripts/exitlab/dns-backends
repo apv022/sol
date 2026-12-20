@@ -1,0 +1,131 @@
+#!/bin/bash
+# Disposable initramfs only. This replaces guest accounts and resolver files.
+set -euo pipefail
+grep -qw 'sol.disposable=1' /proc/cmdline && grep -qw 'sol.dnsfixture=1' /proc/cmdline || exit 2
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C SYSTEMD_PAGER=cat
+trap 'rc=$?;echo DNS_RESULT=$rc line=$LINENO;exit "$rc"' EXIT
+usercmd(){ setpriv --reuid=1000 --regid=1000 --init-groups --reset-env "$@"; }
+s(){ usercmd sol do --dir /home/user/node --json "$@"; }
+mkdir -p /home/user /run/systemd/system/getty@tty1.service.d /etc/NetworkManager/conf.d
+chown user:user /home/user
+printf '[Service]\nExecStart=\nExecStart=/sbin/agetty --autologin user --noclear - linux\n' >/run/systemd/system/getty@tty1.service.d/lab.conf
+if ! grep -q '^dnsmasq:' /etc/passwd;then
+ echo 'dnsmasq:x:104:104::/:/usr/sbin/nologin' >>/etc/passwd
+ echo 'dnsmasq:x:104:' >>/etc/group
+fi
+systemctl daemon-reload
+for m in tun veth;do modprobe "$m";done
+ip netns add router
+ip link add eth0 type veth peer name lan0 netns router
+ip -n router link set lo up
+ip -n router link set lan0 up
+ip -n router addr add 192.0.2.1/24 dev lan0
+ip netns exec router dnsmasq -k -i lan0 --bind-interfaces --no-hosts --no-resolv --address=/lab.test/198.51.100.10 --user=root --group=root --log-queries --log-facility=- >/tmp/dns 2>&1 &
+usercmd sol init --name Test --device Laptop --transport wg,direct --listen '[::]:35002' --ui 127.0.0.1:7777 --dir /home/user/node --files /home/user/files >/dev/null
+echo 'nmcli general permissions >/home/user/perms;exec sol run --dir /home/user/node >/home/user/log 2>&1' >/home/user/.bash_profile
+ln -s /home/user/log /tmp/node
+systemctl stop systemd-resolved
+rm -f /etc/resolv.conf;touch /etc/resolv.conf
+printf 'hosts: files dns\n' >/etc/nsswitch.conf
+mode(){ echo "MODE $1"; printf '[main]\ndns=%s\nrc-manager=file\nsystemd-resolved=false\n' "$1" >/etc/NetworkManager/conf.d/90-lab.conf
+if [ "$1" = dnsmasq ];then
+ sed -i 's/rc-manager=file/rc-manager=unmanaged/' /etc/NetworkManager/conf.d/90-lab.conf
+ printf 'nameserver 127.0.0.1\n' >/etc/resolv.conf
+ echo local=/sol/ >/etc/NetworkManager/dnsmasq.d/guard.conf
+fi
+if [ "$1" = systemd-resolved ];then
+ ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+ sed -i 's/rc-manager=file/rc-manager=unmanaged/;s/systemd-resolved=false/systemd-resolved=true/' /etc/NetworkManager/conf.d/90-lab.conf
+ systemctl start systemd-resolved
+fi
+if [ "$1" = none ];then
+ printf 'nameserver 192.0.2.1\n' >/etc/resolv.conf
+fi
+systemctl start NetworkManager
+nmcli con add save no type ethernet con-name "uplink-$1" ifname eth0 ipv4.method manual ipv4.address 192.0.2.2/24 ipv4.gateway 192.0.2.1 ipv4.dns 192.0.2.1 ipv6.method disabled
+nmcli -w 20 connection up "uplink-$1"
+sleep 1
+grep ^nameserver /etc/resolv.conf
+if [ "$1" != systemd-resolved ];then
+ test "$(systemctl is-active systemd-resolved || :)" = inactive
+ test ! -L /etc/resolv.conf
+fi
+busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager/DnsManager org.freedesktop.NetworkManager.DnsManager Mode RcManager Configuration
+getent ahostsv4 public.lab.test|grep STREAM
+}
+mode default
+systemctl start getty@tty1
+for i in {1..35};do if usercmd sol status --dir /home/user/node >/dev/null 2>&1;then break;fi;sleep 1;done
+grep -E 'network-control|settings.modify.own' /home/user/perms
+on(){
+ s sol.solnet.set --state on --system on --proxy 0 >/tmp/asked
+ grep -oE '"(routing|resolver|system_error|dns)":"[^"]+"' /tmp/asked
+}
+off(){ s sol.solnet.set --system off >/dev/null; sleep 2; }
+snap(){
+ nmcli -t -f UUID,DEVICE connection show --active |sort
+ ip -4 route
+ ip -6 route|grep -v expires || :
+ ip rule
+ ip -6 rule
+ cat /etc/resolv.conf
+}
+next(){ systemctl stop NetworkManager;mode "$1"; }
+unchanged(){
+ if ip link show sol0 >/dev/null 2>&1;then exit 9;fi
+ snap >/tmp/after
+ diff /tmp/before /tmp/after
+}
+denied(){
+ snap >/tmp/before
+ on
+ grep -q '"routing":"user"' /tmp/asked
+ grep -q 'Open without DNS' /tmp/asked
+ unchanged
+ off
+ unchanged
+ getent ahostsv4 "$1.lab.test" |grep '198.51.100.10 .*STREAM'
+ echo "PASS $1"
+}
+working(){
+ snap >/tmp/before
+ on
+ grep -q '"routing":"system"' /tmp/asked
+ grep -q '"resolver":"'"$1"'"' /tmp/asked
+ dns=$(python3 -c 'import json;print(json.load(open("/tmp/asked"))["dns"])')
+ getent ahostsv6 home.sol. |grep -F "$dns" |grep STREAM
+ if getent ahostsv6 missing.sol.;then exit 10;fi
+ getent ahostsv4 "$1.lab.test"|grep '198.51.100.10 .*STREAM'
+ if [ "$1" = systemd-resolved ];then
+  resolvectl default-route sol0 | grep ': no$'
+  resolvectl domain sol0 | grep ': ~sol$'
+ fi
+ off
+ unchanged
+ getent ahostsv4 "off-$1.lab.test" |grep '198.51.100.10 .*STREAM'
+ echo "PASS $1 and Off"
+}
+denied plain
+if usercmd sol network-setup --sudo >/tmp/message 2>&1;then exit 11;fi
+grep 'Open without DNS' /tmp/message
+next none
+denied external
+next dnsmasq
+echo 'nameserver 192.0.2.1' >>/etc/resolv.conf
+denied mixed
+printf 'nameserver 127.0.0.1\n' >/etc/resolv.conf
+working dnsmasq
+if getent ahostsv6 after.sol.;then exit 12;fi
+on
+grep -q '"resolver":"dnsmasq"' /tmp/asked
+touch /etc/NetworkManager/dnsmasq.d/guard.conf
+for i in {1..15}; do ip link show sol0 >/dev/null 2>&1 || break;sleep 1;done
+unchanged
+off
+denied changed-guard
+rm /etc/NetworkManager/dnsmasq.d/guard.conf
+denied missing-guard
+next systemd-resolved
+working systemd-resolved
+if grep -Ei '[.]sol([. ]|$)' /tmp/dns;then exit 8;fi
+echo 'PASS no private queries at the upstream'
