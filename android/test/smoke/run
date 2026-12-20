@@ -7,20 +7,22 @@ mkdir "$TC"
 ln -s "$ANDROID_HOME" "$TC/sdk"
 ln -s "$JAVA_HOME" "$TC/jdk"
 export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-image='system-images;android-35;google_apis;x86_64'
-sdkmanager "$image" 'platforms;android-35' 'build-tools;35.0.0' emulator
+image='system-images;android-34;google_apis;x86_64'
+timeout 170 sdkmanager "$image" 'platforms;android-35' 'build-tools;35.0.0' emulator
 export ANDROID_USER_HOME=$TC/android ANDROID_AVD_HOME=$TC/android/avd
 mkdir -p "$ANDROID_AVD_HOME"
 avdmanager create avd -n drill -k "$image" --device pixel --path "$ANDROID_AVD_HOME/drill.avd" <<<no
 if ! test -f "$ANDROID_AVD_HOME/drill.ini"; then
   test -s "$ANDROID_AVD_HOME/drill.avd/config.ini"
-  printf 'avd.ini.encoding=UTF-8\npath=%s/drill.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/drill.ini"
+  printf 'avd.ini.encoding=UTF-8\npath=%s/drill.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/drill.ini"
 fi
 emulator -list-avds | grep -Fx drill
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-emulator -avd drill -port 5564 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -feature -Vulkan -memory 3072 >"$TC/emulator.log" 2>&1 &
+echo "hw.lcd.width=720" >>"$TC/android/avd/drill.avd/config.ini"
+echo "hw.lcd.height=1560" >>"$TC/android/avd/drill.avd/config.ini"
+emulator -avd drill -port 5564 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -feature -Vulkan -memory 2048 >"$TC/emulator.log" 2>&1 &
 guest=$!
-trap 'tail -20 "$TC/emulator.log"; adb emu kill || true' EXIT
+trap 'tail -20 "$TC/emulator.log"; timeout 8 adb emu kill || true' EXIT
 sleep 5
 kill -0 "$guest"
 h=$PWD/android/test/smoke
@@ -32,22 +34,23 @@ cp android/test/upgrade/{build,AndroidManifest.xml} "$h/Upgrade.java" "$TC/"
 (cd "$TC"; bash build)
 timeout 240 adb wait-for-device
 timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 2; done'
-adb shell input keyevent 82
-adb install android/build/sol.apk
-adb install "$TC/drill.apk"
-adb shell dumpsys webviewupdate | head -12
-adb shell wm size 720x1560
-adb shell wm density 280
-adb shell settings put system font_scale 1.25
+set -x
+timeout 60 adb shell input keyevent 82
+timeout 60 adb install android/build/sol.apk
+timeout 60 adb install "$TC/drill.apk"
+timeout 60 adb shell dumpsys webviewupdate | head -12
+timeout 60 adb shell wm size 720x1560
+timeout 60 adb shell wm density 280
+timeout 60 adb shell settings put system font_scale 1.25
 for state in denied selected revoked; do
   case $state in
     selected) adb shell pm grant app.sol android.permission.READ_MEDIA_VISUAL_USER_SELECTED ;;
     revoked) adb shell pm revoke app.sol android.permission.READ_MEDIA_VISUAL_USER_SELECTED ;;
   esac
-  adb shell am instrument -w -e media "$state" app.sol.review/.Upgrade | tee "$TC/access"
+  timeout 40 adb shell am instrument -w -e media "$state" app.sol.review/.Upgrade | tee "$TC/access"
   grep -F "passed=$state" "$TC/access"
 done
-adb reverse tcp:7777 tcp:7777
+timeout 60 adb reverse tcp:7777 tcp:7777
 sed '/if err := sold.Init(dir, o)/i\ if o.Device=="Build" {o.Config.UI="127.0.0.1:17721"}; if o.Device=="Homelab" {o.Config.UI="127.0.0.1:17722"}; if o.Device=="Laptop" { o.Config.UI = "127.0.0.1:7777" }' internal/e2e/channels_test.go >"$TC/channels_test.go"
 sed '/browser("browse")/a\ return' internal/e2e/gitbox_test.go >"$TC/gitbox_test.go"
 printf '{"Replace":{"%s/internal/e2e/channels_test.go":"%s/channels_test.go","%s/internal/e2e/gitbox_test.go":"%s/gitbox_test.go"}}' "$PWD" "$TC" "$PWD" "$TC" >"$TC/overlay.json"
