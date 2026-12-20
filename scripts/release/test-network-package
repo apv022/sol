@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run in a Linux build checkout without signing credentials.
+set -euo pipefail
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+export SOL_VERSION=dev
+reject() {
+ if bash scripts/release/check-network-package "$@" 2>/dev/null; then
+  echo 'accepted invalid service payload' >&2
+  exit 1
+ fi
+}
+for arch in amd64 arm64; do
+ bash scripts/release/network-package "$arch" "$out"
+ file="$out/sol-network-linux-$arch.tar.gz"
+ bash scripts/release/check-network-package "$file" "$arch" "$SOL_VERSION"
+ other=amd64
+ if [[ $arch == amd64 ]]; then other=arm64; fi
+ reject "$file" "$other" "$SOL_VERSION"
+ reject "$file" "$arch" wrong-version
+ echo "PASS $arch and mismatched build rejection"
+done
+# Corrupt only an expected unit, retaining the production file list.
+mkdir "$out/bad"
+tar -C "$out/bad" -xzf "$file"
+echo changed >> "$out/bad/sol-netd@.service"
+(cd "$out/bad" && tar --owner=0 --group=0 -czf "$out/wrong-unit.tar.gz" VERSION LINUX_NETWORK.md sol-netd sol-*@.*)
+reject "$out/wrong-unit.tar.gz" "$arch" "$SOL_VERSION"
+echo 'PASS modified service rejection'

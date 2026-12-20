@@ -6,6 +6,17 @@ must neither elevate Sol nor activate the service. Use one account per host.
 Routing through an Anchor changes the whole host's egress, including other
 users. A system administrator must explicitly select that account.
 
+## Optional Linux download
+
+Use the matching sol-linux-ARCH executable and sol-network-linux-ARCH.tar.gz
+from the same release. The archive has its own VERSION, service binary,
+four systemd units and this guide. Verify both files against SHA256SUMS
+after authenticating that list against Sol's signed release record.
+A checksum list fetched on its own is insufficient. Do not extract into
+the system tree. Inspect the files as an ordinary user, then have an
+administrator install just the reviewed files in step 1. Downloading or
+updating Sol does not install a service or grant network permissions.
+
 ## Process boundary
 
 Use systemd 257 or a build verified to pass a connected sequential-packet
@@ -60,11 +71,19 @@ starts. This is not an always-on boot policy.
    a volatile NetworkManager profile with a never-default /48, the existing
    resolved stub and only the ~sol routing domain. It requires an authorized
    local session, GIO and Python 3. Check actual permissions in that session.
-   A background system unit may lack desktop session authorization. Do not
-   grant a broad rule to work around this. An administrator can explicitly
-   select resolved-client on a host already using resolved. That selects
-   direct per-link resolved configuration on a new Sol interface. Never
-   replace resolv.conf, switch managers or modify an uplink profile.
+   A background system unit can lack authorization even while the same
+   user has permission in their logged-in session. Do not grant a broad
+   rule or create a login for the daemon. On a host already using the
+   systemd-resolved stub, an administrator can explicitly choose a
+   different role before starting the service. In a root-owned drop-in
+   for `sol-netd@N.service` under `[Service]`, set
+   `Environment=SOL_ROLE=resolved-client` and reload systemd.
+   This lets the dedicated service configure only the new private TUN
+   and its per-link resolved scope. NetworkManager retains the uplink.
+   Confirm that `resolvectl status sol0` shows only ~sol, Sol's private
+   resolver and DefaultRoute=no. Check `resolvectl query home.sol` and
+   a normal public lookup. Turn off private routing if the scope is
+   missing. Never replace resolv.conf or switch resolver backends.
 4. For a headless Anchor set `Environment=SOL_ROLE=anchor` in a root-owned
    service drop-in for `sol-netd@N.service`. Check that the signed list
    already marks this device as an Anchor. Leave networkd, DHCP, service

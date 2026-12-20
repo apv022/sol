@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 python3 -B test_require_ci.py
-for script in build-sol prepare run ship standalone patch test pins proof check-build; do bash -n "$script"; done
+for script in build-sol network-package check-network-package test-network-package prepare run ship standalone patch test pins proof check-build; do bash -n "$script"; done
 test "$(bash patch v0.3.2 </dev/null)" = "0.3.3 30399"
 test "$(printf '%s\n' v0.4.0 v0.3.5 v0.3.4 v0.3.7-beta.1 | bash patch v0.3.2)" = "0.3.6 30699"
 test "$(bash patch v0.3.0 </dev/null)" = "0.3.1 30199"

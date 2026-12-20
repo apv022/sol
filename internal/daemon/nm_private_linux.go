@@ -20,6 +20,7 @@ var nmPrivate string
 // One socket owns one unprivileged bus client. The child exits when the
 // socket closes, including on a daemon crash. Never adopt an existing sol0.
 type nmRouter struct {
+	managed bool
 	control *net.UnixConn
 	done    chan struct{}
 	adapter *os.Process
@@ -136,6 +137,9 @@ func (r *nmRouter) receivePhase(addr netip.Addr, activating bool) (tun.Device, s
 		case "uplink":
 			return fail(errors.New("NetworkManager needs an active primary connection with DNS to keep .sol private. Check the uplink and retry private routing"))
 		case "permission":
+			if r.managed {
+				return fail(errors.New("NetworkManager denied the Sol background service. If this computer already uses the systemd-resolved stub, ask its administrator to review the resolved-client role in LINUX_NETWORK.md. Private routing stayed off"))
+			}
 			return fail(errors.New("NetworkManager denied private routing. Enable it from an active local desktop session with permission to control your own connections"))
 		case "resolver":
 			return fail(errors.New("NetworkManager could not confirm split DNS with the existing systemd-resolved stub. Private routing stayed off"))

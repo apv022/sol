@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Optional systemd payload. No installation, activation or setcap hook.
+# Build from the same checkout as the matching Linux executable.
+set -euo pipefail
+arch=$1
+out=$2
+case "$arch" in amd64|arm64) ;; *) exit 2 ;; esac
+test -d "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -buildvcs=false -trimpath \
+  -ldflags "-s -w -X github.com/apv022/sol/internal/daemon.Version=${SOL_VERSION:?}" \
+  -o "$work/sol-netd" ./cmd/sol-netd
+chmod 0755 "$work/sol-netd"
+install -m0644 design/LINUX_NETWORK.md "$work/"
+units=(sol-netd@.socket sol-netd@.service sol-managed@.service sol-forward@.service)
+for f in "${units[@]}"; do install -m0644 "packaging/systemd/$f" "$work/"; done
+printf '%s\n' "$SOL_VERSION" > "$work/VERSION"
+chmod 0644 "$work/VERSION"
+tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 \
+  -C "$work" -cf - VERSION LINUX_NETWORK.md sol-netd "${units[@]}" |
+  gzip -n > "$out/sol-network-linux-$arch.tar.gz"

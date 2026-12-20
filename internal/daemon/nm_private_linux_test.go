@@ -14,8 +14,12 @@ import (
 )
 
 func TestNMActivationDenial(t *testing.T) {
-	for _, msg := range []string{"permission", "uplink", "resolver", "conflict", "1", "timeout"} {
+	for _, msg := range []string{"permission", "managed-permission", "uplink", "resolver", "conflict", "1", "timeout"} {
 		t.Run(msg, func(t *testing.T) {
+			managed := msg == "managed-permission"
+			if managed {
+				msg = "permission"
+			}
 			pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET, 0)
 			if err != nil {
 				t.Fatal(err)
@@ -27,7 +31,7 @@ func TestNMActivationDenial(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := nmRouter{control: c.(*net.UnixConn), done: make(chan struct{})}
+			r := nmRouter{managed: managed, control: c.(*net.UnixConn), done: make(chan struct{})}
 			close(r.done)
 			if msg != "timeout" {
 				if _, err := out.Write([]byte(msg)); err != nil {
@@ -39,7 +43,7 @@ func TestNMActivationDenial(t *testing.T) {
 			if dev != nil || err == nil || r.control != nil {
 				t.Fatal("failed activation retained a session")
 			}
-			if msg == "permission" && !strings.Contains(err.Error(), "denied") {
+			if msg == "permission" && (!strings.Contains(err.Error(), "denied") || strings.Contains(err.Error(), "resolved-client") != managed) {
 				t.Fatal(err)
 			}
 		})

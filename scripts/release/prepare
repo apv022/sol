@@ -29,9 +29,14 @@ else
  grep -Fx "native-code: 'arm64-v8a'" "$root/$r.badging"
 fi
 case $r in
- sol) expected=8;; sol-mobile) expected=3;; raychat) expected=13;; solcrypt) expected=15;; raygent) expected=11;;
+ sol) expected=10;; sol-mobile) expected=3;; raychat) expected=13;; solcrypt) expected=15;; raygent) expected=11;;
 esac
 grep -F "versionName='$v'" "$root/$r.badging"
+if [[ $r == sol ]]; then
+ for arch in amd64 arm64; do
+  (cd sol; bash scripts/release/check-network-package "$d/sol-network-linux-$arch.tar.gz" "$arch" "$v")
+ done
+fi
 cd "$d"
 assets=("android-arm64=$apk" "checksums=SHA256SUMS")
 if [ "$r" != sol-mobile ];then

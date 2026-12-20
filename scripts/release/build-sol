@@ -11,5 +11,6 @@ for target in linux-amd64 linux-arm64 darwin-arm64 darwin-amd64; do
  pids+=("$!")
 done
 for pid in "${pids[@]}"; do wait "$pid"; done
+for arch in amd64 arm64; do bash scripts/release/network-package "$arch" ../dist/sol; done
 sh scripts/build-windows.sh ../dist/sol/sol-windows-amd64.exe
 ls -l ../dist/sol
