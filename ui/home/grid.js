@@ -85,6 +85,7 @@ export function instanceControls(a) {
       ${a.choices.map(c => html`<button data-act="choose-instance" data-app="${a.id}" data-device="${c.device}" aria-pressed="${a.device === c.device}">${c.location} · ${c.status || 'Local'} · ${c.device.slice(0,8)}</button>`)}` : ''}
     <p role="status">${a.version || ''} ${a.status || ''} ${a.progress || ''}</p>
     ${a.device && a.url ? html`<a class="btn" data-location="${a.device || ''}" data-instance-id="${a.id}" href="${a.url}">Open</a>` : ''}
+    ${a.device && a.url && a.fallback ? html`<a class="btn" href="${a.fallback}">Open without DNS</a>` : ''}
     ${a.device && a.device !== 'local' ? html`<button data-act="refresh-instance" data-id="${a.device}">Refresh</button>` : ''}
     ${offer && a.status === 'Online' ? html`<p>Version ${offer.to} briefly interrupts access.</p>
       <button data-act="update-instance" data-app="${a.id}" data-id="${a.device}" data-to="${offer.to}" data-from="${offer.from}" data-channel="${offer.channel}" data-seq="${offer.seq}">Update on ${a.location}</button>` : ''}

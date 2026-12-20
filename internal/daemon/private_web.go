@@ -141,7 +141,31 @@ func (web *privateWeb) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	apphost.SecurityHeaders(w.Header())
 	if r.Host != solnetHomeHost {
-		http.NotFound(w, r)
+		// A cached worker must not answer after a grant or registration is gone.
+		if r.Header.Get("Service-Worker") == "script" || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", apphost.CSP+"; worker-src 'none'")
+		w.Header().Set("Origin-Agent-Cluster", "?1")
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
+		}
+		origin := scheme + r.Host
+		if !apphost.FetchAllowed(r, origin) || r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") != origin {
+			http.Error(w, "cross-origin website request", http.StatusForbidden)
+			return
+		}
+		if app, id, ok := web.sn.appAlias(r.Host); ok {
+			if r.TLS == nil || !d.currentHostedSite(r.Context(), r.Host, id, app) {
+				http.NotFound(w, r)
+				return
+			}
+			d.pairedUIFor(w, r, app, id)
+			return
+		}
+		web.sn.namedWebsite(w, r)
 		return
 	}
 	if r.TLS == nil {
@@ -237,4 +261,25 @@ func serveHomeShell(w http.ResponseWriter, instance string) {
 		return
 	}
 	w.Write(b)
+}
+
+// Validate a direct bookmark as strictly as a launch from the directory.
+// Recheck before serving even shared assets from the named app origin.
+func (d *Daemon) currentHostedSite(ctx context.Context, host, id, app string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	result, err := d.queryPairedApps(ctx, id, nil, true)
+	if err != nil {
+		return false
+	}
+	rows, ok := result.([]hostedApp)
+	if !ok {
+		return false
+	}
+	for _, row := range rows {
+		if row.ID == app && row.Running {
+			return d.reserveSite(host, siteOwner{Device: id, Name: app})
+		}
+	}
+	return false
 }

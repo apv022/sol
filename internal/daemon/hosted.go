@@ -15,6 +15,7 @@ import (
 const hostedPath = "/p/hosted-apps"
 
 type hostedApp struct {
+	Fallback string           `json:"fallback,omitempty"`
 	Offer    *pairedAppChoice `json:"offer,omitempty"`
 	Progress string           `json:"progress,omitempty"`
 	Landing  string           `json:"landing"`

@@ -1,5 +1,6 @@
 # TASKS.md
 ## Local browser origins
+- [ ] Verify registered service and native launcher origins, cookie isolation, alias retirement and direct-port and hashed fallbacks on the release candidate.
 - [ ] Secure Home uses an explicit TLS pair, original host socket, distinct sessions and a credential-free browser check. Verify fallback, lifecycle, browser and platform release gates before publication.
 
 - [x] Subscribe Devices to solnet_exit so the displayed Anchor state follows loss and recovery without a manual status check.

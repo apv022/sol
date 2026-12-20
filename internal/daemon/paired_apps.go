@@ -308,8 +308,15 @@ func (d *Daemon) queryPairedApps(ctx context.Context, target string, c *pairedAp
 			}
 			seen[a.ID] = true
 			rows[i].URL = ""
+			rows[i].Fallback = ""
 			if a.Running {
 				rows[i].URL = strings.TrimSuffix(d.pairedURL(a.ID, target), "/") + a.Landing
+				if sn, _ := d.solnetNow(); sn != nil {
+					if origin := sn.siteURL(siteOwner{Device: target, Name: a.ID}); origin != "" {
+						rows[i].Fallback = rows[i].URL
+						rows[i].URL = origin + a.Landing
+					}
+				}
 			}
 		}
 		return rows, nil
@@ -354,6 +361,23 @@ func (d *Daemon) pairedAppUI(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	for _, device := range d.Devices() {
+		if device.This || websiteDevice(device.ID) != label || !d.listedSibling(device.ID) {
+			continue
+		}
+		d.pairedUIFor(w, r, app, device.ID)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// pairedUIFor uses the full signed device ID. The remote app host enforces
+// the current manifest and paired UI permission on every proxied request.
+func (d *Daemon) pairedUIFor(w http.ResponseWriter, r *http.Request, app, id string) {
+	if !d.listedSibling(id) {
+		http.Error(w, "App host offline or no longer paired", http.StatusServiceUnavailable)
+		return
+	}
 	if d.Host.ServeShared(w, r) {
 		return
 	}
@@ -361,44 +385,41 @@ func (d *Daemon) pairedAppUI(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	for _, device := range d.Devices() {
-		if device.This || websiteDevice(device.ID) != label || !d.listedSibling(device.ID) {
-			continue
-		}
-		ref, err := identity.ParseID(device.ID)
-		if err != nil {
-			break
-		}
-		ss, ok := d.Sessions.Session(ref)
-		if !ok {
-			break
-		}
-		peer := ss.Peer()
-		if peer.Relation != session.Self || !peer.Person.Equal(d.Keyring.Person()) || !peer.Device.Equal(ref) {
-			break
-		}
-		proxy := &httputil.ReverseProxy{
-			Rewrite: func(pr *httputil.ProxyRequest) {
-				pr.Out.URL = &url.URL{Scheme: "http", Host: "peer", Path: pairedAppUIPath + app + pr.In.URL.Path, RawQuery: pr.In.URL.RawQuery}
-				pr.Out.Host = "peer"
-				pr.Out.Header.Del("Cookie")
-				pr.Out.Header.Del("Authorization")
-			},
-			ModifyResponse: func(resp *http.Response) error {
-				if loc := resp.Header.Get("Location"); loc != "" && !appapi.PairedRedirect(r.URL, loc) {
-					return sol.Errorf("forbidden", "unsafe app redirect")
-				}
-				resp.Header.Del("Refresh")
-				resp.Header.Del("Set-Cookie")
-				resp.Header.Del("Content-Security-Policy")
-				return nil
-			},
-			Transport: ss.HTTPClient().Transport,
-		}
-		proxy.ServeHTTP(w, r)
+	ref, err := identity.ParseID(id)
+	if err != nil {
+		http.Error(w, "App host offline or no longer paired", http.StatusServiceUnavailable)
 		return
 	}
-	http.Error(w, "App host offline or no longer paired", http.StatusServiceUnavailable)
+	ss, ok := d.Sessions.Session(ref)
+	if !ok {
+		http.Error(w, "App host offline or no longer paired", http.StatusServiceUnavailable)
+		return
+	}
+	peer := ss.Peer()
+	if peer.Relation != session.Self || !peer.Person.Equal(d.Keyring.Person()) || !peer.Device.Equal(ref) {
+		http.Error(w, "App host offline or no longer paired", http.StatusServiceUnavailable)
+		return
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL = &url.URL{Scheme: "http", Host: "peer", Path: pairedAppUIPath + app + pr.In.URL.Path, RawQuery: pr.In.URL.RawQuery}
+			pr.Out.Host = "peer"
+			pr.Out.Header.Del("Cookie")
+			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Del("Proxy-Authorization")
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if loc := resp.Header.Get("Location"); loc != "" && !appapi.PairedRedirect(r.URL, loc) {
+				return sol.Errorf("forbidden", "unsafe app redirect")
+			}
+			resp.Header.Del("Refresh")
+			resp.Header.Del("Set-Cookie")
+			resp.Header.Del("Content-Security-Policy")
+			return nil
+		},
+		Transport: ss.HTTPClient().Transport,
+	}
+	proxy.ServeHTTP(w, r)
 }
 
 func (d *Daemon) peerAppsChanged(w http.ResponseWriter, r *http.Request) {

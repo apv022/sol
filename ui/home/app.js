@@ -10,7 +10,7 @@ import { solLogo, syncFavicon, watchFavicon } from './brand.js';
 import { createAdmin } from '/admin.js';
 import { instances, instanceControls, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
-import { servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
+import { websiteLinks, servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
 import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -50,6 +50,7 @@ async function load(key) {
     if (n !== loadSeq[key]) return; // a newer load of this key is on its way
     state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
     if (key === 'theme' || key === 'wallpapers') applyTheme();
+    if (key === 'status') refreshSites(v?.solnet);
     if (key === 'devices') for (const d of list(state.devices)) refreshPairedLauncher(d);
     saveCache(); draw();
   } catch (e) { if (e.status !== 401) console.warn('load', key, e.message); }
@@ -743,9 +744,38 @@ function homeView() {
       ${st ? html`<a class="widget" data-var-i="2" href="#/settings"><span class="widget-title">${ic('storage')}Storage</span><span class="widget-body"><span class="widget-value">${st.value}</span><span class="widget-sub">${st.sub}</span></span></a>` : ''}
     </div>
     <div class="home-cols">
-      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}</section>
+      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}${siteTiles()}</section>
       <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">${items.length > preview.length ? `See all (${items.length})` : 'See all'}</a></h2>${preview.length ? preview.map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
     </div></div>`;
+}
+
+// Fetch one directory per active sibling on connection or a pushed change.
+// Never persist live URLs or treat a share as a manifest.
+const siteDirectories = new Map();
+function refreshSites(net, force = false) {
+  const live = new Set();
+  if (net?.enabled) for (const peer of list(net.devices)) {
+    if (peer.this || !peer.online || !peer.reachable) continue;
+    live.add(peer.id);
+    const key = JSON.stringify([peer.host,peer.alias,net.routing,net.resolver]);
+    if (!force && siteDirectories.get(peer.id)?.key === key) continue;
+    const entry = {key};
+    siteDirectories.set(peer.id, entry);
+    admin.solnetServices(peer.id).then(reply => {
+      if (siteDirectories.get(peer.id) !== entry) return;
+      if (reply.state === 'ready') entry.services = list(reply.services);
+      else siteDirectories.delete(peer.id);
+      draw();
+    }).catch(() => { if (siteDirectories.get(peer.id) === entry) siteDirectories.delete(peer.id); });
+  }
+  for (const id of siteDirectories.keys()) if (!live.has(id)) siteDirectories.delete(id);
+}
+function siteTiles() {
+  const links = websiteLinks(state.status?.solnet, siteDirectories);
+  return links.length ? html`<section aria-label="Shared websites"><h3>Shared websites</h3>
+    <div class="app-grid">${links.map(site => html`<a class="app" rel="noopener noreferrer" href="${site.url}">
+      <sol-app-icon glyph="globe" hue="205"></sol-app-icon><span>${site.name} · ${site.device}</span>
+    </a>`)}</div></section>` : '';
 }
 
 // Last discovered private launcher entries stay visible while a host is offline.
@@ -843,7 +873,7 @@ function appsView() {
   const apps = launcherApps(), web = uiApps();
   // Android app only: pin an app to the phone's home screen (window.SolAndroid, android/README.md).
   const pin = window.SolAndroid?.addToHomeScreen && web.length ? html`<section class="section"><div class="list">${web.map((a) => html`<button type="button" data-item data-act="pin-app" data-id="${a.id}" data-name="${a.name}">${ic('plus')}Add ${a.name} to home screen</button>`)}</div></section>` : '';
-  return html`<div class="page">${pageHead('Apps')}${apps.length ? html`<div class="app-grid in-page">${apps.map((a, i) => appTile(a, i))}</div>` : html`<div class="empty"><h3>No apps yet</h3><p>Apps you install show up here.</p></div>`}${apps.map(instanceControls)}${appHostView()}${window.SolAndroid?.editShortcuts ? html`<button type="button" data-act="edit-shortcuts">Long-press shortcuts</button><button type="button" data-act="revoke-device">Revoke microphone, photo backup and file access</button>` : ''}${pin}${appDirectoryView()}</div>`;
+  return html`<div class="page">${pageHead('Apps')}${apps.length ? html`<div class="app-grid in-page">${apps.map((a, i) => appTile(a, i))}</div>` : html`<div class="empty"><h3>No apps yet</h3><p>Apps you install show up here.</p></div>`}${siteTiles()}${apps.map(instanceControls)}${appHostView()}${window.SolAndroid?.editShortcuts ? html`<button type="button" data-act="edit-shortcuts">Long-press shortcuts</button><button type="button" data-act="revoke-device">Revoke microphone, photo backup and file access</button>` : ''}${pin}${appDirectoryView()}</div>`;
 }
 
 const NAV = [['home', 'Home', 'home', '#/'], ['people', 'People', 'people', '#/people'], ['devices', 'Devices', 'device', '#/devices'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['sharing', 'Sharing', 'share', '#/sharing'], ['settings', 'Settings', 'settings', '#/settings']];
@@ -1209,7 +1239,7 @@ function connect() {
     }
     if (type === 'solnet_exit') { exitStatus = null; load('status'); }
     if (type === 'session') load('devices');
-    if (type === 'solnet-services' && directory) showServices(directory.id);
+    if (type === 'solnet-services') { refreshSites(state.status?.solnet, true); if (directory) showServices(directory.id); }
     for (const k of EVENT_KEYS[type] || []) load(k);
     if (type === 'theme') { load('themes'); swapThemeCss(); }
     if (type === 'inbox' || type === 'person') { /* counts live in the same state */ }

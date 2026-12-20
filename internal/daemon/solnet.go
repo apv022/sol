@@ -83,6 +83,7 @@ type solnetDevice struct {
 // devices.
 type solnetService struct {
 	LocalSite string `json:"local_site,omitempty"`
+	Site      string `json:"site,omitempty"`
 	Contacts  bool   `json:"contacts,omitempty"`
 	HTTP      bool   `json:"http"`
 	Name      string `json:"name"`
@@ -1026,9 +1027,11 @@ func (d *Daemon) readDirectory(ctx context.Context, id string) serviceDirectory 
 	out := parseDirectory(data)
 	for i, s := range out.Services {
 		// Never accept the wire's suggestion of a local browser destination.
+		out.Services[i].Site = ""
 		out.Services[i].LocalSite = ""
 		if s.HTTP && siblingBrowserEnabled() {
 			out.Services[i].LocalSite = websiteLabel(id, s)
+			out.Services[i].Site = sn.siteURL(siteOwner{Device: id, Name: s.Name, Port: s.Port})
 		}
 	}
 	return out

@@ -329,7 +329,7 @@ test('Sol marks inherit the existing tint in either scheme or with a custom acce
   } finally { frame.remove(); }
 });
 
-import { servicePanel } from '../solnet.js';
+import { websiteLinks, servicePanel } from '../solnet.js';
 import { render } from '/sol.js';
 
 test('Devices → Services opens only verified HTTP addresses on routed desktop and phone', () => {
@@ -415,8 +415,19 @@ test('Services uses a signed short alias, a private default and a guarded remove
   assert.ok(box.textContent.includes('My devices'));
   net.resolver = 'systemd-resolved';
   svc.local_site = 'a'.repeat(56);
+  svc.site = 'https://git.homelab.sol';
   paint();
-  assert.equal(box.querySelector('a').href, 'http://git.homelab.sol/');
+  assert.equal(box.querySelector('a').href, 'https://git.homelab.sol/');
+  const dirs = new Map([['dev',{services:[svc]}]]);
+  assert.equal(websiteLinks(net,dirs)[0].url,'https://git.homelab.sol/');
+  assert.ok(box.querySelector('a[href="http://homelab.sol:3690/"]'));
+  svc.site = 'http://git.homelab.sol';
+  assert.ok(websiteLinks(net,dirs)[0].url.includes('.solnet.localhost:'));
+  svc.site = 'https://false.example';
+  assert.ok(websiteLinks(net,dirs)[0].url.includes('.solnet.localhost:'));
+  svc.site = 'https://git.homelab.sol';
+  assert.equal(websiteLinks(net,dirs)[0].url,'https://git.homelab.sol/');
+  assert.equal(websiteLinks({...net,enabled:false},dirs).length,0);
   const fallback = () => [...box.querySelectorAll('a')].find(a => a.textContent === 'Open without DNS');
   assert.equal(fallback().href, 'http://web.' + svc.local_site + '.solnet.localhost:' + location.port + '/');
   for (const invalid of ['x.invalid', '', 'a'.repeat(57)]) {

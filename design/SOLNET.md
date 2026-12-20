@@ -194,8 +194,17 @@ With system routing enabled, Linux can open
 `http://git.homelab.sol/` without a port. The latter needs a paired device named
 Homelab and a shared HTTP service named git. DNS routes syntactically valid service
 names on listed peers to the host-only landing page. A DNS answer grants no access.
-The page checks the live directory and redirects only the root GET or HEAD to the
-device and registration specific browser origin. Existing port links still work.
+The gateway checks the current same-person session and exact live HTTP
+registration for every request, forwarding to that port on the paired device.
+It keeps the alias in the address bar and scopes server-set cookies to that
+registration. Existing direct ports and isolated localhost links remain usable.
+A site expecting JavaScript to read its server-set cookie by name should use
+the isolated localhost fallback. Portless launcher entries require a certificate covering the exact alias.
+Uncovered sites keep their isolated localhost and direct-port links.
+Native launchers use the separate `<id>.apps.<device>.sol` namespace only with
+TLS and current paired UI permission. A share never confers app permissions.
+The local `solnet-sites.json` permanently binds each name to its full device,
+app or service ID and port. A conflict falls back to the longer name or localhost.
 
 If resolved is inactive and the OS already uses a local dnsmasq instance, copy
 the exact `server=/sol/<resolver IPv6>` rule from Devices → System routing into

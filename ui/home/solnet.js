@@ -27,19 +27,41 @@ function serviceAddress(net, device, service) {
   const system = net.routing === 'system';
   // Same isolated origin and live registration checks as user mode.
   // Never construct a fallback from the advertised host or an arbitrary URL.
+  const uiPort = location.origin === 'https://home.sol' ? net.ui_port : Number(location.port);
   const local = device.reachable && service.http === true && /^[0-9a-f]{56}$/.test(service.local_site) &&
-    ['localhost', '127.0.0.1'].includes(location.hostname) && location.port
-    ? 'http://web.' + service.local_site + '.solnet.localhost:' + location.port + '/' : '';
+    (location.origin === 'https://home.sol' || ['localhost', '127.0.0.1'].includes(location.hostname)) && Number.isInteger(uiPort) && uiPort > 0 && uiPort <= 65535
+    ? 'http://web.' + service.local_site + '.solnet.localhost:' + uiPort + '/' : '';
   const target = system && !namesConfigured(net) ? literal(net, device) : (device.alias === host.slice(0, -21) + '.sol' ? device.alias : host);
   if (system && net.resolver === 'systemd-resolved' && device.reachable && service.http === true &&
       /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(service.name) && /^[0-9a-f]{56}$/.test(service.local_site)) {
-    const address = service.name + '.' + target;
-    return {address, url: 'http://' + address + '/', fallback: local};
+    const direct = 'http://' + target + ':' + port + '/';
+    for (const deviceName of [target, host]) {
+      const address = service.name + '.' + deviceName;
+      if (service.site === 'https://' + address)
+        return {address, url: service.site + '/', fallback: local, direct};
+    }
+    // A retired or ambiguous name must not be reconstructed in the UI.
+    if (local) return {address: target + ':' + port, url: local, direct};
   }
   const address = (target || host) + ':' + port;
   if (net.routing === 'user') return { address, url: local };
   return { address, url: target && service.http === true && device.reachable && system ? 'http://' + address + '/' : '',
     fallback: system ? local : '' };
+}
+
+// A shared port is a website, never a native app or a location choice.
+export function websiteLinks(net, directories) {
+  if (!net?.enabled) return [];
+  const links = [];
+  for (const device of list(net.devices)) {
+    if (device.this || !device.online || !device.reachable) continue;
+    for (const service of list(directories.get(device.id)?.services)) {
+      if (!service.http || !/^[0-9a-f]{56}$/.test(service.local_site)) continue;
+      const link = serviceAddress(net, device, service);
+      if (link?.url) links.push({...link, name:service.name, device:device.name});
+    }
+  }
+  return links;
 }
 
 export function servicePanel(device, net, directory) {
@@ -62,7 +84,7 @@ export function servicePanel(device, net, directory) {
   const hint = !peer.reachable ? 'Connected to Sol, but the Solnet route is unavailable.'
     : net.routing !== 'system' ? services.some((s) => s.local_site) ? 'Open here without changing network settings.' : 'Enable system routing to open websites.'
     : !namesConfigured(net) ? 'Sol could not confirm split DNS. Links use private IPv6.'
-    : 'Named links redirect to an isolated site on this device. Open without DNS goes there directly.';
+    : 'Each named site has its own address. Use the port or open without DNS if your browser cannot reach it.';
   return html`${add}<div data-item><span class="grow">Registered on ${device.name}<span class="row-sub">Apps may be stopped. ${hint} ${net.system_error || ''}</span>
       ${net.routing === 'user' && services.some((s) => s.http && !s.local_site) ? html`<button type="button" data-route-setup>Enable system routing</button>` : ''}</span></div>
     ${services.map((s) => serviceRow(peer, net, s, directory.manage))}`;
@@ -78,6 +100,7 @@ export function serviceRow(device, net, s, manage, audience) {
     <span class="row-sub wraps">${device.name} · ${audience || (s.contacts ? 'My devices + contacts' : 'My devices')} · ${local && !net?.enabled ? 'Solnet off' : 'Registered'}</span>
     <span class="row-sub wraps"><code>${link.address}</code></span></span>
     ${link.url ? html`<a class="btn tinted" rel="noopener noreferrer" target="_blank" href="${link.url}">Open</a>` : ''}
+    ${link.direct ? html`<a class="btn" rel="noopener noreferrer" target="_blank" href="${link.direct}">Open on port ${s.port}</a>` : ''}
     ${link.fallback ? html`<a class="btn" rel="noopener noreferrer" target="_blank" href="${link.fallback}">Open without DNS</a>` : ''}
     <button type="button" data-copy-solnet="${link.address}">Copy address</button>
     ${manage && !s.contacts ? html`<button type="button" class="danger" data-act="rm-service" data-device="${device.id}" data-id="${s.name}">Stop sharing</button>` : ''}</div>`;
@@ -87,7 +110,7 @@ export function serviceRow(device, net, s, manage, audience) {
 // OS approval stays in the user's terminal.
 export function routingControls(net, busy = false, feedback = '') {
   const active = net.routing === 'system' && net.interface === 'sol0';
-  if (!net.enabled || !net.system || (net.authorization !== 'sudo' && net.dns_action !== 'sudo')) return html``;
+  if (location.origin === 'https://home.sol' || !net.enabled || !net.system || (net.authorization !== 'sudo' && net.dns_action !== 'sudo')) return html``;
   const command = 'sol network-setup --sudo';
   const configured = active && net.resolver === 'systemd-resolved';
   return html`<div data-item class="wrap">

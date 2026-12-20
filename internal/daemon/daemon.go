@@ -404,6 +404,7 @@ type Daemon struct {
 	accessMu   sync.Mutex    // serializes refreshAccess
 	lastAccess string        // the client-auth set last published, joined
 
+	siteMu   sync.Mutex    // serializes persistent browser origin reservations
 	snMu     sync.Mutex    // guards sn and snErr; serializes solnetApply
 	sn       *solnetNet    // the running Solnet (nil: off)
 	snErr    string        // why Solnet did not start

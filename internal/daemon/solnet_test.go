@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -123,5 +125,32 @@ func TestDirectoryRequestFailure(t *testing.T) {
 				t.Fatalf("got %+v, want %s with no services or permission", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPersistentSiteOwner(t *testing.T) {
+	dir := t.TempDir()
+	const host = "studio.lab.sol"
+	original := siteOwner{Device: "peer", Name: "studio", Port: 8899}
+	if !(&Daemon{dir: dir}).reserveSite(host, original) {
+		t.Fatal("first reservation")
+	}
+	d := &Daemon{dir: dir}
+	if !d.reserveSite(host, original) {
+		t.Fatal("lost reservation")
+	}
+	for _, other := range []siteOwner{{"new", "studio", 8899}, {"peer", "renamed", 8899}, {"peer", "studio", 9090}, {"peer", "studio", 0}} {
+		if d.reserveSite(host, other) {
+			t.Fatalf("origin transferred to %+v", other)
+		}
+	}
+	if !d.reserveSite("studio.apps.lab.sol", siteOwner{"peer", "studio", 0}) {
+		t.Fatal("app namespace")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "solnet-sites.json"), []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if d.reserveSite(host, original) {
+		t.Fatal("ignored corrupt ledger")
 	}
 }
