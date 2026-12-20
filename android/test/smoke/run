@@ -48,7 +48,7 @@ for state in denied selected revoked; do
   grep -F "passed=$state" "$TC/access"
 done
 adb reverse tcp:7777 tcp:7777
-sed '/if err := sold.Init(dir, o)/i\ if o.Device=="Laptop" { o.Config.UI = "127.0.0.1:7777" }' internal/e2e/channels_test.go >"$TC/channels_test.go"
+sed '/if err := sold.Init(dir, o)/i\ if o.Device=="Build" {o.Config.UI="127.0.0.1:17721"}; if o.Device=="Homelab" {o.Config.UI="127.0.0.1:17722"}; if o.Device=="Laptop" { o.Config.UI = "127.0.0.1:7777" }' internal/e2e/channels_test.go >"$TC/channels_test.go"
 sed '/browser("browse")/a\ return' internal/e2e/gitbox_test.go >"$TC/gitbox_test.go"
 printf '{"Replace":{"%s/internal/e2e/channels_test.go":"%s/channels_test.go","%s/internal/e2e/gitbox_test.go":"%s/gitbox_test.go"}}' "$PWD" "$TC" "$PWD" "$TC" >"$TC/overlay.json"
 go test -count=1 -timeout 6m -v -overlay "$TC/overlay.json" -run '^TestHostedGitbox$' ./internal/e2e
