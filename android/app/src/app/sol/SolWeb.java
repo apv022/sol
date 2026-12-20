@@ -290,6 +290,12 @@ final class SolWeb {
             @Override
             public boolean onJsPrompt(WebView v, String url, String message, String data, android.webkit.JsPromptResult result) {
                 // Unlike JavascriptInterface, WebChromeClient supplies the calling frame URL.
+                if ("sol.anchor.v1".equals(message)) {
+                    boolean ok = AnchorRequest.allowed(HOME, url, v.getUrl(), data);
+                    result.confirm(ok ? "queued" : "denied");
+                    if (ok) confirmAnchor(data, navigation);
+                    return true;
+                }
                 if (!"sol.share-file.v1".equals(message)) return false;
                 String id = DeviceAccess.app(url, NodeService.PORT);
                 boolean accepted = false;
@@ -693,6 +699,54 @@ final class SolWeb {
             return;
         }
         app.startService(new Intent(app, SolnetVpn.class).setAction(SolnetVpn.ACTION_START));
+    }
+
+    // Only the shell can provide local exit consent. Never forward arbitrary action arguments.
+    private void confirmAnchor(String request, int generation) {
+        android.content.Context app = act.getApplicationContext();
+        boolean on = request.startsWith("on:");
+        String id = on ? request.substring(3) : "";
+        new Thread(() -> {
+            String label = "";
+            if (on) {
+                String[] list = NodeService.cli2(app,"do","sol.devices.list","--json");
+                try {
+                    org.json.JSONArray devices = new org.json.JSONArray(list[1]);
+                    for (int i=0; i<devices.length(); i++) {
+                        org.json.JSONObject device = devices.getJSONObject(i);
+                        if (id.equals(device.optString("id")) && device.optBoolean("anchor")
+                                && device.optBoolean("online") && !device.optBoolean("this"))
+                            label = device.getString("name");
+                    }
+                } catch (org.json.JSONException ignored) { }
+                if (!"0".equals(list[0]) || label.isEmpty()) {
+                    solnetVpnChanged(false,"Anchor is unavailable");
+                    return;
+                }
+            }
+            String name = label;
+            act.runOnUiThread(() -> {
+                if (web==null || navigation!=generation || !AnchorRequest.devices(HOME,web.getUrl())) return;
+                if (on && android.net.VpnService.prepare(act)!=null) {
+                    solnetVpnChanged(false,"Allow Sol’s VPN using System routing first.");
+                    return;
+                }
+                new android.app.AlertDialog.Builder(act)
+                    .setTitle(on ? "Route internet through " + name + "?" : "Turn off Internet via Anchor?")
+                    .setMessage(on ? "Other apps’ public IPv4, IPv6 and DNS will go through this Anchor. Its home network stays closed. If it disconnects, traffic is blocked while Sol’s VPN is running. Sol itself uses the underlying network. Android can stop the VPN."
+                        : "Apps will use this network directly again.")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton(on ? "Route through Anchor" : "Turn off",(dialog,which) -> {
+                        if (web==null || navigation!=generation || !AnchorRequest.devices(HOME,web.getUrl())) return;
+                        new Thread(() -> {
+                            String[] result = on
+                                ? NodeService.cli2(app,"do","sol.solnet.exit","--operation","on","--device",id,"--json")
+                                : NodeService.cli2(app,"do","sol.solnet.exit","--operation","off","--json");
+                            solnetVpnChanged(on,"0".equals(result[0]) ? "" : result[1]);
+                        }, "anchor-route").start();
+                    }).show();
+            });
+        },"anchor-consent").start();
     }
 
     /** Tells the page how the Solnet VPN switch went. */

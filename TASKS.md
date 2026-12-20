@@ -1,4 +1,10 @@
 # TASKS.md
+## Internet via Anchor
+- [x] Integrate the controller, WireGuard transport and per-client subnet grants from dotpass. Keep the private foreground helper separate. No new system privileges at install.
+- [x] Require local routing consent, current signed Anchor role and an explicit grant. Android Devices confirms changes natively. Keep the existing admin HTTP checks.
+- [x] Capture the Linux switch boundary, hold the Anchor through the first handover probes and observe recovery independently. Reject missing results, failed assertions and competing routes.
+- [ ] Physical carrier handover, always-on lockdown and real-device testing remain outside the Dev emulator scope.
+
 ## Android Photos
 - [x] Keep existing receipts, select multiple albums and offer all accessible media with separate consent. Save new originals directly under Photos with capture time or Undated and the full content hash. Require Photos backup format 2 before importing.
 
@@ -15,7 +21,6 @@
 - [x] Adapt dotpass e56062c private routing and TCP DNS to the current main. Keep WireGuard, the fixed foreground helper and resolvectl. Vendored dnsmessage handles DNS messages. No new privileged service, D-Bus client, web proxy or exit protocol.
 - [x] Disposable Android 34 emulator, Devices screen and real VPN consent. Solnet Off removed routing and On established a fresh interface. Verified local and public lookups, no resolvers on Wi-Fi loss, restored public DNS and explicit VPN Off. No physical phone or cellular handover claim.
 - [x] Disposable Linux VM with systemd-resolved, home.sol AAAA on sol0 and route rollback. No host routing changes.
-- [ ] Keep Anchor lab-only. The separate dotpass VM passed 40/42 checks twice including LAN offer, request, grant and withdrawal and Off rollback. E03 captured multicast before Active and L40 mixed tunneled successes with temporary failures. The harness returned zero despite failed assertions. Require a clean run and a least-privilege design before shipping. No Android exit routing.
 
 
 ## Retained private app history

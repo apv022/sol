@@ -155,7 +155,9 @@ func contains(list []string, s string) bool {
 }
 
 // ignoredPrefixes name interfaces whose changes don't move this machine between networks.
-var ignoredPrefixes = []string{"lo", "veth", "docker", "br-", "virbr", "cni", "flannel"}
+// "sole" and "solx" are Sol's own exit tunnels (client and Anchor): bringing one up must not
+// make Sol re-check, and so tear down, the session the tunnel rides on.
+var ignoredPrefixes = []string{"lo", "veth", "docker", "br-", "virbr", "cni", "flannel", "sole", "solx"}
 
 // Ignored reports whether changes on interface name are noise.
 func Ignored(name string) bool {

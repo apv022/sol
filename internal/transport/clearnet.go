@@ -132,7 +132,7 @@ func (c *Clearnet) Handles(addr string) bool {
 
 // Dial opens a direct TCP connection.
 func (c *Clearnet) Dial(ctx context.Context, addr string) (net.Conn, error) {
-	d := net.Dialer{KeepAliveConfig: peerKeepAlive}
+	d := net.Dialer{KeepAliveConfig: peerKeepAlive, Control: markSocket}
 	return d.DialContext(ctx, "tcp", addr)
 }
 

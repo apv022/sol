@@ -162,3 +162,34 @@ func TestAddressSignatureChanged(t *testing.T) {
 		t.Fatalf("an unreadable state changed the baseline to %q", last)
 	}
 }
+
+// TestExitTunnelLinksIgnored: Sol's own exit tunnels coming and going (sole0 on a client, solxN
+// on an Anchor) are not network changes, also when the deleted link can't be looked up.
+func TestExitTunnelLinksIgnored(t *testing.T) {
+	msg := func(typ uint16, name string) syscall.NetlinkMessage {
+		data := make([]byte, syscall.SizeofIfInfomsg)
+		binary.NativeEndian.PutUint32(data[4:8], 0x7ffffff0) // no such interface
+		attr := make([]byte, syscall.SizeofRtAttr, syscall.SizeofRtAttr+len(name)+4)
+		attr = append(attr, name...)
+		attr = append(attr, 0)
+		binary.NativeEndian.PutUint16(attr[0:2], uint16(len(attr)))
+		binary.NativeEndian.PutUint16(attr[2:4], syscall.IFLA_IFNAME)
+		for len(attr)%4 != 0 {
+			attr = append(attr, 0)
+		}
+		return syscall.NetlinkMessage{Header: syscall.NlMsghdr{Type: typ}, Data: append(data, attr...)}
+	}
+	for _, name := range []string{"sole0", "solx3"} {
+		for _, typ := range []uint16{syscall.RTM_NEWLINK, syscall.RTM_DELLINK} {
+			if r := relevant(msg(typ, name)); r != "" {
+				t.Errorf("%s %d counted as %q", name, typ, r)
+			}
+		}
+	}
+	if relevant(msg(syscall.RTM_DELLINK, "wlan0")) == "" {
+		t.Error("a real interface going away was ignored")
+	}
+	if relevant(msg(syscall.RTM_DELLINK, "")) == "" {
+		t.Error("a nameless deleted link was ignored")
+	}
+}

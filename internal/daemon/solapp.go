@@ -305,7 +305,7 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		}
 		res = map[string]any{"dry_run": c.DryRun, "change": change}
 	case "sol.solnet.exit":
-		if res, err = d.changeExit(ctx, args["operation"], args["device"], c.DryRun); err != nil {
+		if res, err = d.changeExit(ctx, args, c.DryRun); err != nil {
 			return nil, true, err
 		}
 	case "sol.solnet.set":

@@ -249,6 +249,9 @@ func (s *Session) Retired() <-chan struct{} { return s.retired }
 
 func (s *Session) retire() { s.retireOnce.Do(func() { close(s.retired) }) }
 
+// Anonymous reports whether the session runs over an anonymous transport (Tor, I2P).
+func (s *Session) Anonymous() bool { return s.anon }
+
 // Alive reports whether the session is still up.
 func (s *Session) Alive() bool { return s.mux.Err() == nil }
 

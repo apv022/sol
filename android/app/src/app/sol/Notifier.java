@@ -130,7 +130,7 @@ final class Notifier {
         } else if ("inbox".equals(type) && data != null) {
             item(data, false);
         } else if ("solnet_vpn".equals(type)) {
-            SolnetVpn.nodeReady(svc);
+            SolnetVpn.wishChanged(svc);
         } else if ("nearby".equals(type) && data != null) {
             svc.wifiDirect.onNearby(data); // the Wi-Fi Direct switch, from any device or agent
             svc.ble.onNearby(data); // and the Bluetooth LE one

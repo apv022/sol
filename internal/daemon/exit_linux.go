@@ -1,526 +1,685 @@
-//go:build linux && sol_exit_lab
+//go:build linux
 
 package daemon
 
+// Linux OS layers for Internet via Anchor. Both need CAP_NET_ADMIN in the daemon (root, or a
+// legacy install with the file capability); without it the exit reports itself unavailable.
+//
+// Client (borrowed patterns, re-implemented; no code copied):
+//   - wg-quick: a dedicated routing table with only "default dev sole0", selected by
+//     "not fwmark M lookup T", so Sol's own marked sockets keep using the main table;
+//     connmark save/restore of M plus src_valid_mark so strict reverse-path filtering accepts
+//     the replies of marked connections; and a raw prerouting drop of packets for the tunnel
+//     address that did not come from the tunnel.
+//   - Tailscale's exit node: the default route is not split with suppress_prefixlength, so
+//     routes a network pushes into the main table (DHCP option 121, "TunnelVision") cannot
+//     steal traffic; LAN destinations go to the Anchor too (which drops them) unless the
+//     owner granted home subnets. Only the private Solnet /48 keeps the main table (sol0).
+//   - Mullvad-style kill switch: an nftables output chain with policy drop that admits only
+//     loopback, marked Sol sockets, the exit device, the Solnet /48 on sol0, and the link
+//     recovery a network change needs (IPv6 neighbour discovery, DHCPv4/DHCPv6). The table
+//     outlives the process; routes vanish with the TUN, so a crash leaves traffic blocked.
+//   - DNS: every port-53 query that is not loopback, Solnet or Sol's own is DNATed to the
+//     Anchor's tunnel resolver. resolv.conf is never edited, so a network change (a new
+//     resolv.conf) keeps working and Off has nothing to restore there.
+//
+// Off deletes exactly what Guard/Open/Switch added (table inet sol_exit, rules 21320/21321,
+// table 21327, sole0) and puts back src_valid_mark's previous value.
+//
+// Anchor: per client a TUN solxN with its own nftables table: anti-spoofing in raw prerouting,
+// DNS redirected to the forwarder, input from the tunnel limited to DNS and ping, forwarding
+// only to the uplinks (interfaces of the default routes) and never to private, link-local,
+// multicast or the Anchor's own addresses and on-link prefixes, no new connection towards the
+// client, and masquerading scoped to that TUN. IP forwarding must already be on: Sol does not
+// change the host's forwarding sysctls (as Tailscale asks the owner to enable them).
+
 import (
-	"context"
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
+	"syscall"
 
-	"github.com/apv022/sol/internal/identity"
-	"github.com/apv022/sol/internal/session"
+	"github.com/apv022/sol/internal/fsutil"
 	"github.com/apv022/sol/internal/transport"
-	"github.com/apv022/sol/sdk/go/sol"
-	"golang.zx2c4.com/wireguard/device"
+	"golang.zx2c4.com/wireguard/tun"
 )
 
-const exitPathHTTP = "/p/solnet/exit"
+const (
+	exitClientIf   = "sole0"
+	exitTable      = 21327 // 0x534f
+	exitPrefSolnet = 21320
+	exitPrefExit   = 21321
+	exitNftTable   = "sol_exit"
+	exitAnchorIf   = "solx"
+	exitRestore    = "exit-restore.json"
+	exitValidMark  = "/proc/sys/net/ipv4/conf/all/src_valid_mark"
+)
 
-type exitState struct {
-	sync.Mutex
-	offering     bool // local, volatile consent, distinct from the signed Anchor role
-	grant        exitGrant
-	grantSession *session.Session
-	grantSeq     uint64
-	expires      time.Time
-	peer         string
-	selected     string
-	dev          *device.Device
-	stream       net.Conn
-	tx           *exitTransaction
-	serving      bool
+func newExitClientOS(d *Daemon) ExitClientOS {
+	if androidShell() {
+		if androidExitClient != nil {
+			return androidExitClient(d)
+		}
+		return exitUnavailable("the Android exit client is not built yet")
+	}
+	return &linuxExitClient{dir: d.dir}
 }
 
-func exitActions() []sol.ActionSpec {
-	return []sol.ActionSpec{{Name: "sol.solnet.exit", Effect: sol.EffectDestructive, Approval: sol.ApprovalAgents, Description: "Disposable Linux network only. Enable this Anchor locally, grant one paired device, turn on through a chosen Anchor, show status or explicitly turn off", Input: &sol.Schema{Type: "object", Required: []string{"operation"}, Properties: map[string]*sol.Schema{
-		"operation": {Type: "string", Enum: enumOf([]string{"enable", "grant", "on", "reconnect", "off", "status"})}, "device": {Type: "string"},
-	}}}}
+func newExitAnchorOS(d *Daemon) ExitAnchorOS {
+	if androidShell() {
+		return exitUnavailable("a phone cannot be an exit")
+	}
+	return &linuxExitAnchor{dir: d.dir}
 }
-func (d *Daemon) registerExit(m *http.ServeMux) { m.HandleFunc("GET "+exitPathHTTP, d.acceptExit) }
 
-// Never run this adapter in the host network or outside the synthetic lab.
-func labNamespace() bool {
-	a, e := os.Readlink("/proc/self/ns/net")
-	b, f := os.Readlink("/proc/1/ns/net")
-	return e == nil && f == nil && a != b && os.Geteuid() == 0 && os.Getenv("SOL_EXIT_DISPOSABLE") == "1"
+// exitStartPlatform marks Sol's peer sockets from the start when this process may: a socket
+// opened before the exit came on must already bypass it.
+func exitStartPlatform(c ExitClientOS, _ ExitAnchorOS) {
+	if _, ok := c.(*linuxExitClient); ok && exitCapable() {
+		transport.EnableExitBypassMark()
+	}
 }
-func labGuard() (bool, error) {
-	out, err := exec.Command("nft", "list", "tables").Output()
+
+// exitCapable reports whether this process holds CAP_NET_ADMIN in its effective set.
+func exitCapable() bool {
+	if os.Geteuid() == 0 {
+		return true
+	}
+	b, err := os.ReadFile("/proc/self/status")
 	if err != nil {
-		return false, fmt.Errorf("check exit guard: %w", err)
+		return false
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.TrimSpace(line) == "table inet sol_guard" {
-			if err := exec.Command("nft", "list", "chain", "inet", "sol_guard", "sol_capture").Run(); err != nil {
-				return false, fmt.Errorf("unrecognized exit guard: %w", err)
-			}
-			return true, nil
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "CapEff:"); ok {
+			n, err := strconv.ParseUint(strings.TrimSpace(v), 16, 64)
+			return err == nil && n&(1<<capNetAdmin) != 0
 		}
 	}
-	return false, nil
-}
-func (x *exitState) closeTunnel() {
-	if x.stream != nil {
-		x.stream.Close()
-		x.stream = nil
-	}
-	if x.dev != nil {
-		x.dev.Close()
-		x.dev = nil
-	}
-	x.peer = ""
-	if x.serving {
-		if exec.Command("nft", "delete", "table", "inet", "sol_transit").Run() == nil {
-			x.serving = false
-		}
-	}
+	return false
 }
 
-func (d *Daemon) changeExit(ctx context.Context, op, id string, dry bool) (any, error) {
-	if !labNamespace() {
-		return nil, sol.Errorf("forbidden", "requires the disposable exit network")
+func exitPlatformReason() string {
+	if !exitCapable() {
+		return "Sol needs the network administration capability (CAP_NET_ADMIN) to route through an exit"
 	}
-	x := &d.exit
-	x.Lock()
-	defer x.Unlock()
-	if x.grant.Enabled {
-		b, err := d.Keyring.Bundle()
-		if err != nil || b.Devices.Seq != x.grantSeq || !time.Now().Before(x.expires) || !x.grantSession.Alive() {
-			x.grantSession = nil
-			x.grant = exitGrant{}
+	for _, t := range []string{"ip", "nft"} {
+		if _, err := lookTool(t); err != nil {
+			return t + " is not installed"
 		}
 	}
-	status := func() (any, error) {
-		guard, err := labGuard()
-		if err != nil {
-			return nil, err
-		}
-		mode := "off"
-		if x.offering {
-			mode = "ready"
-		}
-		if guard {
-			mode = "blocked"
-		}
-		if x.grant.Enabled {
-			mode = "granted"
-		}
-		result := map[string]any{"offering": x.offering, "peer": x.peer, "grant": x.grant.ClientID, "guard": guard}
-		if x.grant.Enabled {
-			result["expires"] = x.expires
-		}
-		if x.serving {
-			mode = "cleanup_required"
-		}
-		if x.dev != nil {
-			mode = "configured"
-			if x.serving {
-				mode = "serving"
-			} else if !guard {
-				mode = "guard_missing"
-			}
-			// Do not expose the IPC response, which also contains key material.
-			result["handshake"] = "unknown"
-			if state, e := x.dev.IpcGet(); e == nil {
-				result["handshake"] = exitHandshake(state, time.Now())
-			}
-		}
-		result["mode"] = mode
-		result["selected"] = x.selected
-		return result, nil
+	if _, err := os.Stat("/dev/net/tun"); err != nil {
+		return "the kernel has no TUN device"
 	}
-	switch op {
-	case "status":
-		return status()
-	case "enable":
-		if id != "" || !d.Keyring.IsAdmin() {
-			return nil, errExitUnauthorized
-		}
-		b, e := d.Keyring.Bundle()
-		if e != nil {
-			return nil, e
-		}
-		me, ok := b.Devices.Find(d.Keyring.DevicePublic())
-		if !ok || !me.Anchor() {
-			return nil, errExitUnauthorized
-		}
-		guard, e := labGuard()
-		if e != nil {
-			return nil, e
-		}
-		if guard || x.dev != nil || x.tx != nil || x.serving {
-			return nil, sol.Errorf("conflict", "switch Off first")
-		}
-		if _, e = transitPolicy(); e != nil {
-			return nil, e
-		}
-		if dry {
-			return map[string]bool{"dry_run": true}, nil
-		}
-		x.offering = true
-		return status()
-	case "off":
-		if dry {
-			return map[string]bool{"dry_run": true}, nil
-		}
-		x.offering = false
-		x.grantSession = nil
-		x.grant = exitGrant{}
-		if x.tx == nil {
-			x.closeTunnel()
-		}
-		if x.serving {
-			return nil, fmt.Errorf("exit forwarding cleanup failed, retry Off")
-		}
-		guard, err := labGuard()
-		if err != nil {
-			return nil, err
-		}
-		if guard && (x.tx == nil || !x.tx.guarded) {
-			x.tx = newExitTransaction(&labPlatform{x: x}, true)
-		}
-		if x.tx != nil {
-			if err := x.tx.disable(); err != nil {
-				return nil, err
-			}
-			x.tx = nil
-		}
-		x.selected = ""
-		return status()
-	}
-	ref, err := identity.ParseID(id)
-	if err != nil || identity.ID(ref) != id || !d.listedSibling(id) || id == d.DeviceID() {
-		return nil, errExitUnauthorized
-	}
-	ss, ok := d.Sessions.Session(ref)
-	if !ok || ss.Peer().Relation != session.Self || !ss.Peer().Person.Equal(d.Keyring.Person()) {
-		return nil, errExitUnauthorized
-	}
-	guard, err := labGuard()
-	if err != nil {
-		return nil, err
-	}
-	retry := op == "reconnect" && guard && x.selected == id && x.tx != nil && x.tx.guarded
-	if x.serving || x.dev != nil || x.grant.Enabled || (guard && !retry) || (op == "reconnect" && !retry) {
-		return nil, sol.Errorf("conflict", "switch Off before a new selection")
-	}
-	if (op == "grant") != x.offering {
-		return nil, errExitUnauthorized
-	}
-	if op == "grant" {
-		if _, err := transitPolicy(); err != nil {
-			return nil, err
-		}
-		g := exitGrant{Enabled: true, ClientID: id}
-		if !d.Keyring.IsAdmin() || !g.permits(d.Keyring, ss.Peer()) {
-			return nil, errExitUnauthorized
-		}
-		if dry {
-			return map[string]bool{"dry_run": true}, nil
-		}
-		bundle, err := d.Keyring.Bundle()
-		if err != nil {
-			return nil, err
-		}
-		x.grantSession = ss
-		x.grantSeq = bundle.Devices.Seq
-		x.expires = time.Now().Add(5 * time.Minute)
-		x.grant = g
-		return status()
-	}
-	b, err := d.Keyring.Bundle()
-	if err != nil {
-		return nil, err
-	}
-	anchor, ok := b.Devices.Find(ref)
-	if (op != "on" && !retry) || !ok || !anchor.Anchor() {
-		return nil, errExitUnauthorized
-	}
-	if dry {
-		return map[string]bool{"dry_run": true}, nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	c, err := openUpgrade(ctx, ss, exitPathHTTP)
-	if err != nil {
-		return nil, err
-	}
-	if err = d.startExit(ss, c, false); err != nil {
-		c.Close()
-		return nil, err
-	}
-	return status()
+	return ""
 }
 
-func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
-	p, ok := session.PeerFrom(r.Context())
-	if !ok || !labNamespace() || r.Header.Get("Upgrade") != "sol-stream" {
-		panic(http.ErrAbortHandler)
-	}
-	x := &d.exit
-	x.Lock()
-	defer x.Unlock()
-	ss, ok := d.Sessions.Session(p.Device)
-	bundle, err := d.Keyring.Bundle()
-	if !x.offering || err != nil || bundle.Devices.Seq != x.grantSeq || !time.Now().Before(x.expires) || x.grantSession != ss || !ok || x.dev != nil || !x.grant.permits(d.Keyring, p) {
-		panic(http.ErrAbortHandler)
-	}
-	c, rw, err := http.NewResponseController(w).Hijack()
+// exitRun runs ip or nft (found in the system directories only) with stdin.
+func exitRun(stdin string, args ...string) (string, error) {
+	path, err := lookTool(args[0])
 	if err != nil {
-		return
+		return "", err
 	}
-	if rw.Reader.Buffered() != 0 {
-		c.Close()
-		return
+	cmd := exec.Command(path, args[1:]...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
 	}
-	x.grantSession = nil
-	x.grant = exitGrant{}
-	if _, err = c.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sol-stream\r\n\r\n")); err != nil {
-		c.Close()
-		return
+	if os.Geteuid() != 0 && hasCapNetAdmin() {
+		cmd.SysProcAttr = &syscall.SysProcAttr{AmbientCaps: []uintptr{capNetAdmin}}
 	}
-	if err = d.startExit(ss, c, true); err != nil {
-		c.Close()
-		d.log.Warn("exit unavailable", "error", err)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err = cmd.Run()
+	if err != nil {
+		return out.String(), fmt.Errorf("%s: %v: %s", strings.Join(args[:min(len(args), 3)], " "), err, strings.TrimSpace(firstLine(out.String())))
 	}
+	return out.String(), nil
 }
 
-func (d *Daemon) startExit(ss *session.Session, c net.Conn, anchor bool) error {
-	x := &d.exit
-	b, err := d.Keyring.Bundle()
+// exitUnavailable is the layer of a platform without a verified exit path.
+type exitUnavailable string
+
+func (u exitUnavailable) Available() string        { return string(u) }
+func (u exitUnavailable) Guard(netip.Prefix) error { return errors.New(string(u)) }
+func (u exitUnavailable) Guarded() (bool, error)   { return false, nil }
+func (u exitUnavailable) Open(transport.ExitAssignment) (tun.Device, error) {
+	return nil, errors.New(string(u))
+}
+func (u exitUnavailable) Switch(transport.ExitAssignment) error { return errors.New(string(u)) }
+func (u exitUnavailable) Health() string                        { return string(u) }
+func (u exitUnavailable) Close() error                          { return nil }
+func (u exitUnavailable) Unguard() error                        { return nil }
+func (u exitUnavailable) CheckHomeLAN([]netip.Prefix) error     { return errors.New(string(u)) }
+func (u exitUnavailable) Cleanup() error                        { return nil }
+func (u exitUnavailable) Serve(int, transport.ExitAssignment) (tun.Device, func() error, error) {
+	return nil, nil, errors.New(string(u))
+}
+
+// linuxExitClient is the client layer.
+type linuxExitClient struct {
+	dir string // the daemon's data directory, for the restore record
+}
+
+func (c *linuxExitClient) Available() string { return exitPlatformReason() }
+
+// exitGuardRules is the persistent kill switch. Capture chains start empty (Switch fills them).
+func exitGuardRules(private netip.Prefix) string {
+	m := transport.ExitBypassMark
+	return fmt.Sprintf(`table inet %[1]s {
+	chain guard_out {
+		type filter hook output priority filter - 10; policy drop;
+		oifname "lo" accept
+		meta mark %#[2]x accept
+		oifname "%[3]s" accept
+		oifname "%[4]s" ip6 daddr %[5]s accept
+		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept
+		icmpv6 type { mld-listener-report, mld2-listener-report } ip6 daddr ff02::/16 accept
+		udp sport 68 udp dport 67 accept
+		ip6 daddr ff02::1:2 udp sport 546 udp dport 547 accept
+		counter drop
+	}
+	chain guard_fwd {
+		type filter hook forward priority filter - 10; policy accept;
+		oifname "%[3]s" accept
+		ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } accept
+		ip6 daddr { fc00::/7, fe80::/10 } accept
+		counter drop
+	}
+	chain guard_pre {
+		type filter hook prerouting priority mangle; policy accept;
+		ct mark %#[2]x meta mark set ct mark
+	}
+	chain guard_post {
+		type filter hook postrouting priority mangle; policy accept;
+		meta mark %#[2]x ct mark set meta mark
+	}
+	chain capture_spoof {
+		type filter hook prerouting priority raw; policy accept;
+	}
+	chain capture_dns {
+		type nat hook output priority -110; policy accept;
+	}
+}
+`, exitNftTable, m, exitClientIf, solnetIfName, private)
+}
+
+// exitCaptureRules fills the capture chains for an assignment.
+func exitCaptureRules(private netip.Prefix, a transport.ExitAssignment) string {
+	t, m := exitNftTable, transport.ExitBypassMark
+	var b strings.Builder
+	fmt.Fprintf(&b, "flush chain inet %s capture_spoof\nflush chain inet %s capture_dns\n", t, t)
+	fmt.Fprintf(&b, "add rule inet %s capture_spoof iifname != \"%s\" ip daddr %s fib saddr type != local drop\n", t, exitClientIf, a.Client4.Addr())
+	fmt.Fprintf(&b, "add rule inet %s capture_spoof iifname != \"%s\" ip6 daddr %s fib saddr type != local drop\n", t, exitClientIf, a.Client6.Addr())
+	fmt.Fprintf(&b, "add rule inet %s capture_dns meta mark %#x return\n", t, m)
+	fmt.Fprintf(&b, "add rule inet %s capture_dns oifname \"lo\" return\n", t)
+	fmt.Fprintf(&b, "add rule inet %s capture_dns ip6 daddr %s return\n", t, private)
+	for _, proto := range []string{"udp", "tcp"} {
+		fmt.Fprintf(&b, "add rule inet %s capture_dns ip daddr != %s %s dport 53 dnat ip to %s\n", t, a.Anchor4, proto, a.Anchor4)
+		fmt.Fprintf(&b, "add rule inet %s capture_dns ip6 daddr != %s %s dport 53 dnat ip6 to %s\n", t, a.Anchor6, proto, a.Anchor6)
+	}
+	return b.String()
+}
+
+// Mark our nftables objects per data directory. Names alone do not establish ownership.
+func exitOwner(dir string) string {
+	h := sha256.Sum256([]byte(filepath.Clean(dir)))
+	return fmt.Sprintf("sol_owner_%x", h[:12])
+}
+func ownedExitTable(dir, table string) (bool, error) {
+	out, err := exitRun("", "nft", "list", "tables")
+	if err != nil {
+		return false, err
+	}
+	if !strings.Contains(out, "table inet "+table+"\n") {
+		return false, nil
+	}
+	if _, err := exitRun("", "nft", "list", "chain", "inet", table, exitOwner(dir)); err != nil {
+		return false, fmt.Errorf("network table %s is already in use", table)
+	}
+	return true, nil
+}
+func exitCreateTable(dir, table, rules string, replace bool) error {
+	// Exclusive create makes a competing installation fail atomically.
+	prefix := "create table inet " + table + "\n"
+	if replace {
+		prefix = "delete table inet " + table + "\n" + prefix
+	}
+	_, err := exitRun(prefix+rules+"add chain inet "+table+" "+exitOwner(dir)+"\n", "nft", "-f", "-")
+	return err
+}
+
+func (c *linuxExitClient) Guard(private netip.Prefix) error {
+	if !private.IsValid() || !private.Addr().Is6() || private.Bits() != 48 {
+		return errors.New("invalid private prefix")
+	}
+	owned, err := ownedExitTable(c.dir, exitNftTable)
 	if err != nil {
 		return err
 	}
-	valid := func() bool {
-		select {
-		case <-ss.Retired():
-			return false
-		case <-d.ctx.Done():
-			return false
-		default:
+	if !owned {
+		if _, err := net.InterfaceByName(exitClientIf); err == nil {
+			return errors.New("exit interface already in use")
 		}
-		now, e := d.Keyring.Bundle()
-		return e == nil && now.Devices.Seq == b.Devices.Seq
-	}
-	if anchor && !(exitGrant{Enabled: true, ClientID: identity.ID(ss.Peer().Device)}).permits(d.Keyring, ss.Peer()) {
-		return errExitUnauthorized
-	}
-	dev, done, err := transport.ExitTunnel(c, anchor, valid)
-	if err != nil {
-		return err
-	}
-	x.dev, x.stream, x.peer = dev, c, identity.ID(ss.Peer().Device)
-	if anchor {
-		if err = installTransit(); err == nil {
-			x.serving = true
-			err = labAddresses("10.90.0.1/30", "fd90::1/64")
-		}
-	} else {
-		// A reconnect uses the same authenticated TCP session that the guard
-		// already admits. Never open a direct route to establish a new session.
-		if x.selected != "" && x.tx != nil && x.tx.guarded {
-			err = x.tx.resume(func() bool { return x.selected == x.peer && valid() })
-		} else {
-			x.tx = newExitTransaction(&labPlatform{x: x, private: netip.PrefixFrom(netip.AddrFrom16(solnetPrefix(d.Keyring.Person())), 48)}, false)
-			err = x.tx.enable(valid)
-			if x.tx.guarded {
-				x.selected = identity.ID(ss.Peer().Device)
+		for _, fam := range []string{"-4", "-6"} {
+			for _, pref := range []int{exitPrefSolnet, exitPrefExit} {
+				out, e := exitRun("", "ip", fam, "rule", "show", "pref", strconv.Itoa(pref))
+				if e != nil || strings.TrimSpace(out) != "" {
+					return fmt.Errorf("routing priority %d unavailable", pref)
+				}
+			}
+			out, e := exitRun("", "ip", fam, "route", "show", "table", "all")
+			if e != nil || hasWordPair(out, "table", strconv.Itoa(exitTable)) {
+				return errors.New("exit route table unavailable")
 			}
 		}
 	}
+	return exitCreateTable(c.dir, exitNftTable, exitGuardRules(private), owned)
+}
+
+func (c *linuxExitClient) Guarded() (bool, error) {
+	owned, err := ownedExitTable(c.dir, exitNftTable)
+	if !owned || err != nil {
+		return false, err
+	}
+	_, err = exitRun("", "nft", "list", "chain", "inet", exitNftTable, "guard_out")
+	return err == nil, err
+}
+
+func (c *linuxExitClient) Open(a transport.ExitAssignment) (tun.Device, error) {
+	if !a.Valid() {
+		return nil, errors.New("invalid assignment")
+	}
+	if _, err := net.InterfaceByName(exitClientIf); err == nil {
+		return nil, errors.New("exit interface already in use")
+	}
+	dev, err := tun.CreateTUN(exitClientIf, transport.ExitMTU)
 	if err != nil {
-		x.closeTunnel()
+		return nil, err
+	}
+	for _, s := range [][]string{
+		{"ip", "addr", "add", a.Client4.String(), "dev", exitClientIf},
+		{"ip", "-6", "addr", "add", a.Client6.String(), "dev", exitClientIf, "nodad"},
+		{"ip", "link", "set", exitClientIf, "up"},
+	} {
+		if _, err := exitRun("", s...); err != nil {
+			dev.Close()
+			return nil, err
+		}
+	}
+	return dev, nil
+}
+
+// exitRestoreRecord holds the host settings Switch changed, so Close puts them back after a crash.
+type exitRestoreRecord struct {
+	SrcValidMark string `json:"src_valid_mark,omitempty"`
+}
+
+func (c *linuxExitClient) restorePath() string { return filepath.Join(c.dir, exitRestore) }
+
+func (c *linuxExitClient) Switch(a transport.ExitAssignment) error {
+	private, err := c.private()
+	if err != nil {
 		return err
 	}
-	go func() {
-		select {
-		case <-done:
-		case <-ss.Retired():
-		case <-d.ctx.Done():
-		}
-		x.Lock()
-		defer x.Unlock()
-		if x.dev == dev {
-			if x.tx != nil {
-				_ = x.tx.disconnected()
-			}
-			x.closeTunnel()
-		}
-	}()
-	return nil
-}
-
-type labPlatform struct {
-	x       *exitState
-	private netip.Prefix
-}
-
-func labAddresses(v4, v6 string) error {
-	for _, cmd := range [][]string{{"addr", "add", v4, "dev", "sole0"}, {"-6", "addr", "add", v6, "dev", "sole0", "nodad"}, {"link", "set", "sole0", "up"}} {
-		if b, err := exec.Command("ip", cmd...).CombinedOutput(); err != nil {
-			return fmt.Errorf("exit interface: %s %w", b, err)
-		}
-	}
-	return nil
-}
-
-func (p *labPlatform) installExitGuard() error {
-	local, ok := p.x.stream.LocalAddr().(*net.TCPAddr)
-	remote, rok := p.x.stream.RemoteAddr().(*net.TCPAddr)
-	if !ok || !rok || local.IP.To4() == nil || remote.IP.To4() == nil || remote.IP.IsLoopback() {
-		return errExitUnauthorized
-	}
-	iface, err := net.InterfaceByName(os.Getenv("SOL_EXIT_CONTROL"))
-	if err != nil || iface.Name == "sol0" || iface.Name == "sole0" {
-		return errExitUnauthorized
-	}
-	// The established connection must be on-link, so installing the default
-	// route cannot recursively send the transport into its own tunnel.
-	out, err := exec.Command("ip", "-4", "route", "get", remote.IP.String(), "from", local.IP.String()).Output()
-	if err != nil || hasWord(string(out), "via") || !strings.Contains(" "+strings.Join(strings.Fields(string(out)), " ")+" ", " dev "+iface.Name+" ") {
-		return errExitUnauthorized
-	}
-	if !p.private.IsValid() || !p.private.Addr().Is6() || p.private.Bits() != 48 {
-		return errExitUnauthorized
-	}
-	rule := fmt.Sprintf(`create table inet sol_guard
-add chain inet sol_guard output { type filter hook output priority filter; policy drop; }
-add chain inet sol_guard sol_capture
-add rule inet sol_guard output jump sol_capture
-add rule inet sol_guard output oifname "lo" accept
-add rule inet sol_guard output oifname "sol0" ip6 daddr %s accept
-add rule inet sol_guard output meta oif %d ip saddr %s ip daddr %s tcp sport %d tcp dport %d ct state established accept
-add rule inet sol_guard output meta nfproto ipv4 counter drop
-add rule inet sol_guard output meta nfproto ipv6 counter drop
-`, p.private, iface.Index, local.IP.String(), remote.IP.String(), local.Port, remote.Port)
-	cmd := exec.Command("nft", "-f", "-")
-	cmd.Stdin = strings.NewReader(rule)
-	if b, e := cmd.CombinedOutput(); e != nil {
-		return fmt.Errorf("guard: %s %w", b, e)
-	}
-	return nil
-}
-func (p *labPlatform) stageExitCapture() error {
-	if err := labAddresses("10.90.0.2/30", "fd90::2/64"); err != nil {
+	c.unroute()
+	if _, err := exitRun(exitCaptureRules(private, a), "nft", "-f", "-"); err != nil {
 		return err
 	}
-	for _, family := range []string{"-4", "-6"} {
-		if err := exec.Command("ip", family, "route", "add", "default", "dev", "sole0", "metric", "10").Run(); err != nil {
+	// Record before changing: a crash between the two still restores the old value.
+	if _, err := os.Stat(c.restorePath()); errors.Is(err, os.ErrNotExist) {
+		old, rerr := os.ReadFile(exitValidMark)
+		if rerr != nil {
+			return rerr
+		}
+		rec, _ := json.Marshal(exitRestoreRecord{SrcValidMark: strings.TrimSpace(string(old))})
+		if err := fsutil.WriteFileAtomic(c.restorePath(), rec, 0o600); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-func (p *labPlatform) switchExit() error {
-	// A successful route add need not win against policy rules or another
-	// default. Keep the guard closed until both actual lookups select us.
-	for _, key := range []string{"SOL_EXIT_ALLOW4", "SOL_EXIT_ALLOW6"} {
-		target, e := netip.ParsePrefix(os.Getenv(key))
-		if e != nil {
-			return errExitUnauthorized
-		}
-		path, e := exec.Command("ip", "route", "get", target.Addr().String()).Output()
-		if e != nil || !strings.Contains(" "+strings.Join(strings.Fields(string(path)), " ")+" ", " dev sole0 ") {
-			return fmt.Errorf("exit route did not win for both address families")
+	if err := os.WriteFile(exitValidMark, []byte("1"), 0o644); err != nil {
+		return err
+	}
+	t, m := strconv.Itoa(exitTable), fmt.Sprintf("%#x", transport.ExitBypassMark)
+	for _, s := range [][]string{
+		{"ip", "-4", "route", "replace", "default", "dev", exitClientIf, "table", t},
+		{"ip", "-6", "route", "replace", "default", "dev", exitClientIf, "table", t},
+		{"ip", "-6", "rule", "add", "pref", strconv.Itoa(exitPrefSolnet), "to", private.String(), "lookup", "main"},
+		{"ip", "-4", "rule", "add", "pref", strconv.Itoa(exitPrefExit), "not", "fwmark", m, "lookup", t},
+		{"ip", "-6", "rule", "add", "pref", strconv.Itoa(exitPrefExit), "not", "fwmark", m, "lookup", t},
+	} {
+		if _, err := exitRun("", s...); err != nil {
+			return err
 		}
 	}
-	iface, err := net.InterfaceByName("sole0")
+	if broken := c.Health(); broken != "" {
+		return errors.New(broken)
+	}
+	return nil
+}
+
+// private reads the Solnet /48 back from the guard, so Switch cannot widen the exemption.
+func (c *linuxExitClient) private() (netip.Prefix, error) {
+	out, err := exitRun("", "nft", "list", "chain", "inet", exitNftTable, "guard_out")
+	if err != nil {
+		return netip.Prefix{}, errors.New("the exit guard is not installed")
+	}
+	for _, f := range strings.Fields(out) {
+		if p, err := netip.ParsePrefix(f); err == nil && p.Addr().Is6() && p.Bits() == 48 {
+			return p, nil
+		}
+	}
+	return netip.Prefix{}, errors.New("unrecognised exit guard")
+}
+
+func (c *linuxExitClient) Health() string {
+	if g, _ := c.Guarded(); !g {
+		return "the exit guard is missing"
+	}
+	for _, probe := range []string{"192.0.2.1", "2001:db8::1"} {
+		out, err := exitRun("", "ip", "route", "get", probe)
+		if err != nil || !hasWordPair(out, "dev", exitClientIf) {
+			return "public routes no longer point into the exit (changed outside Sol); traffic is blocked"
+		}
+	}
+	return ""
+}
+
+func hasWordPair(s, a, b string) bool {
+	f := strings.Fields(s)
+	for i := 0; i+1 < len(f); i++ {
+		if f[i] == a && f[i+1] == b {
+			return true
+		}
+	}
+	return false
+}
+
+// unroute deletes our rules and routes. Missing ones are fine.
+func (c *linuxExitClient) unroute() {
+	if private, err := c.private(); err == nil {
+		_, _ = exitRun("", "ip", "-6", "rule", "del", "pref", strconv.Itoa(exitPrefSolnet), "to", private.String(), "lookup", "main")
+	}
+	t := strconv.Itoa(exitTable)
+	for _, fam := range []string{"-4", "-6"} {
+		_, _ = exitRun("", "ip", fam, "rule", "del", "pref", strconv.Itoa(exitPrefExit), "not", "fwmark", fmt.Sprintf("%#x", transport.ExitBypassMark), "lookup", t)
+		_, _ = exitRun("", "ip", fam, "route", "del", "default", "dev", exitClientIf, "table", t)
+	}
+}
+
+func (c *linuxExitClient) Close() error {
+	var errs []error
+	if g, err := c.Guarded(); !g || err != nil {
+		return err
+	} else {
+		if _, err := exitRun(fmt.Sprintf("flush chain inet %[1]s capture_spoof\nflush chain inet %[1]s capture_dns\n", exitNftTable), "nft", "-f", "-"); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	c.unroute()
+	// Nonpersistent TUN devices disappear when their owning descriptor closes.
+	if b, err := os.ReadFile(c.restorePath()); err == nil {
+		var rec exitRestoreRecord
+		if json.Unmarshal(b, &rec) == nil && rec.SrcValidMark != "" {
+			if err := os.WriteFile(exitValidMark, []byte(rec.SrcValidMark), 0o644); err != nil {
+				errs = append(errs, err)
+			} else {
+				_ = os.Remove(c.restorePath())
+			}
+		}
+	}
+	for _, fam := range []string{"-4", "-6"} {
+		if out, _ := exitRun("", "ip", fam, "rule", "show", "pref", strconv.Itoa(exitPrefExit)); strings.TrimSpace(out) != "" {
+			errs = append(errs, errors.New("exit routing rules remain"))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *linuxExitClient) Unguard() error {
+	if err := c.Close(); err != nil {
+		return err
+	}
+	if g, err := c.Guarded(); err != nil || !g {
+		return err
+	}
+	_, err := exitRun("", "nft", "delete", "table", "inet", exitNftTable)
+	return err
+}
+
+// linuxExitAnchor is the Anchor layer.
+type linuxExitAnchor struct{ dir string }
+
+func (linuxExitAnchor) Available() string {
+	if r := exitPlatformReason(); r != "" {
+		return r
+	}
+	for _, p := range []string{"/proc/sys/net/ipv4/ip_forward", "/proc/sys/net/ipv6/conf/all/forwarding"} {
+		b, err := os.ReadFile(p)
+		if err != nil || strings.TrimSpace(string(b)) != "1" {
+			return "IP forwarding is off; enable it for IPv4 and IPv6 (net.ipv4.ip_forward=1, net.ipv6.conf.all.forwarding=1)"
+		}
+	}
+	return ""
+}
+
+func (linuxExitAnchor) CheckHomeLAN(subnets []netip.Prefix) error {
+	for _, p := range subnets {
+		if p.Overlaps(exitPool4) || p.Overlaps(exitPool6) {
+			return fmt.Errorf("%s overlaps the exit's own addresses", p)
+		}
+		// The owner names a subnet this Anchor reaches directly: on-link or routed by it.
+		out, err := exitRun("", "ip", "route", "get", p.Masked().Addr().String())
+		if err != nil || hasWordPair(out, "dev", "lo") || strings.HasPrefix(strings.TrimSpace(out), "local ") {
+			return fmt.Errorf("this Anchor has no route to %s", p)
+		}
+	}
+	return nil
+}
+
+func (x linuxExitAnchor) Cleanup() error {
+	out, err := exitRun("", "nft", "list", "tables")
 	if err != nil {
 		return err
 	}
-	return exec.Command("nft", "insert", "rule", "inet", "sol_guard", "sol_capture", "meta", "oif", fmt.Sprint(iface.Index), "accept").Run()
-}
-func (p *labPlatform) clearExitCapture() error {
-	err := exec.Command("nft", "flush", "chain", "inet", "sol_guard", "sol_capture").Run()
-	p.x.closeTunnel()
-	if err != nil {
-		return fmt.Errorf("close guarded tunnel: %w", err)
-	}
-	if _, err := net.InterfaceByName("sole0"); err == nil {
-		return fmt.Errorf("exit interface still present")
-	}
-	return nil
-}
-func (p *labPlatform) removeExitGuard() error {
-	return exec.Command("nft", "delete", "table", "inet", "sol_guard").Run()
-}
-
-// The host owns an independent deny-by-default boundary for the lifetime
-// of the single grant. Other forwarding, NAT and host policy stay untouched.
-func transitPolicy() (string, error) {
-	up, err := net.InterfaceByName(os.Getenv("SOL_EXIT_UPLINK"))
-	if err != nil || up.Flags&net.FlagLoopback != 0 || up.Flags&net.FlagUp == 0 || up.Name == "sole0" || up.Name == "sol0" {
-		return "", fmt.Errorf("choose an active disposable exit uplink")
-	}
-	v4, e4 := netip.ParsePrefix(os.Getenv("SOL_EXIT_ALLOW4"))
-	v6, e6 := netip.ParsePrefix(os.Getenv("SOL_EXIT_ALLOW6"))
-	if e4 != nil || e6 != nil || !v4.Addr().Is4() || !v6.Addr().Is6() || v6.Addr().Is4In6() || v4.Bits() != 32 || v6.Bits() != 128 {
-		return "", fmt.Errorf("configure one IPv4 /32 and one IPv6 /128 disposable observer")
-	}
-	for _, path := range []string{"/proc/sys/net/ipv4/ip_forward", "/proc/sys/net/ipv6/conf/all/forwarding"} {
-		b, e := os.ReadFile(path)
-		if e != nil || strings.TrimSpace(string(b)) != "1" {
-			return "", fmt.Errorf("both IP families must already support forwarding")
+	var errs []error
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 3 && f[0] == "table" && f[1] == "inet" && strings.HasPrefix(f[2], exitNftTable+"_"+exitAnchorIf) {
+			if owned, _ := ownedExitTable(x.dir, f[2]); !owned {
+				continue
+			}
+			if _, err := exitRun("", "nft", "delete", "table", "inet", f[2]); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
-	// Keep the fixture destination fence independent of the uplink policy.
-	// Both are installed atomically. There is no unfenced mode.
-	return fmt.Sprintf(`create table inet sol_transit
-add chain inet sol_transit fixture { type filter hook forward priority -20; policy accept; }
-add rule inet sol_transit fixture iifname "sole0" ip daddr != %[2]s drop
-add rule inet sol_transit fixture iifname "sole0" ip6 daddr != %[3]s drop
-add chain inet sol_transit local { type filter hook input priority -10; policy accept; }
-add rule inet sol_transit local iifname "sole0" drop
-add chain inet sol_transit forward { type filter hook forward priority -10; policy accept; }
-add rule inet sol_transit forward iifname "sole0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.88.99.0/24, 192.168.0.0/16, 224.0.0.0/3 } drop
-add rule inet sol_transit forward iifname "sole0" ip6 daddr != 2000::/3 drop
-add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 accept
-add rule inet sol_transit forward iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 accept
-add rule inet sol_transit forward iifname "sole0" drop
-add rule inet sol_transit forward meta iif %[1]d oifname "sole0" ct state established,related accept
-add rule inet sol_transit forward oifname "sole0" drop
-add chain inet sol_transit post { type nat hook postrouting priority srcnat; policy accept; }
-add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip saddr 10.90.0.2 masquerade
-add rule inet sol_transit post iifname "sole0" meta oif %[1]d ip6 saddr fd90::2 masquerade
-`, up.Index, v4, v6), nil
+	return errors.Join(errs...)
 }
 
-func installTransit() error {
-	policy, err := transitPolicy()
+// exitHostAddrs returns this host's addresses and on-link prefixes outside the exit pool.
+func exitHostAddrs() (own4, own6 []netip.Prefix) {
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if strings.HasPrefix(i.Name, exitAnchorIf) {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip, ok := netip.AddrFromSlice(n.IP)
+			if !ok {
+				continue
+			}
+			ip = ip.Unmap()
+			bits, _ := n.Mask.Size()
+			if ip.Is4() {
+				own4 = append(own4, netip.PrefixFrom(ip, 32), netip.PrefixFrom(ip, bits).Masked())
+			} else if !ip.IsLinkLocalUnicast() {
+				own6 = append(own6, netip.PrefixFrom(ip, 128), netip.PrefixFrom(ip, bits).Masked())
+			}
+		}
+	}
+	return own4, own6
+}
+
+// exitUplinks returns the interfaces of the default routes.
+func exitUplinks() []string {
+	var out []string
+	for _, fam := range []string{"-4", "-6"} {
+		r, err := exitRun("", "ip", fam, "route", "show", "default")
+		if err != nil {
+			continue
+		}
+		f := strings.Fields(r)
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] == "dev" && !strings.HasPrefix(f[i+1], exitAnchorIf) && f[i+1] != exitClientIf && f[i+1] != solnetIfName && !containsStr(out, f[i+1]) {
+				out = append(out, f[i+1])
+			}
+		}
+	}
+	return out
+}
+
+func containsStr(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func nftSet(p []netip.Prefix) string {
+	if len(p) == 0 {
+		return ""
+	}
+	var s []string
+	for _, x := range p {
+		s = append(s, x.String())
+	}
+	return " elements = { " + strings.Join(s, ", ") + " };"
+}
+
+// exitAnchorRules is one client's transit policy.
+func exitAnchorRules(name string, a transport.ExitAssignment, uplinks []string, own4, own6 []netip.Prefix, dns map[netip.Addr][2]int) string {
+	var home4, home6 []netip.Prefix
+	for _, p := range a.HomeLAN {
+		if p.Addr().Is4() {
+			home4 = append(home4, p)
+		} else {
+			home6 = append(home6, p)
+		}
+	}
+	quoted := make([]string, len(uplinks))
+	for i, u := range uplinks {
+		quoted[i] = strconv.Quote(u)
+	}
+	c4, c6, a4, a6 := a.Client4.Addr(), a.Client6.Addr(), a.Anchor4, a.Anchor6
+	var b strings.Builder
+	t := exitNftTable + "_" + name
+	fmt.Fprintf(&b, "table inet %[1]s {\n", t)
+	fmt.Fprintf(&b, "\tset own4 { type ipv4_addr; flags interval; auto-merge;%s }\n", nftSet(own4))
+	fmt.Fprintf(&b, "\tset own6 { type ipv6_addr; flags interval; auto-merge;%s }\n", nftSet(own6))
+	fmt.Fprintf(&b, "\tchain spoof {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
+	fmt.Fprintf(&b, "\t\tiifname %q ip saddr != %s counter drop\n\t\tiifname %q ip6 saddr != %s counter drop\n", name, c4, name, c6)
+	fmt.Fprintf(&b, "\t\tiifname != %q ip daddr %s drop\n\t\tiifname != %q ip6 daddr %s drop\n\t}\n", name, c4, name, c6)
+	fmt.Fprintf(&b, "\tchain dns_redirect {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n")
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s udp dport 53 redirect to :%d\n", name, a4, dns[a4][0])
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s tcp dport 53 redirect to :%d\n", name, a4, dns[a4][1])
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s udp dport 53 redirect to :%d\n", name, a6, dns[a6][0])
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s tcp dport 53 redirect to :%d\n\t}\n", name, a6, dns[a6][1])
+	fmt.Fprintf(&b, "\tchain tunnel_in {\n\t\ttype filter hook input priority filter - 10; policy accept;\n")
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s udp dport %d accept\n", name, a4, dns[a4][0])
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s tcp dport %d accept\n", name, a4, dns[a4][1])
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s udp dport %d accept\n", name, a6, dns[a6][0])
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s tcp dport %d accept\n", name, a6, dns[a6][1])
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr %s icmp type echo-request accept\n", name, a4)
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr %s icmpv6 type echo-request accept\n", name, a6)
+	fmt.Fprintf(&b, "\t\tiifname %q counter drop\n\t}\n", name)
+	fmt.Fprintf(&b, "\tchain transit {\n\t\ttype filter hook forward priority filter - 10; policy accept;\n")
+	if len(home4) > 0 {
+		fmt.Fprintf(&b, "\t\tiifname %q ip daddr {%s } accept\n", name, strings.TrimSuffix(strings.TrimPrefix(nftSet(home4), " elements = {"), " };"))
+	}
+	if len(home6) > 0 {
+		fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr {%s } accept\n", name, strings.TrimSuffix(strings.TrimPrefix(nftSet(home6), " elements = {"), " };"))
+	}
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } counter drop\n", name)
+	fmt.Fprintf(&b, "\t\tiifname %q ip daddr @own4 counter drop\n", name)
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr != 2000::/3 counter drop\n", name)
+	fmt.Fprintf(&b, "\t\tiifname %q ip6 daddr @own6 counter drop\n", name)
+	fmt.Fprintf(&b, "\t\tiifname %q oifname { %s } counter accept\n", name, strings.Join(quoted, ", "))
+	fmt.Fprintf(&b, "\t\tiifname %q counter drop\n", name)
+	fmt.Fprintf(&b, "\t\toifname %q ct state established,related accept\n", name)
+	fmt.Fprintf(&b, "\t\toifname %q counter drop\n\t}\n", name)
+	fmt.Fprintf(&b, "\tchain nat_post {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n")
+	fmt.Fprintf(&b, "\t\tiifname %q oifname != %q masquerade\n\t}\n}\n", name, name)
+	return b.String()
+}
+
+func (x linuxExitAnchor) Serve(slot int, a transport.ExitAssignment) (tun.Device, func() error, error) {
+	if !a.Valid() || slot < 0 || slot >= exitSlots {
+		return nil, nil, errors.New("invalid assignment")
+	}
+	name := exitAnchorIf + strconv.Itoa(slot)
+	own4, own6 := exitHostAddrs()
+	for _, p := range append(own4, own6...) {
+		if p.Bits() >= 24 && (exitPool4.Overlaps(p) || exitPool6.Overlaps(p)) {
+			return nil, nil, fmt.Errorf("the exit address pool %s is already used on this host", p)
+		}
+	}
+	uplinks := exitUplinks()
+	if len(uplinks) == 0 {
+		return nil, nil, errors.New("this Anchor has no default route")
+	}
+	if _, err := net.InterfaceByName(name); err == nil {
+		return nil, nil, errors.New("Anchor interface already in use")
+	}
+	dev, err := tun.CreateTUN(name, transport.ExitMTU)
 	if err != nil {
+		return nil, nil, err
+	}
+	var dns *exitDNS
+	table := exitNftTable + "_" + name
+	cleanup := func() error {
+		if dns != nil {
+			dns.Close()
+		}
+		if owned, err := ownedExitTable(x.dir, table); !owned || err != nil {
+			return err
+		}
+		_, err := exitRun("", "nft", "delete", "table", "inet", table)
 		return err
 	}
-	cmd := exec.Command("nft", "-f", "-")
-	cmd.Stdin = strings.NewReader(policy)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("restrict transit: %w %s", err, out)
+	fail := func(err error) (tun.Device, func() error, error) {
+		dev.Close()
+		_ = cleanup()
+		return nil, nil, err
 	}
-	return nil
-}
-
-func exitHandshake(state string, now time.Time) string {
-	for _, line := range strings.Split(state, "\n") {
-		if v, ok := strings.CutPrefix(line, "last_handshake_time_sec="); ok {
-			sec, e := strconv.ParseInt(v, 10, 64)
-			if e != nil || sec < 0 || sec > now.Unix() {
-				return "unknown"
-			}
-			if sec == 0 {
-				return "pending"
-			}
-			if now.Sub(time.Unix(sec, 0)) > 3*time.Minute {
-				return "stale"
-			}
-			return "recent"
+	for _, s := range [][]string{
+		{"ip", "addr", "add", netip.PrefixFrom(a.Anchor4, a.Client4.Bits()).String(), "dev", name},
+		{"ip", "-6", "addr", "add", netip.PrefixFrom(a.Anchor6, a.Client6.Bits()).String(), "dev", name, "nodad"},
+		{"ip", "link", "set", name, "up"},
+	} {
+		if _, err := exitRun("", s...); err != nil {
+			return fail(err)
 		}
 	}
-	return "unknown"
+	if dns, err = startExitDNS([]netip.Addr{a.Anchor4, a.Anchor6}, systemResolvers("/etc/resolv.conf")); err != nil {
+		return fail(err)
+	}
+	if err := exitCreateTable(x.dir, table, exitAnchorRules(name, a, uplinks, own4, own6, dns.ports), false); err != nil {
+		return fail(err)
+	}
+	return dev, cleanup, nil
 }

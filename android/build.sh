@@ -119,7 +119,7 @@ for abi in $ABIS; do
   mkdir -p "$OUT/lib/$abi"
   # Programs must be named lib*.so to be unpacked where Android lets
   # an app execute them.
-  (cd "$REPO" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+  (cd "$REPO" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -tags sol_android_exit -trimpath \
      -ldflags "-s -w -X github.com/apv022/sol/internal/daemon.Version=$VERSION_NAME $DRILL_LDFLAGS" -o "$OUT/lib/$abi/libsol.so" ./cmd/sol)
   tor_for "$abi" "$OUT/lib/$abi/libtor.so"
 done

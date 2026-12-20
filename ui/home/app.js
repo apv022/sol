@@ -983,8 +983,17 @@ async function setSetting(patch) {
 
 document.addEventListener('click', async (e) => {
   const exit = e.target.closest('[data-exit]');
-  if (exit && state.status?.solnet?.exit_lab) {
+  if (exit && (state.status?.solnet?.exit?.available || state.status?.solnet?.exit?.serve?.available)) {
     if (!e.isTrusted || exitBusy) return;
+    if (window.SolAndroid?.solnetVpn) {
+      exitStatus = null;
+      const op = exit.dataset.exit;
+      if (op === 'status') { await load('status'); draw(); return; }
+      if (!['on','off'].includes(op)) return;
+      if (window.prompt('sol.anchor.v1', op === 'on' ? 'on:' + exit.dataset.peer : 'off') !== 'queued')
+        toast('Open Devices on this phone to change routing.', { kind:'error' });
+      return;
+    }
     exitBusy = true;
     draw();
     try { exitStatus = await admin.exit(exit.dataset.exit, exit.dataset.peer); }
@@ -1198,6 +1207,7 @@ function connect() {
       const host = list(state.devices).find((d) => d.id === data?.device);
       if (host) refreshPairedLauncher(host);
     }
+    if (type === 'solnet_exit') { exitStatus = null; load('status'); }
     if (type === 'session') load('devices');
     if (type === 'solnet-services' && directory) showServices(directory.id);
     for (const k of EVENT_KEYS[type] || []) load(k);

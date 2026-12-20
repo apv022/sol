@@ -325,6 +325,7 @@ type Options struct {
 type Daemon struct {
 	historyMu       sync.Mutex // serialize reviewed checkpoints
 	exit            exitState
+	vpn             vpnState                // the Android shell's VPN: what the node wants and holds (solnet_vpn.go)
 	onApps          func([]apphost.MenuApp) // Options.OnApps
 	menuMu          sync.Mutex
 	menuKey         string // the last app set OnApps was given
@@ -538,7 +539,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	if d.Sessions, err = session.New(session.Config{Keyring: kr, Cache: d.Cache, Contacts: d.Contacts,
 		Profiles: profiles, OnProfile: d.profileChanged,
 		Tokens: d.tokens, Transports: d.transports, Handler: peerMux, OnSession: d.onSession,
-		OnBundle: func(b identity.Bundle) { d.peers.put(b); d.kickAccess() }, OnIdentity: func() { d.kickAccess(); d.kickSolnet() },
+		OnBundle: func(b identity.Bundle) { d.peers.put(b); d.kickAccess() }, OnIdentity: func() { d.kickAccess(); d.kickSolnet(); d.kickExit() },
 		Log: d.log}); err != nil {
 		return nil, err
 	}
@@ -623,6 +624,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	d.finishUpgradeProfile()
 	d.solnetApply()
 	d.watchSolnet()
+	d.startExit()
 	d.startSolnetVPN()
 	return d, nil
 }
@@ -846,6 +848,7 @@ func (d *Daemon) onSession(s *session.Session) {
 	}
 	go d.ports.push(s)
 	d.solnetSessionUp(s)
+	d.exitSessionUp(s)
 	defer func() {
 		now := time.Now().UTC()
 		d.markSeen(did, pid, now)

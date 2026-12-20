@@ -117,22 +117,27 @@ export async function requestRouting(admin, action) {
   return net;
 }
 
-// Only a disposable, isolated build advertises the adapter. In particular
-// never mistake the Android private VPN for an Internet exit.
+// Internet via Anchor. Shown only where the daemon reports a verified platform path
+// (exit.available on a client, exit.serve.available on an Anchor). Never mistake the Android
+// private VPN for an Internet exit: it routes only the personal /48.
 export function exitControls(net, devices, state, busy) {
-  if (!net?.exit_lab) return html``;
+  const ex = state || net?.exit;
+  if (!ex?.available && !ex?.serve?.available) return html``;
   const me = devices.find(d => d.this);
-  const online = devices.filter(d => !d.this && d.online);
-  const peer = devices.find(d => d.id === (state?.selected || state?.peer || state?.grant));
+  const anchor = devices.find(d => d.id === ex.anchor);
   const button = (op, text, id = '') => html`<button type="button" data-exit="${op}" data-peer="${id}" ${busy ? raw('disabled') : ''}>${text}</button>`;
-  return html`<section class="section"><h3 class="group-title">Internet via Anchor · Isolated test</h3>
-    <div class="list"><div data-item class="wrap"><span class="grow">
-      <span class="row-title" role="status">${state?.mode || 'Check status first'} ${peer?.name || ''} ${state?.handshake || ''}</span>
-      <span class="row-sub">Only the test network is reachable. Switching on captures both IP families and DNS. Loss of the Anchor blocks traffic until you reconnect or choose Off.</span>
-      </span>${button('status','Check status')}${button('off','Off')}</div>
-      ${state?.mode === 'off' && me?.anchor && me.admin ? html`<div data-item>${button('enable','Enable on this Anchor')}</div>` : ''}
-      ${state?.mode === 'ready' ? online.map(d => html`<div data-item>${button('grant','Grant once to ' + d.name,d.id)}</div>`) : ''}
-      ${state?.mode === 'off' ? online.filter(d => d.anchor).map(d => html`<div data-item>${button('on','Route through ' + d.name,d.id)}</div>`) : ''}
-      ${state?.mode === 'blocked' && peer?.anchor && peer.online && state.selected === peer.id ? html`<div data-item>${button('reconnect','Reconnect through ' + peer.name,peer.id)}</div>` : ''}
+  const authorized = new Set((ex.serve?.clients || []).map(c => c.device));
+  return html`<section class="section"><h3 class="group-title">Internet via Anchor</h3>
+    <div class="list">
+      ${ex.available ? html`<div data-item class="wrap"><span class="grow">
+        <span class="row-title" role="status">${ex.state || 'off'} ${anchor?.name || ''}</span>
+        <span class="row-sub">${ex.reason || 'Public IPv4, IPv6 and DNS go only through the chosen Anchor. If it is lost they are blocked until it returns or you choose Off. Your devices stay reachable.'}</span>
+        </span>${button('status','Check status')}${ex.mode === 'anchor' ? button('off','Off') : ''}</div>
+        ${ex.mode !== 'anchor' ? devices.filter(d => !d.this && d.online && d.anchor).map(d => html`<div data-item>${button('on','Route through ' + d.name,d.id)}</div>`) : ''}` : ''}
+      ${ex.serve?.available && me?.anchor ? html`<div data-item class="wrap"><span class="grow">
+        <span class="row-title">This Anchor ${ex.serve.offer ? 'offers' : 'does not offer'} its internet connection</span>
+        <span class="row-sub">Only devices you authorize here can use it. ${ex.serve.home_lan?.length ? 'Home subnets ' + ex.serve.home_lan.join(', ') + ' are open only to devices you also allowed home access; the rest of its home network stays closed.' : 'Its home network stays closed to them.'}</span>
+        </span>${ex.serve.offer ? button('unoffer','Stop offering') : button('offer','Offer')}</div>
+        ${ex.serve.offer ? devices.filter(d => !d.this).map(d => html`<div data-item>${authorized.has(d.id) ? button('revoke','Revoke ' + d.name,d.id) : button('authorize','Authorize ' + d.name,d.id)}</div>`) : ''}` : ''}
     </div></section>`;
 }

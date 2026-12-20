@@ -33,6 +33,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
@@ -143,10 +144,11 @@ const upstreamTimeout = 5 * time.Second
 
 // Stack is one device's Solnet stack. Safe for concurrent use.
 type Stack struct {
-	cfg Config
-	dev tun.Device
-	net *netstack.Net
-	ctx context.Context
+	exit atomic.Pointer[ExitPort]
+	cfg  Config
+	dev  tun.Device
+	net  *netstack.Net
+	ctx  context.Context
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup // the router and the links' goroutines

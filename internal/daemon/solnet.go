@@ -92,10 +92,11 @@ type solnetService struct {
 // solnetStatus is sol.solnet.status: whether this device opted in, how it routes, and the
 // directory.
 type solnetStatus struct {
-	ExitLab       bool   `json:"exit_lab,omitempty"`
-	DNSAction     string `json:"dns_action,omitempty"`
-	Authorization string `json:"authorization,omitempty"`
-	Enabled       bool   `json:"enabled"`
+	Exit          exitStatus `json:"exit"`
+	VPN           *solnetVPN `json:"vpn,omitempty"`
+	DNSAction     string     `json:"dns_action,omitempty"`
+	Authorization string     `json:"authorization,omitempty"`
+	Enabled       bool       `json:"enabled"`
 	// Routing is "off", "user" (the user-space stack is up: proxy and sol nc), "system" (an
 	// interface too: every program reaches my devices by name) or "error" (Detail says why).
 	Routing string `json:"routing"`
@@ -170,7 +171,7 @@ func (d *Daemon) solnetStatus() solnetStatus {
 	d.trMu.Lock()
 	enabled, proxyPort, system := d.cfg.Solnet, d.cfg.SolnetProxy, d.cfg.SolnetSystem
 	d.trMu.Unlock()
-	status := solnetStatus{ExitLab: labNamespace(), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
+	status := solnetStatus{Exit: d.exitStatusNow(false), VPN: d.solnetVPNStatus(), Enabled: enabled, Routing: "off", ProxyPort: proxyPort, System: system, Services: []solnetService{},
 		Devices: []solnetDevice{}}
 	if !enabled {
 		return status
@@ -299,9 +300,6 @@ func (d *Daemon) setSolnet(on *bool, proxy *int, system *bool, dry bool) (any, e
 	}
 	status := d.solnetStatus()
 	if changed {
-		if AndroidShell() || isAndroid() {
-			d.emit("solnet_vpn", map[string]bool{"wanted": status.Enabled && status.System})
-		}
 		d.emitStatus()
 	}
 	return status, nil
@@ -391,6 +389,7 @@ func (d *Daemon) watchSolnet() {
 // my services: it starts or stops the stack, cuts devices no longer listed, and opens or
 // closes the service listeners and the proxy.
 func (d *Daemon) solnetApply() {
+	defer d.solnetVPNSync()
 	d.snMu.Lock()
 	defer d.snMu.Unlock()
 	d.trMu.Lock()
@@ -437,7 +436,7 @@ func (d *Daemon) solnetApply() {
 	}
 	d.sn.syncPorts(d.ports.Services())
 	d.sn.syncProxy(proxyPort)
-	d.sn.syncSystem(system)
+	d.sn.syncSystem(system || d.vpnExitWanted())
 }
 
 // closeSolnet stops Solnet for good (daemon shutdown).

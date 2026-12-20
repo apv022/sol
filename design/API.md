@@ -511,20 +511,29 @@ requires the separate `X-Sol-Start-Resolved: yes` confirmation. Authorization
 returns the old pid and restarting flag. Confirm the new process and verify
 the kernel route to the private resolver before reporting success.
 
-### Disposable Linux exit drill
+### Internet via Anchor (`sol.solnet.exit`)
 
-The Linux `sol_exit_lab` build adds `sol.solnet.exit` with operations `grant`,
-`on`, `reconnect`, `status` and `off`. Grant, on and reconnect require an exact paired device ID.
-Reconnect requires the original selection, intact guard, surviving paired
-connection and a new one-use grant. Failure leaves direct egress blocked.
-Grant runs on the admin Anchor and on runs on the client. The interface
-exists only inside a disposable network namespace with the drill's explicit
-forwarding rules. No URL, command, secret or replacement route is accepted.
-The session carries fresh WireGuard public keys and framed datagrams.
-Retirement invalidates the tunnel. Explicit Off restores ordinary egress.
+In the normal build, admin API only (agents and apps are refused). `operation` is one of
+`status`, `on`, `off` on a client and `offer`, `unoffer`, `authorize`, `revoke` on an Anchor.
+`device` is an exact 52-character device ID (the Anchor for `on`, the client for `authorize` and
+`revoke`). `home_lan` is `on|off`: with `on` the client asks for the Anchor's home subnets, and
+`authorize --home_lan on` lets that client have them. `offer --subnets` takes comma-separated
+private CIDRs the Anchor routes to (re-offering with a different list reconnects clients that
+have home access). Only a device the signed list marks Anchor can offer or authorize; only a
+listed sibling can be authorized. `--dry-run` reports what would change. Platforms without a
+verified OS layer answer `not_implemented` with the reason. No URL, command, route or secret is
+accepted.
 
-Exit status separates the grant deadline, kernel guard, serving role and
-WireGuard handshake age. A recent handshake does not prove internet access.
+Every exit operation and `sol.solnet.status` return an `exit` object: `available` and
+`unavailable` (this device as a client), `mode` (`off|anchor`, the user's choice), `anchor`,
+`state` (`off|connecting|active|blocked|failed`) and `reason`, `guard` (the OS block is
+installed), `handshake` (`recent|stale|pending|unknown`), `tunnel` (assigned addresses and the
+in-tunnel DNS servers), `home_lan` (`requested`, granted `routes`) and `serve` (`available`,
+`unavailable`, `anchor`, `offer`, offered `home_lan`, and `clients` with `device`, `name`,
+`home_lan`, `connected`, `since`). `active` means a WireGuard handshake with the Anchor completed
+and capture points at it; it does not prove the Anchor's own internet works. Mode and state are
+separate: a lost Anchor leaves mode `anchor`, state `blocked` and the guard up until it returns
+or the user chooses Off. Design and verification: design/ANCHOR_EXIT_REVIEW.md.
 
 ### Selected app host
 

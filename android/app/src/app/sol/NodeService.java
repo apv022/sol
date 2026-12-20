@@ -286,6 +286,7 @@ public class NodeService extends Service {
         if (tor.exists()) pb.environment().put("SOL_TOR_BIN", tor.getAbsolutePath());
         // The node accepts the Wi-Fi Direct switch only under this shell, which drives the radio.
         pb.environment().put("SOL_ANDROID_SHELL", "1");
+        pb.environment().put("SOL_ANDROID_VPN", String.valueOf(VpnPolicy.HANDOFF_VERSION));
         // The node cannot ask Android for names: it reads the resolvers the shell writes here.
         NetDns.write(c);
         pb.environment().put(DnsPolicy.ENV, NetDns.file(c).getAbsolutePath());

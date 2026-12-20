@@ -329,6 +329,9 @@ func (w *WG) Start(ctx context.Context) error {
 		}
 		note = fmt.Sprintf("UDP %d was taken, so a random port is used (a forwarded port won't work until it's free and Sol restarts)", port)
 	}
+	if m := exitBypassMark(); m != 0 && w.PacketConn == nil {
+		_ = dev.IpcSet(fmt.Sprintf("fwmark=%d\n", m)) // Sol's own UDP stays outside an exit tunnel
+	}
 	if err := dev.Up(); err != nil {
 		// Depending on the platform the port clash shows up here, when the
 		// socket is opened, rather than when the port is set.

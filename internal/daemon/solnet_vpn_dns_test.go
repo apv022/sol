@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"net"
 	"net/netip"
 	"os"
@@ -209,11 +210,12 @@ func TestVPNReconcileOnSolnetToggle(t *testing.T) {
 				got = append(got, string(ev.data))
 			}
 		}
-		want := "{\"wanted\":false}"
+		want := "off"
 		if step.want {
-			want = "{\"wanted\":true}"
+			want = "private"
 		}
-		if len(got) != 1 || got[0] != want {
+		var wish solnetVPN
+		if len(got) != 1 || json.Unmarshal([]byte(got[0]), &wish) != nil || wish.Want != want {
 			t.Fatalf("step %d got %v want %s", i, got, want)
 		}
 	}

@@ -217,3 +217,16 @@ binary on PATH and in the node. Use only a synthetic identity.
 4. Turn System routing off. Confirm sol0 disappears and the control lookup,
    default routes and resolver file still match. Re-enable and repeat setup
    for the new session. Stopping the node should remove the interface too.
+
+### Private DNS and Internet via Anchor
+
+On Linux the private link has a route-only `~sol` domain and
+`DefaultRoute=no` in systemd-resolved. Ordinary DNS and search domains stay
+on their existing connections. Turning the link off reverts its settings.
+Applications that use their own resolver may omit this OS route. Sol leaves
+their configuration and /etc/resolv.conf alone.
+
+Android uses its VPN resolver for private names and refreshes upstream
+addresses on network changes. In the optional Internet via Anchor mode,
+external queries follow the tunnel. See [routing and rollback](ANCHOR_EXIT_REVIEW.md)
+for consent, traffic scope, independent LAN grants and platform limits.

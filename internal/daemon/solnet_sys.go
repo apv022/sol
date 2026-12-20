@@ -118,37 +118,6 @@ func (sn *solnetNet) setSys(s sysState) {
 	sn.mu.Unlock()
 }
 
-// attachVPN takes the interface Android's VPN service handed over (system mode there), with
-// the phone's own resolvers for names that are not .sol.
-func (d *Daemon) attachVPN(dev tun.Device, upstream []netip.AddrPort) error {
-	d.snMu.Lock()
-	sn := d.sn
-	if sn == nil {
-		d.snMu.Unlock()
-		dev.Close()
-		return errors.New("Solnet is off on this device")
-	}
-	d.trMu.Lock()
-	// A delayed handoff must never turn routing back on after an explicit Off.
-	wanted := d.cfg.Solnet && d.cfg.SolnetSystem
-	d.trMu.Unlock()
-	if !wanted {
-		d.snMu.Unlock()
-		dev.Close()
-		return errors.New("system routing is off")
-	}
-	var err error
-	sn.upstream.Store(&upstream)
-	sn.stack.DetachHost()
-	if err = sn.stack.AttachHost(dev); err == nil {
-		sn.setSys(sysState{name: "vpn", resolver: "vpn"})
-		d.log.Info("solnet: system routing up (VPN)")
-	}
-	d.snMu.Unlock()
-	d.emitStatus()
-	return err
-}
-
 // lookup is the resolver's solnet.Config.Lookup: a listed device's .sol name.
 func (sn *solnetNet) lookup(name string) (netip.Addr, bool) {
 	m := sn.names.Load()

@@ -161,6 +161,9 @@ func (s *Stack) readHost(h *host) {
 
 // fromHost routes one packet the host sent.
 func (s *Stack) fromHost(h *host, pkt []byte) {
+	if s.exitFromHost(pkt) {
+		return
+	}
 	src, dst, ok := addrs(pkt)
 	if !ok || src != s.cfg.Addr {
 		return // link-local chatter, another source: never leaves
