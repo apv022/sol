@@ -187,7 +187,9 @@ snapshot() {
         echo "(resolved inactive)" >"$d/resolvectl-status"
         echo "(resolved inactive)" >"$d/resolved-links"
     fi
-    ls -la /etc/systemd/resolved.conf.d /run/systemd/resolved.conf.d /run/systemd/resolve/netif 2>&1 | grep -v '^total\|^d.* \.\.\?$' >"$d/resolved-files"
+    # Files only: resolved creates its own (empty) runtime directories when it starts, and
+    # resolved left running after Off is documented and reported separately.
+    find /etc/systemd/resolved.conf.d /run/systemd/resolved.conf.d /run/systemd/resolve/netif -type f -printf '%p %m %s\n' 2>/dev/null | sort >"$d/resolved-files"
     grep '^hosts' /etc/nsswitch.conf >"$d/nsswitch"
     sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding net.ipv4.conf.all.src_valid_mark >"$d/sysctl"
     cat /etc/hosts >"$d/hosts"
