@@ -58,6 +58,12 @@ browse() {
     local p=/home/apv/qa-prof-$tag
     rm -rf "$p"
     cp -a "/home/apv/qa-template-$b" "$p"
+    # Diagnostic cases only: merge a Brave "Local State" fragment (e.g. SNS Disabled)
+    # to separate the browser's own .sol handling from DNS. Never an acceptance pass.
+    if [ -n "${BRAVE_LOCAL_STATE:-}" ] && [ "$b" = brave ]; then
+        jq --argjson add "$BRAVE_LOCAL_STATE" '. * $add' "$p/Local State" >"$p/Local State.new" && mv "$p/Local State.new" "$p/Local State"
+        echo "$BRAVE_LOCAL_STATE" >"$d/diagnostic-local-state.json"
+    fi
     chown -R apv: "$p"
     # The system's view first, as a user would check it.
     { echo "## getent ahosts $host"; cu timeout 10 getent ahosts "$host"; echo "rc=$?"
@@ -65,7 +71,7 @@ browse() {
     local dn0 gl0 t0
     dn0=$(dnslines)
     gl0=$(wc -l <"$OUT/private-git.jsonl" 2>/dev/null || echo 0)
-    "$QX/tcpdump" -Z root -n -l -A -s0 -i any 'tcp port 80 or tcp port 7777 or port 53' >"$d/wire.txt" 2>"$d/tcpdump.log" &
+    "$QX/tcpdump" -Z root -n -l -A -s0 -i any 'tcp port 80 or tcp port 443 or tcp port 7777 or port 53' >"$d/wire.txt" 2>"$d/tcpdump.log" &
     local tdp=$!
     sleep 1
     t0=$(ms)
@@ -107,6 +113,9 @@ browse() {
     first_http=$(grep -m1 -oE 'HTTP/1\.[01] [0-9]{3}[^.]*' "$d/wire.txt" | head -1 | tr -d '\r')
     location=$(grep -m1 -oE '^Location: [^ ]+' "$d/wire.txt" | tr -d '\r' | sed 's/^Location: //')
     leaks=$(wc -l <"$d/upstream-sol-queries.jsonl")
+    # HTTPS upgrade attempts (TCP SYNs to port 443) during the case, any destination.
+    local https_syn
+    https_syn=$(grep -cE '\.443: Flags \[S\]' "$d/wire.txt" || :)
     hit=$(wc -l <"$d/private-marker-requests.jsonl")
     local final_host=${final#*://}; final_host=${final_host%%/*}
     local verdict reason
@@ -124,11 +133,13 @@ browse() {
         verdict=fail; reason="expected page not shown"
     fi
     jq -n --arg browser "$b" --arg url "$url" --arg final "$final" --arg title "$title" --arg first "$first_http" \
-        --arg location "$location" --argjson leaks "$leaks" --argjson marker_requests "$hit" --argjson waited "$waited" \
+        --arg location "$location" --argjson leaks "$leaks" --argjson marker_requests "$hit" --argjson waited "$waited" --argjson https_syn "${https_syn:-0}" \
         --arg verdict "$verdict" --arg reason "$reason" \
         '{browser:$browser,url:$url,final_url:$final,title:$title,first_http:$first,location:$location,
-          upstream_sol_queries:$leaks,private_marker_requests:$marker_requests,waited_s:$waited,verdict:$verdict,reason:$reason}' >"$d/summary.json"
+          upstream_sol_queries:$leaks,private_marker_requests:$marker_requests,https_syns:$https_syn,waited_s:$waited,verdict:$verdict,reason:$reason}' >"$d/summary.json"
+    [ -n "${BROWSE_NOTE:-}" ] && reason="$BROWSE_NOTE: $reason"
+    [ -n "${BROWSE_DIAG:-}" ] && { reason="DIAGNOSTIC ($BROWSE_DIAG), not acceptance: $verdict, $reason"; verdict=info; }
     local sys
     sys=$(awk '/^## getent/{getline; print $1; exit}' "$d/system-lookup.txt")
-    result "browser.$tag" "$verdict" "$reason; system lookup=${sys:-none}; first HTTP=${first_http:-none}${location:+ -> $location}; final=${final:-none}; title=${title:-none}; .sol queries upstream=$leaks; marker hits=$hit" "browser/$tag"
+    result "browser.$tag" "$verdict" "$reason; system lookup=${sys:-none}; first HTTP=${first_http:-none}${location:+ -> $location}; final=${final:-none}; title=${title:-none}; .sol queries upstream=$leaks; marker hits=$hit; TCP SYNs to :443=${https_syn:-0}" "browser/$tag"
 }

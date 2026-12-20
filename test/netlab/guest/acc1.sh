@@ -112,10 +112,17 @@ for b in $ACC1_BROWSERS; do
     browse "$b" "http://git.$FULL/" "$b-git-full" PRIVATE_GIT
     browse "$b" "http://$PUBLIC_NAME/" "$b-public" PUBLIC_WEB
     if [ -n "$FALLBACK" ]; then
-        browse "$b" "$FALLBACK" "$b-fallback" PRIVATE_GIT
+        BROWSE_NOTE="Open without DNS fallback URL (localhost origin), not a direct-name result" browse "$b" "$FALLBACK" "$b-fallback" PRIVATE_GIT
     fi
 done
 [ -n "$FALLBACK" ] || result fallback.url could-not-run "no local_site for git in sol.solnet.services" homelab-services.json
+# Diagnostic: Brave with Solana Name Service resolution set to Disabled (a user-visible
+# Brave setting Sol must not change), to see whether DNS works once SNS is out of the way.
+if echo " $ACC1_BROWSERS " | grep -q ' brave '; then
+    SNS='{"brave":{"sns":{"resolve_method_migrated":true,"resolve_method":1}}}'
+    BROWSE_DIAG="Brave SNS set to Disabled" BRAVE_LOCAL_STATE=$SNS browse brave http://home.sol/ brave-home-sns-disabled home
+    BROWSE_DIAG="Brave SNS set to Disabled" BRAVE_LOCAL_STATE=$SNS browse brave http://git.homelab.sol/ brave-git-alias-sns-disabled PRIVATE_GIT
+fi
 
 # ---- Service discovery and removal timing (separate from the browser checks).
 homens setsid netlabd http -listen 127.0.0.1:8384 -label PRIVATE_WIKI -log "$OUT/private-wiki.jsonl" >/dev/null 2>&1 </dev/null &

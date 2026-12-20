@@ -28,6 +28,8 @@ DISPLAY_NUM=71
 # Lab output is shared with the desktop user's processes (curl, probes, browsers).
 umask 000
 mkdir -p "$OUT"
+# The run directory is created by the host; the desktop user writes curl bodies there too.
+chmod 0777 "$OUT" 2>/dev/null || :
 log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" | tee -a "$OUT/run.log" >&2; }
 
 # result ID STATUS DETAIL [EVIDENCE]: STATUS is pass, fail, could-not-run or info.

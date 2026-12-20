@@ -43,15 +43,30 @@ wait_reachable() {
 client_status() { cl_do sol.solnet.status >"$OUT/$1" 2>&1; }
 
 # setup_cmd approve|deny: run the copied Devices command in a terminal (a pty from
-# script(1)) as the desktop user; sudo asks for apv's password. "deny" answers
-# the prompt with Ctrl-C, as a user cancelling would.
+# script(1)) as the desktop user; sudo asks for apv's password. The "user" types
+# only once the prompt is on screen. "deny" answers the prompt with Ctrl-C, as a
+# user cancelling would. Output goes to stdout (the terminal transcript).
 setup_cmd() {
-    local input
+    local input ts=/tmp/qa-setup.typescript flag=/tmp/qa-setup.running
     case "$1" in
     approve) input='qa-netlab-pass\n' ;;
     deny) input='\003' ;;
     esac
-    (sleep 8; printf "$input"; sleep 120) | cu timeout 150 script -qec 'sol network-setup --sudo' /dev/null
+    rm -f "$ts"; touch "$flag" "$ts"; chmod 666 "$ts"
+    (
+        for _ in $(seq 1 600); do grep -q 'password for apv' "$ts" 2>/dev/null && break; [ -e "$flag" ] || exit 0; sleep 0.5; done
+        sleep 1
+        printf "$input"
+        while [ -e "$flag" ]; do sleep 0.5; done
+    ) | (
+        cu timeout 300 script -qefc 'sol network-setup --sudo' "$ts" >/dev/null
+        rc=$?
+        rm -f "$flag"
+        exit $rc
+    )
+    local rc=$?
+    cat "$ts"
+    return $rc
 }
 
 # check_route: the Devices "Check route and DNS" button, as the local signed-in
