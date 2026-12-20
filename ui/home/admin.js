@@ -153,7 +153,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
      * itself. Returns the EventSource so the caller can close it.
      */
     events(onEvent, { onError, onOpen } = {}) {
-      const types = ['status', 'person', 'device', 'session', 'app', 'paired-apps', 'inbox', 'service', 'solnet-services', 'tunnel', 'theme'];
+      const types = ['status', 'person', 'device', 'session', 'app', 'paired-apps', 'inbox', 'service', 'solnet-services', 'solnet_exit', 'tunnel', 'theme'];
       const src = new (ES || globalThis.EventSource)(base + '/events', { withCredentials: true });
       for (const t of types) {
         src.addEventListener(t, (e) => {

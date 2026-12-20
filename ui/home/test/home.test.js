@@ -171,7 +171,8 @@ test('events subscribes to /events and parses each typed event', () => {
   assert.equal(made[0].url, '/admin/v1/events');
   made[0].l.person({ data: '{"id":"bob"}' });
   made[0].l.inbox({ data: '' });
-  assert.deepEqual(seen, [['person', { id: 'bob' }], ['inbox', null]]);
+  made[0].l.solnet_exit({ data: '"active"' });
+  assert.deepEqual(seen, [['person', { id: 'bob' }], ['inbox', null], ['solnet_exit', 'active']]);
 });
 
 // ---- wallpapers, accent, storage, agents ----
