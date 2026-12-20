@@ -50,8 +50,12 @@ obs_stop() {
     sleep 1
     kill $(cat "$1/obs.pids") 2>/dev/null; sleep 1; rm -f "$1/obs.pids"
     local i
+    OBS_ERR=0
     for i in qn-i-wifi qn-i-mob qn-i-anchor; do
-        "$QX/tcpdump" -n -r "$1/obs-$i.pcap" 2>/dev/null >"$1/obs-$i.txt"
+        "$QX/tcpdump" -Z root -n -r "$1/obs-$i.pcap" >"$1/obs-$i.txt" 2>"$1/obs-$i.read.log"
+        # A capture that has packets but reads back empty means the observer is broken, not quiet.
+        [ "$(stat -c %s "$1/obs-$i.pcap" 2>/dev/null || echo 0)" -gt 24 ] && [ ! -s "$1/obs-$i.txt" ] && OBS_ERR=1
+        grep -q 'listening on' "$1/obs-$i.log" || OBS_ERR=1
     done
     OBS_CLIENT=$(cat "$1/obs-qn-i-wifi.txt" "$1/obs-qn-i-mob.txt" | wc -l)
     OBS_ANCHOR=$(wc -l <"$1/obs-qn-i-anchor.txt")
@@ -98,6 +102,7 @@ through_anchor() {
     not_from_anchor "$d/http-seen.jsonl" >"$d/http-not-anchor.jsonl"
     not_from_anchor "$d/dns-seen.jsonl" >"$d/dns-not-anchor.jsonl"
     not_from_anchor "$d/udp-seen.jsonl" >"$d/udp-not-anchor.jsonl"
+    [ "$OBS_ERR" = 0 ] || why="$why an observer capture failed or could not be read;"
     [ "$T_OK" = 1 ] || why="$why some requests failed ($(cat "$d/attempts.txt"));"
     [ -s "$d/http-not-anchor.jsonl" ] && why="$why public HTTP saw a non-Anchor source;"
     [ -s "$d/dns-not-anchor.jsonl" ] && why="$why upstream DNS saw a non-Anchor source;"
@@ -121,6 +126,7 @@ blocked() {
     logs_mark; obs_start "$d"
     try_public "$d"
     obs_stop "$d"; logs_since "$d"
+    [ "$OBS_ERR" = 0 ] || why="$why an observer capture failed or could not be read;"
     [ "$T_NONE" = 1 ] || why="$why some requests worked ($(cat "$d/attempts.txt"));"
     local seen=$(( $(grep -c . "$d/http-seen.jsonl") + $(grep -c '"qname":"www.netlab-public.com"' "$d/dns-seen.jsonl") + $(grep -c . "$d/udp-seen.jsonl") ))
     [ "$seen" = 0 ] || why="$why public side saw $seen requests;"
@@ -287,7 +293,7 @@ run_exit_checks() {
     obs_start "$ld"; lan_try "$ld/curl.txt"; obs_stop "$ld"
     tail -n "+$((p0 + 1))" "$OUT/proxmox.jsonl" >"$ld/proxmox-seen.jsonl"
     exit_field .home_lan >"$ld/home-lan-status.json"
-    if grep -q '^200 ' "$ld/curl.txt" && grep -q '"client":"10.77.0.1:' "$ld/proxmox-seen.jsonl" && [ "$OBS_CLIENT" = 0 ]; then
+    if grep -q '^200 ' "$ld/curl.txt" && grep -q '"client":"10.77.0.1:' "$ld/proxmox-seen.jsonl" && [ "$OBS_CLIENT" = 0 ] && [ "$OBS_ERR" = 0 ]; then
         result exit.home-lan-on pass "mock Proxmox (HTTPS) reached via the Anchor (seen from 10.77.0.1), nothing on the client uplink; routes $(jq -c .routes "$ld/home-lan-status.json")" exit/home-lan
     else result exit.home-lan-on fail "curl $(tr '\n' ' ' <"$ld/curl.txt"); Proxmox saw $(jq -r .client "$ld/proxmox-seen.jsonl" 2>/dev/null | tr '\n' ' '); client-uplink pkts=$OBS_CLIENT" exit/home-lan; fi
     xc on --device "$ANCHOR_ID" --home_lan off >"$OUT/exit/on-lan-off.txt" 2>&1

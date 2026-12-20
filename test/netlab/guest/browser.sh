@@ -129,6 +129,8 @@ browse() {
         verdict=fail; reason="reached content only via redirect to $final_host (fallback, not the direct name)"
     elif [ "$marker" = 1 ]; then
         verdict=fail; reason="content reached but $leaks private-name queries leaked upstream"
+    elif [ -n "$location" ] && [ -z "$final" ]; then
+        verdict=fail; reason="first response redirected to $location (fallback, not the direct name); final URL not recorded (see screenshot)"
     else
         verdict=fail; reason="expected page not shown"
     fi
