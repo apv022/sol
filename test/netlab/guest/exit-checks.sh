@@ -41,6 +41,8 @@ obs_start() {
     mkdir -p "$1"; chmod 0777 "$1"
     local i
     for i in qn-i-wifi qn-i-mob qn-i-anchor; do
+        # An administratively down link (the cut Anchor uplink) cannot be captured and carries nothing.
+        if ! ip -n "$NS_INET" -o link show "$i" | grep -qE '<([^>]*,)?UP[,>]'; then echo down >"$1/obs-$i.down"; continue; fi
         inet "$QX/tcpdump" -Z root -n -U -i "$i" -w "$1/obs-$i.pcap" "$PUBF" >"$1/obs-$i.log" 2>&1 </dev/null &
         echo $! >>"$1/obs.pids"
     done
@@ -52,6 +54,7 @@ obs_stop() {
     local i
     OBS_ERR=0
     for i in qn-i-wifi qn-i-mob qn-i-anchor; do
+        [ -e "$1/obs-$i.down" ] && { : >"$1/obs-$i.txt"; continue; }
         "$QX/tcpdump" -Z root -n -r "$1/obs-$i.pcap" >"$1/obs-$i.txt" 2>"$1/obs-$i.read.log"
         # A capture that has packets but reads back empty means the observer is broken, not quiet.
         [ "$(stat -c %s "$1/obs-$i.pcap" 2>/dev/null || echo 0)" -gt 24 ] && [ ! -s "$1/obs-$i.txt" ] && OBS_ERR=1
