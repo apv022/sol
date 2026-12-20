@@ -243,7 +243,8 @@ on their existing connections. Turning the link off reverts its settings.
 Applications that use their own resolver may omit this OS route. Sol leaves
 their configuration and /etc/resolv.conf alone.
 
-Android uses its VPN resolver for private names and refreshes upstream
-addresses on network changes. In the optional Internet via Anchor mode,
+Android keeps private names in its VPN resolver. For other names on API 29+
+the excluded shell [asks Android on the current uplink](ROUTING_CANDIDATE.md).
+Older systems refresh upstream addresses on network changes. In the optional Internet via Anchor mode,
 external queries follow the tunnel. See [routing and rollback](ANCHOR_EXIT_REVIEW.md)
 for consent, traffic scope, independent LAN grants and platform limits.

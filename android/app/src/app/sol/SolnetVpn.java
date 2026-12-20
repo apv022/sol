@@ -152,18 +152,14 @@ public final class SolnetVpn extends VpnService {
         }
         VpnPolicy.Spec spec = plan(want, st, v);
         if (spec == null) { fail("turn Solnet on first"); return; }
-        Builder b = new Builder().setSession(VpnPolicy.EXIT.equals(want) ? "Sol: Internet via Anchor" : "Solnet").setMtu(1280);
-        for (String[] ad : spec.addresses) b.addAddress(ad[0], Integer.parseInt(ad[1]));
-        for (String[] rt : spec.routes) b.addRoute(rt[0], Integer.parseInt(rt[1]));
-        for (String d : spec.dns) b.addDnsServer(d);
+        Builder b = new Builder().setSession(VpnPolicy.EXIT.equals(want) ? "Sol: Internet via Anchor" : "Solnet");
+        VpnRoutes.apply(b, spec);
         try {
             b.addDisallowedApplication(getPackageName()); // Sol's own traffic never rides it
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
             fail("could not keep Sol outside the VPN");
             return;
         }
-        if (spec.bypassIPv4) b.allowFamily(android.system.OsConstants.AF_INET);
-        if (android.os.Build.VERSION.SDK_INT >= 29) b.setMetered(false); // follow the underlying network
         ParcelFileDescriptor pfd = b.establish(); // replaces any earlier interface at once
         if (pfd == null) { fail("Android did not allow the VPN (switch System routing on again to be asked)"); return; }
         ParcelFileDescriptor old = held;

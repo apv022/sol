@@ -3,6 +3,7 @@
 - [x] Handle default-drop ip/ip6 filter FORWARD chains while preserving existing denies. Check iptables-nft management, crash recovery, explicit Off and host policy restoration in disposable guests.
 - [x] Distinguish tagged host rules from live Anchor counters in the read-only network diagnostic.
 - [x] Delegate public DNS in private routing to the current Android network on API 29+. Exercise the Android exit adapter, dual-stack transit, .sol isolation and blocked DNS when the tunnel goes away.
+- [x] Share the production VPN builder with a disposable Android DNS control and dual-stack capture fixture. See design/ROUTING_CANDIDATE.md for the upstream comparison and physical checklist.
 
 ## Linux system networking after 0.3.25
 - [x] Prevent a slow reverse lookup blocking unrelated pipelined TCP DNS queries. The paired desktop recovered after cable loss. With a stalled PTR the same TCP stream resolved fresh A and AAAA in 60 ms. The uplink capture showed no direct probes and both Off snapshots matched.
