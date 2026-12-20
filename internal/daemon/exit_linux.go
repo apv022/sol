@@ -142,11 +142,11 @@ func exitRun(stdin string, args ...string) (string, error) {
 	if os.Geteuid() != 0 && hasCapNetAdmin() {
 		cmd.SysProcAttr = &syscall.SysProcAttr{AmbientCaps: []uintptr{capNetAdmin}}
 	}
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var out, diagnostic bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &diagnostic
 	err = cmd.Run()
 	if err != nil {
-		return out.String(), fmt.Errorf("%s: %v: %s", strings.Join(args[:min(len(args), 3)], " "), err, strings.TrimSpace(firstLine(out.String())))
+		return out.String(), fmt.Errorf("%s: %v: %s", strings.Join(args[:min(len(args), 3)], " "), err, strings.TrimSpace(firstLine(diagnostic.String()+out.String())))
 	}
 	return out.String(), nil
 }
@@ -512,7 +512,7 @@ func (x linuxExitAnchor) Cleanup() error {
 			if owned, _ := ownedExitTable(x.dir, f[2]); !owned {
 				continue
 			}
-			if _, err := exitRun("", "nft", "delete", "table", "inet", f[2]); err != nil {
+			if err := x.releaseTable(f[2]); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -674,11 +674,7 @@ func (x linuxExitAnchor) serve(slot int, a transport.ExitAssignment, relay bool)
 		if dns != nil {
 			dns.Close()
 		}
-		if owned, err := ownedExitTable(x.dir, table); !owned || err != nil {
-			return err
-		}
-		_, err := exitRun("", "nft", "delete", "table", "inet", table)
-		return err
+		return x.releaseTable(table)
 	}
 	fail := func(err error) (tun.Device, func() error, error) {
 		dev.Close()
@@ -701,7 +697,15 @@ func (x linuxExitAnchor) serve(slot int, a transport.ExitAssignment, relay bool)
 		}
 		ports = dns.ports
 	}
-	if err := exitCreateTable(x.dir, table, exitAnchorRules(name, a, uplinks, own4, own6, ports), false); err != nil {
+	objects, err := forwardObjects()
+	if err != nil {
+		return fail(err)
+	}
+	extra, err := forwardRules(objects, exitOwner(x.dir)+"_"+table, name, a)
+	if err != nil {
+		return fail(err)
+	}
+	if err := exitCreateTable(x.dir, table, exitAnchorRules(name, a, uplinks, own4, own6, ports)+extra, false); err != nil {
 		return fail(err)
 	}
 	return dev, cleanup, nil

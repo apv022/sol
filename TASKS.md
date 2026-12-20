@@ -1,4 +1,6 @@
 # TASKS.md
+## Routing after 0.3.26
+- [x] Handle default-drop ip/ip6 filter FORWARD chains while preserving existing denies. Check iptables-nft management, crash recovery, explicit Off and host policy restoration in disposable guests.
 ## Linux system networking after 0.3.25
 - [x] Prevent a slow reverse lookup blocking unrelated pipelined TCP DNS queries. The paired desktop recovered after cable loss. With a stalled PTR the same TCP stream resolved fresh A and AAAA in 60 ms. The uplink capture showed no direct probes and both Off snapshots matched.
 - [x] Embed the exact network package and redistribution terms in the Linux release. Provide an explicit administrator install, update, rollback and removal for one owner. Keep the user daemon unprivileged.

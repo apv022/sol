@@ -468,11 +468,7 @@ func (s *networkServer) dispatch(q networkRequest, fd int, r *networkReply) (tun
 					return nil, errors.New("transit device still active")
 				}
 				table := exitNftTable + "_" + exitAnchorIf + strconv.Itoa(q.Slot)
-				if owned, e := ownedExitTable(s.anchor.dir, table); !owned || e != nil {
-					return nil, e
-				}
-				_, e := exitRun("", "nft", "delete", "table", "inet", table)
-				return nil, e
+				return nil, s.anchor.releaseTable(table)
 			}
 			if stop := s.slots[q.Slot]; stop != nil {
 				if !transitGone(q.Slot) {

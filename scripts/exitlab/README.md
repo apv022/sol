@@ -178,7 +178,8 @@ with empty capability sets. Use /opt/sol-network/current/sol for the rest.
    the destination logs. Verify `resolvectl query --cache=no home.sol`
    uses sol0. The private name must never appear at the router resolver.
 3. For a controlled later-filter denial only in the isolated Anchor guest,
-   create this fixture before a fresh connection. Compare the administrator
+   create this fixture after the connection is active. A fresh connection
+   with this unsupported default-drop chain must fail during setup. Compare the administrator
    diagnostic before and after new requests.
 
    ```sh

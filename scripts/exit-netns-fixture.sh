@@ -233,6 +233,28 @@ daemon_pid() { n "$1" sol status --dir "$T/$1" --json | sed -n 's/^  "pid": *\([
 
 log "building the topology"
 topology
+# Exercise both host policies and a container-style jump. Explicit denies
+# must still win before any per-client exception.
+for family in ip ip6; do
+    denied=198.51.100.20
+    [ "$family" = ip ] || denied=2001:db8:100::20
+    n anchor nft -f - <<NFT || exit 1
+table $family filter {
+    chain DOCKER-USER {
+        $family daddr $denied tcp dport 80 drop
+        return
+    }
+    chain FORWARD {
+        type filter hook forward priority filter; policy drop;
+        jump DOCKER-USER
+        iifname "docker0" accept
+    }
+}
+NFT
+done
+n anchor nft list ruleset >"$OUT/host-before"
+n client exitprobe fetch http://198.51.100.20/ >/dev/null &&
+    n client exitprobe fetch 'http://[2001:db8:100::20]/' >/dev/null || exit 1
 probe direct >/dev/null
 if expect_path direct $DIRECT4 $DIRECT6; then pass L00 "lab: direct client traffic leaves via its own uplink (v4 NAT $DIRECT4, v6 $DIRECT6), DNS via LAN resolver"; else fail L00 "lab topology: $(tr '\n' ';' <"$OUT/probe-direct.txt")"; exit 1; fi
 
@@ -350,6 +372,11 @@ exitop client --operation status >"$OUT/status-active.json"; exitop anchor --ope
 n client nft list ruleset >"$OUT/client-ruleset-active.txt"; n anchor nft list ruleset >"$OUT/anchor-ruleset-active.txt"
 n client ip rule >"$OUT/client-rules-active.txt"; n client ip -6 rule >>"$OUT/client-rules-active.txt"
 
+if blocked_url http://198.51.100.20/ && blocked_url 'http://[2001:db8:100::20]/'; then
+    pass F03 "explicit host denies take precedence on both families"
+else fail F03 "bypassed DOCKER-USER"; fi
+if n anchor nft list ruleset | grep -q 'sol_owner_.*_sol_exit_solx'; then pass F01 "active Anchor joined host firewall"; else fail F01 "missing Anchor exception"; fi
+
 # --- Home LAN: explicitly offered subnets only --------------------------------------------------
 pve_ok() { n client exitprobe fetch https://10.77.0.20:8006/ | grep -q "proxmox-mock src=10.77.0.1"; }
 if [ "$(state client)" = active ] && ! pve_ok; then pass H01 "internet-only offer excludes private service"; else fail H01 "unexpected private access"; fi
@@ -411,6 +438,8 @@ if [ "$(jget state <"$OUT/off.json")" = off ] && diff -u "$OUT/snap-before.txt" 
 probe offdirect >/dev/null
 if expect_path offdirect $DIRECT4 $DIRECT6; then pass L51 "after Off the client uses its own uplink again (not stranded)"; else fail L51 "after Off: $(tr '\n' ';' <"$OUT/probe-offdirect.txt")"; fi
 if wait_until 30 sh -c "! ip netns exec anc-anchor ip link show solx0" && ! n anchor nft list ruleset | grep -q sol_exit_solx; then pass L52 "Anchor removed the client's transit device and policy"; else fail L52 "Anchor left transit state"; fi
+n anchor nft list ruleset >"$OUT/host-after"
+if diff -u "$OUT/host-before" "$OUT/host-after" >"$OUT/host.diff"; then pass F02 "host firewall restored"; else fail F02 "host firewall changed"; fi
 if exitop client --operation on --device "$AID" >/dev/null 2>&1 && [ "$(state client)" = active ]; then :; else fail L53 "could not turn the exit on again"; fi
 # Uplink change: wifi -> cell, new subnet, new resolver.
 obs_start cell1 cell c-cell-p
@@ -456,7 +485,7 @@ if [ "$(jget state <"$OUT/off-cell.json")" = off ] && ! grep -q 'sol_exit\|21327
     grep -q '^default via 10.20.0.1 dev c-cell' "$OUT/snap-celloff.txt"; then pass L54 "Off after the uplink change: no exit table, rule, route or device left; the new network's routes and resolv.conf untouched"; else fail L54 "Off on the new uplink left state (snap-celloff.txt)"; fi
 probe celldirect >/dev/null
 if expect_path celldirect $CELL4 $CELL6; then pass L55 "after Off the client uses the new uplink directly"; else fail L55 "after Off on cell: $(tr '\n' ';' <"$OUT/probe-celldirect.txt")"; fi
-for check in L00 L01 L02 A00 A01 A02 A03 A04 A05 A06 E00 E01 E02 E03 E04 E05 E06 E07 E08 E09 E10 E11 E12 H01 H02 H03 H04 H05 L08 L10 L11 L12 L13 L20 L21 L30 L31 L32 L40 L41 L42 L50 L51 L52 L54 L55; do
+for check in F01 F02 F03 L00 L01 L02 A00 A01 A02 A03 A04 A05 A06 E00 E01 E02 E03 E04 E05 E06 E07 E08 E09 E10 E11 E12 H01 H02 H03 H04 H05 L08 L10 L11 L12 L13 L20 L21 L30 L31 L32 L40 L41 L42 L50 L51 L52 L54 L55; do
     grep -q "^$check[[:space:]]PASS[[:space:]]" "$RES" || exit 1
 done
 if grep -Eq '[[:space:]](FAIL|SKIP)[[:space:]]' "$RES"; then exit 1; fi
