@@ -587,7 +587,7 @@ func (d *Direct) Dial(ctx context.Context, addr string) (net.Conn, error) {
 }
 
 func dialPinned(ctx context.Context, addr string, pub ed25519.PublicKey) (net.Conn, error) {
-	nd := net.Dialer{KeepAliveConfig: peerKeepAlive}
+	nd := net.Dialer{KeepAliveConfig: peerKeepAlive, Control: markSocket}
 	raw, err := nd.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err

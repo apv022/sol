@@ -131,6 +131,10 @@ func relevant(m syscall.NetlinkMessage) string {
 		if ignoredIndex(int(int32(binary.NativeEndian.Uint32(m.Data[4:8])))) {
 			return ""
 		}
+		// A deleted interface can no longer be looked up; its name is in the message.
+		if name := linkName(m.Data[syscall.SizeofIfInfomsg:]); name != "" && Ignored(name) {
+			return ""
+		}
 		return ReasonInterface
 	case syscall.RTM_NEWROUTE, syscall.RTM_DELROUTE:
 		if len(m.Data) < syscall.SizeofRtMsg {
@@ -150,4 +154,26 @@ func relevant(m syscall.NetlinkMessage) string {
 func ignoredIndex(i int) bool {
 	ifc, err := net.InterfaceByIndex(i)
 	return err == nil && Ignored(ifc.Name)
+}
+
+// linkName returns the IFLA_IFNAME attribute of a link message's attributes ("" if absent).
+func linkName(b []byte) string {
+	for len(b) >= syscall.SizeofRtAttr {
+		l := int(binary.NativeEndian.Uint16(b[0:2]))
+		typ := binary.NativeEndian.Uint16(b[2:4])
+		if l < syscall.SizeofRtAttr || l > len(b) {
+			return ""
+		}
+		if typ == syscall.IFLA_IFNAME {
+			v := b[syscall.SizeofRtAttr:l]
+			for i, c := range v {
+				if c == 0 {
+					return string(v[:i])
+				}
+			}
+			return string(v)
+		}
+		b = b[(l+3)&^3:]
+	}
+	return ""
 }
