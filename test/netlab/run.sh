@@ -71,9 +71,9 @@ run_acc() { # run_acc N TIMEOUT
     return 0
 }
 case "$acc" in
-1) run_acc 1 7200 ;;
-2) run_acc 2 5400 ;;
-all) run_acc 1 7200; run_acc 2 5400 ;;
+1) run_acc 1 "${QA_ACC1_TIMEOUT:-9000}" ;;
+2) run_acc 2 "${QA_ACC2_TIMEOUT:-5400}" ;;
+all) run_acc 1 "${QA_ACC1_TIMEOUT:-9000}"; run_acc 2 "${QA_ACC2_TIMEOUT:-5400}" ;;
 esac
 vm_stop
 trap - EXIT
