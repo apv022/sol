@@ -103,18 +103,4 @@ if [ "$acc" != 1 ]; then
     printf 'exit.android-client\tcould-not-run\t%s; Android SDK download host (dl.google.com) blocked by the egress proxy; same-device capture is not substituted\t\n' "$why" >>"$out/out/results.tsv"
 fi
 
-# Screenshots to PNG, then the table.
-find "$out/out" -name '*.xwd' | while read -r f; do convert "$f" "${f%.xwd}.png" 2>/dev/null && rm -f "$f"; done
-{
-    echo "# Sol network acceptance: $(head -1 "$out/sol-under-test.txt")"
-    echo
-    echo "Lab revision $(cat "$out/lab-revision.txt" 2>/dev/null), VM disk $(basename "$disk"), $(date -u +%FT%TZ)."
-    echo
-    echo "| Check | Result | Detail | Evidence |"
-    echo "|---|---|---|---|"
-    awk -F'\t' '{gsub(/\|/,"\\|",$3); printf "| %s | %s | %s | %s |\n", $1, $2, $3, $4}' "$out/out/results.tsv"
-    echo
-    awk -F'\t' '{n[$2]++} END {for (k in n) printf "%s: %d  \n", k, n[k]}' "$out/out/results.tsv"
-} >"$out/results.md"
-cp "$out/out/results.tsv" "$out/results.tsv"
-echo "results: $out/results.md"
+"$here/report.sh" "$out" "$disk"

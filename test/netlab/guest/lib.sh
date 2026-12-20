@@ -34,8 +34,11 @@ log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" | tee -a "$OUT/run.log" >&2
 
 # result ID STATUS DETAIL [EVIDENCE]: STATUS is pass, fail, could-not-run or info.
 result() {
-    printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-}" >>"$OUT/results.tsv"
-    log "RESULT $1 $2 $3"
+    local det=${3//$'\n'/ }
+    det=${det//$'\t'/ }
+    det=${det//$'\r'/}
+    printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$det" "${4:-}" >>"$OUT/results.tsv"
+    log "RESULT $1 $2 $det"
 }
 
 # cu runs a command as the desktop user apv with a login-like environment.
