@@ -1,4 +1,10 @@
 # TASKS.md
+## Solnet on changing networks
+- [x] Adapt dotpass e56062c private routing and TCP DNS to the current main. Keep WireGuard, the fixed foreground helper and resolvectl. Vendored dnsmessage handles DNS messages. No new privileged service, D-Bus client, web proxy or exit protocol.
+- [x] Disposable Android 34 emulator, Devices screen and real VPN consent. Solnet Off removed routing and On established a fresh interface. Verified local and public lookups, no resolvers on Wi-Fi loss, restored public DNS and explicit VPN Off. No physical phone or cellular handover claim.
+- [x] Disposable Linux VM with systemd-resolved, home.sol AAAA on sol0 and route rollback. No host routing changes.
+- [ ] Keep Anchor lab-only. The separate dotpass VM passed 40/42 checks twice including LAN offer, request, grant and withdrawal and Off rollback. E03 captured multicast before Active and L40 mixed tunneled successes with temporary failures. The harness returned zero despite failed assertions. Require a clean run and a least-privilege design before shipping. No Android exit routing.
+
 
 ## Retained private app history
 - [x] Add reviewed Files tree checkpoints for unambiguous private paths. Verify fresh join, on-demand open, stale review and rejection of removed chains. Keep existing copies when a delayed download crosses a policy change.

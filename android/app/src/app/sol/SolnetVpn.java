@@ -42,18 +42,23 @@ public final class SolnetVpn extends VpnService {
     interface Listener { void changed(boolean on, String error); }
     static volatile Listener listener;
 
+    // Preserve the order of rapid taps, node events and Android revocation.
+    private static final java.util.concurrent.ExecutorService worker =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final String ACTION_SYNC = "app.sol.solnet.SYNC";
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
-        if (ACTION_STOP.equals(a)) {
-            new Thread(() -> {
-                String[] r = NodeService.cli2(this, "do", "sol.solnet.set", "--system", "off", "--json");
-                tell(false, r[0].equals("0") ? "" : r[1]);
-                stopSelf();
-            }, "solnet-vpn-stop").start();
-            return START_NOT_STICKY;
-        }
-        new Thread(this::start, "solnet-vpn-start").start();
+        worker.execute(() -> {
+            if (ACTION_STOP.equals(a) || ACTION_START.equals(a)) {
+                boolean on = ACTION_START.equals(a);
+                String[] r = NodeService.cli2(this, "do", "sol.solnet.set", "--system", on ? "on" : "off", "--json");
+                if (!r[0].equals("0")) { fail(r[1]); return; }
+                if (!on) { tell(false, ""); stopSelfResult(startId); return; }
+            }
+            start();
+        });
         return START_NOT_STICKY;
     }
 
@@ -64,12 +69,17 @@ public final class SolnetVpn extends VpnService {
         ParcelFileDescriptor pfd = null;
         try {
             JSONObject st = new JSONObject(r[1]);
-            if (!st.optBoolean("enabled")) { fail("turn Solnet on first"); return; }
+            if (!st.optBoolean("enabled") || !st.optBoolean("system")) {
+                tell(false, "");
+                stopSelf();
+                return;
+            }
+            if ("system".equals(st.optString("routing"))) { tell(true, ""); return; }
             String addr = st.getString("address"), dns = st.getString("dns"), prefix = st.getString("prefix");
             String[] pf = prefix.split("/");
             JSONArray upstream = new JSONArray();
             for (InetAddress ia : NetDns.resolvers(this)) upstream.put(ia.getHostAddress());
-            if (upstream.length() == 0) { fail("No network DNS available. Connect and try again."); return; }
+            // Local names still work offline. The node reads live DNS for every public lookup.
             Builder b = new Builder()
                     .setSession("Solnet")
                     .setMtu(1280)
@@ -118,11 +128,11 @@ public final class SolnetVpn extends VpnService {
     @Override
     public void onRevoke() {
         // Another VPN took over, or the user disconnected Solnet in Android's settings.
-        new Thread(() -> {
+        worker.execute(() -> {
             NodeService.cli2(this, "do", "sol.solnet.set", "--system", "off", "--json");
             tell(false, "Android turned the Solnet VPN off (another VPN, or its settings)");
             stopSelf();
-        }, "solnet-vpn-revoke").start();
+        });
     }
 
     private void fail(String why) {
@@ -151,7 +161,11 @@ public final class SolnetVpn extends VpnService {
     /** At node start: brings the VPN back if it is wanted and Android still allows it. */
     static void nodeReady(Context c) {
         if (wanted(c) && VpnService.prepare(c) == null) {
-            c.startService(new Intent(c, SolnetVpn.class).setAction(ACTION_START));
+            try {
+                c.startService(new Intent(c, SolnetVpn.class).setAction(ACTION_SYNC));
+            } catch (IllegalStateException e) {
+                Log.w(TAG, "Android deferred VPN startup");
+            }
         }
     }
 }

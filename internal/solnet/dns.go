@@ -8,13 +8,19 @@ package solnet
 // Answers: a listed device's name gets its AAAA (TTL 60); its A and other types get an empty
 // answer; an unknown .sol name is NXDOMAIN. Other names are forwarded to Config.Upstream when
 // set (Android routes all DNS to a VPN's resolver), and refused otherwise (Linux sends only
-// ~sol here).
+// ~sol here). Queries come over UDP (query) and TCP (serveDNSTCP, on the host-side stack of
+// home.go); a UDP answer too large for one packet is truncated (TC) so the stub retries over TCP.
 
 import (
 	"context"
 	"encoding/binary"
+	"io"
+	"net"
 	"net/netip"
 	"strings"
+	"time"
+
+	dns "github.com/apv022/sol/internal/thirdparty/dnsmessage"
 )
 
 // DNS record types and codes used here.
@@ -39,10 +45,78 @@ func (s *Stack) query(h *host, pkt []byte) {
 	sport := binary.BigEndian.Uint16(pkt[40:42])
 	q := append([]byte(nil), pkt[48:]...)
 	go func() {
-		if a := s.answer(q); a != nil && len(a) <= MTU-48 {
-			h.write(udpPacket(s.cfg.DNS, s.cfg.Addr, 53, sport, a))
+		if a := s.answer(q); a != nil {
+			h.write(udpPacket(s.cfg.DNS, s.cfg.Addr, 53, sport, fitUDP(q, a, MTU-48)))
 		}
 	}()
+}
+
+// fitUDP returns a, or when it is larger than max (one packet to the host) a truncated answer:
+// its header with TC set and the query's question, no records, so the stub asks again over TCP
+// (serveDNSTCP) instead of waiting for an answer that was never sent.
+func fitUDP(q, a []byte, max int) []byte {
+	if len(a) <= max {
+		return a
+	}
+	var parser dns.Parser
+	header, err := parser.Start(a)
+	var request dns.Message
+	if err != nil || request.Unpack(q) != nil {
+		return nil
+	}
+	header.Truncated = true
+	msg := dns.Message{Header: header, Questions: request.Questions}
+	out, _ := msg.Pack()
+	return out
+}
+
+// dnsTCPIdle bounds how long a DNS-over-TCP connection to the resolver may wait for its next
+// query; dnsTCPConns bounds how many are served at once.
+const (
+	dnsTCPIdle  = 10 * time.Second
+	dnsTCPConns = 16
+)
+
+// serveDNSTCP answers DNS over TCP (RFC 7766 framing, several queries per connection) on the
+// resolver address, for the host only (the listener lives on the host-side stack).
+func (s *Stack) serveDNSTCP(ln net.Listener) {
+	defer s.wg.Done()
+	defer ln.Close()
+	slots := make(chan struct{}, dnsTCPConns)
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+		default:
+			c.Close()
+			continue
+		}
+		s.wg.Go(func() {
+			defer func() { <-slots }()
+			defer c.Close()
+			var h [2]byte
+			for {
+				_ = c.SetDeadline(time.Now().Add(dnsTCPIdle))
+				if _, err := io.ReadFull(c, h[:]); err != nil {
+					return
+				}
+				q := make([]byte, binary.BigEndian.Uint16(h[:]))
+				if _, err := io.ReadFull(c, q); err != nil {
+					return
+				}
+				a := s.answer(q)
+				if a == nil || len(a) > 0xffff {
+					return
+				}
+				if _, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(a))), a...)); err != nil {
+					return
+				}
+			}
+		})
+	}
 }
 
 // udpPacket builds an IPv6 UDP packet with a valid checksum.
@@ -85,21 +159,54 @@ func udpPacket(src, dst netip.Addr, sport, dport uint16, payload []byte) []byte 
 
 // answer builds the response to one query (nil: drop it).
 func (s *Stack) answer(q []byte) []byte {
-	name, qtype, end, ok := question(q)
-	if !ok {
+	var req dns.Message
+	if req.Unpack(q) != nil || req.Response || req.OpCode != 0 || len(req.Questions) != 1 {
 		return nil
 	}
-	lname := strings.TrimSuffix(strings.ToLower(name), ".")
+	question := req.Questions[0]
+	lname := strings.TrimSuffix(strings.ToLower(question.Name.String()), ".")
+	if lname == "" {
+		return nil
+	}
+	reply := func(code dns.RCode, addr netip.Addr) []byte {
+		msg := dns.Message{Header: dns.Header{ID: req.ID, Response: true, Authoritative: true, RecursionDesired: req.RecursionDesired, RCode: code}, Questions: req.Questions}
+		for _, rr := range req.Additionals {
+			if rr.Header.Type != dns.TypeOPT {
+				continue
+			}
+			opt := dns.Resource{Header: dns.ResourceHeader{Name: dns.MustNewName("."), Class: MTU - 48}, Body: &dns.OPTResource{}}
+			if uint8(rr.Header.TTL>>16) != 0 {
+				// BADVERS is extended RCODE 16.
+				opt.Header.TTL = 1 << 24
+				msg.RCode = 0
+				addr = netip.Addr{}
+			}
+			msg.Additionals = []dns.Resource{opt}
+			break
+		}
+		if addr.IsValid() {
+			msg.Answers = []dns.Resource{{Header: dns.ResourceHeader{Name: question.Name, Class: dns.ClassINET, TTL: dnsTTL}, Body: &dns.AAAAResource{AAAA: addr.As16()}}}
+		}
+		out, _ := msg.Pack()
+		return out
+	}
+	if question.Class != dns.ClassINET {
+		return reply(rcodeRefused, netip.Addr{})
+	}
+	var ok bool
 	if lname != "sol" && !strings.HasSuffix(lname, ".sol") {
 		if s.cfg.Upstream != nil {
 			ctx, cancel := context.WithTimeout(s.ctx, upstreamTimeout)
 			defer cancel()
-			if a, err := s.cfg.Upstream(ctx, q); err == nil && len(a) >= 12 && a[0] == q[0] && a[1] == q[1] {
-				return a
+			if a, err := s.cfg.Upstream(ctx, q); err == nil {
+				var parser dns.Parser
+				if h, e := parser.Start(a); e == nil && h.Response && h.ID == req.ID {
+					return a
+				}
 			}
-			return reply(q, end, rcodeServFail, nil)
+			return reply(rcodeServFail, netip.Addr{})
 		}
-		return reply(q, end, rcodeRefused, nil)
+		return reply(rcodeRefused, netip.Addr{})
 	}
 	var addr netip.Addr
 	if lname == "home.sol" && s.cfg.Home != nil && s.cfg.DNS.IsValid() {
@@ -110,56 +217,10 @@ func (s *Stack) answer(q []byte) []byte {
 		ok = false
 	}
 	if !ok {
-		return reply(q, end, rcodeNXDomain, nil)
+		return reply(rcodeNXDomain, netip.Addr{})
 	}
-	if qtype != dnsTypeAAAA {
-		return reply(q, end, rcodeNoError, nil)
+	if question.Type != dnsTypeAAAA {
+		return reply(rcodeNoError, netip.Addr{})
 	}
-	a16 := addr.As16()
-	return reply(q, end, rcodeNoError, a16[:])
-}
-
-// question parses a standard query with exactly one question: its name, type, and where the
-// question ends.
-func question(q []byte) (name string, qtype uint16, end int, ok bool) {
-	if len(q) < 12 || q[2]&0x80 != 0 || q[2]&0x78 != 0 || binary.BigEndian.Uint16(q[4:6]) != 1 {
-		return "", 0, 0, false // a response, not a QUERY, or not one question
-	}
-	var labels []string
-	i := 12
-	for {
-		if i >= len(q) {
-			return "", 0, 0, false
-		}
-		l := int(q[i])
-		i++
-		if l == 0 {
-			break
-		}
-		if l > 63 || i+l > len(q) {
-			return "", 0, 0, false // compression has no place in a question
-		}
-		labels = append(labels, string(q[i:i+l]))
-		i += l
-	}
-	if i+4 > len(q) || len(labels) == 0 {
-		return "", 0, 0, false
-	}
-	return strings.Join(labels, "."), binary.BigEndian.Uint16(q[i : i+2]), i + 4, true
-}
-
-// reply answers q (its question ends at end) with rcode and, given an address, one AAAA.
-func reply(q []byte, end int, rcode byte, aaaa []byte) []byte {
-	out := append([]byte(nil), q[:end]...)
-	out[2] = 0x84 | q[2]&0x01 // QR, AA, and the client's RD
-	out[3] = rcode            // RA 0: this resolver does not recurse
-	binary.BigEndian.PutUint16(out[6:8], 0)
-	binary.BigEndian.PutUint16(out[8:10], 0)
-	binary.BigEndian.PutUint16(out[10:12], 0) // drop any EDNS record the query carried
-	if aaaa != nil {
-		binary.BigEndian.PutUint16(out[6:8], 1)
-		rr := []byte{0xc0, 0x0c, 0, dnsTypeAAAA, 0, 1, 0, 0, 0, dnsTTL, 0, 16}
-		out = append(append(out, rr...), aaaa...)
-	}
-	return out
+	return reply(rcodeNoError, addr)
 }

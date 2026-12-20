@@ -299,6 +299,9 @@ func (d *Daemon) setSolnet(on *bool, proxy *int, system *bool, dry bool) (any, e
 	}
 	status := d.solnetStatus()
 	if changed {
+		if AndroidShell() || isAndroid() {
+			d.emit("solnet_vpn", map[string]bool{"wanted": status.Enabled && status.System})
+		}
 		d.emitStatus()
 	}
 	return status, nil

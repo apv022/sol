@@ -102,6 +102,7 @@ final class Notifier {
             new Thread(() -> {
                 try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
                 sync();
+                SolnetVpn.nodeReady(svc);
             }, "sol-inbox-sync").start();
             try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                 String line;
@@ -128,6 +129,8 @@ final class Notifier {
             CalendarSync.onAppsChanged(svc);
         } else if ("inbox".equals(type) && data != null) {
             item(data, false);
+        } else if ("solnet_vpn".equals(type)) {
+            SolnetVpn.nodeReady(svc);
         } else if ("nearby".equals(type) && data != null) {
             svc.wifiDirect.onNearby(data); // the Wi-Fi Direct switch, from any device or agent
             svc.ble.onNearby(data); // and the Bluetooth LE one

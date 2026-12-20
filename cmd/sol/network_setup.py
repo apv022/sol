@@ -61,6 +61,13 @@ try:
 except BaseException:
     run("resolvectl", "revert", index)
     raise
+# sol0 has no multicast neighbours: keep LLMNR and mDNS lookups for local names off it.
+# Optional (link settings go with the link); older resolvers may lack a switch.
+for field in ("llmnr", "mdns"):
+    try:
+        run("resolvectl", field, index, "no")
+    except (subprocess.SubprocessError, OSError):
+        pass
 if new:
     sock.sendmsg([b"C"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [fd]))])
     os.close(fd)

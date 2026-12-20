@@ -374,7 +374,12 @@ public class NodeService extends Service {
                 current = n;
                 if (ready) { note(state()); if (changed) kickNode("available"); }
             }
-            @Override public void onLost(Network n) { online = false; if (ready) note(state()); }
+            @Override public void onLost(Network n) {
+                if (!n.equals(current)) return;
+                online = false;
+                new Thread(() -> NetDns.write(NodeService.this), "sol-dns-loss").start();
+                if (ready) note(state());
+            }
             @Override public void onLinkPropertiesChanged(Network n, android.net.LinkProperties lp) {
                 // New resolvers (another Wi-Fi, cellular, DHCP renewal): the node's next lookup uses them.
                 new Thread(() -> NetDns.write(NodeService.this), "sol-dns-write").start();

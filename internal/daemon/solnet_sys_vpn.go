@@ -108,7 +108,7 @@ func (d *Daemon) vpnHandoff(c *net.UnixConn) {
 	var ups []netip.AddrPort
 	for _, s := range in.DNS {
 		if a, err := netip.ParseAddr(s); err == nil {
-			ups = append(ups, netip.AddrPortFrom(a.Unmap(), 53))
+			ups = append(ups, netip.AddrPortFrom(a.Unmap(), vpnDNSPort))
 		}
 	}
 	dev, _, err := tun.CreateUnmonitoredTUNFromFD(fd)

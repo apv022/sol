@@ -20,6 +20,12 @@ func TestSetupCommand(t *testing.T) {
 			t.Fatalf("unexpected helper operation %q", bad)
 		}
 	}
+	// Lookups of single-label and .local names stay off sol0 (lab: resolved otherwise multicasts them into it).
+	for _, want := range []string{`for field in ("llmnr", "mdns"):`, `run("resolvectl", field, index, "no")`} {
+		if !strings.Contains(networkSetup, want) {
+			t.Fatalf("helper does not turn off %q on sol0", want)
+		}
+	}
 	for _, args := range [][]string{nil, {"--sudo", "extra"}, {"--interface", "eth0"}} {
 		if networkCmd(args) == nil {
 			t.Fatal("unexpected arguments accepted")

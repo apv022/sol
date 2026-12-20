@@ -55,7 +55,7 @@ func (s *Stack) AttachHost(dev tun.Device) error {
 		return ErrHostAttached
 	}
 	h := &host{dev: dev, done: make(chan struct{}), buf: make([]byte, hostOffset+maxFrame)}
-	if s.cfg.Home != nil && s.cfg.DNS.IsValid() {
+	if s.cfg.DNS.IsValid() {
 		if err := s.attachHome(h); err != nil {
 			dev.Close()
 			return err
@@ -166,7 +166,9 @@ func (s *Stack) fromHost(h *host, pkt []byte) {
 		return // link-local chatter, another source: never leaves
 	}
 	if s.cfg.DNS.IsValid() && dst == s.cfg.DNS {
-		if h.home != nil && len(pkt) >= 60 && pkt[6] == protoTCP && binary.BigEndian.Uint16(pkt[42:44]) == 80 {
+		// TCP for the resolver address (the Home page on 80, DNS over TCP on 53) goes to its own
+		// small stack, which also resets every other port at once (Private DNS probes 853).
+		if h.home != nil && len(pkt) >= 60 && pkt[6] == protoTCP {
 			_, _ = h.home.Write([][]byte{append([]byte(nil), pkt...)}, 0)
 			return
 		}

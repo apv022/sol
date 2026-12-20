@@ -27,11 +27,11 @@ final class NetDns {
     private static final String TAG = "sol-dns";
     private static final Object LOCK = new Object();
 
-    /** The resolvers of the phone's own network: the active one first, else any internet uplink. */
+    /** The resolvers of the phone's own network: only the current default network. */
     static InetAddress[] resolvers(Context c) {
         ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
         if (cm == null) return new InetAddress[0];
-        // Prefer the default network over a dormant uplink.
+        // A dormant uplink can outlive the default network during loss.
         Network active = cm.getActiveNetwork();
         if (active != null) {
             NetworkCapabilities caps = cm.getNetworkCapabilities(active);
@@ -39,13 +39,6 @@ final class NetDns {
             if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                     && props != null && !props.getDnsServers().isEmpty())
                 return props.getDnsServers().toArray(new InetAddress[0]);
-        }
-        for (Network n : cm.getAllNetworks()) {
-            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
-            if (nc == null || nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                    || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
-            LinkProperties lp = cm.getLinkProperties(n);
-            if (lp != null && !lp.getDnsServers().isEmpty()) return lp.getDnsServers().toArray(new InetAddress[0]);
         }
         return new InetAddress[0];
     }
@@ -55,10 +48,10 @@ final class NetDns {
 
     /** Writes the current resolvers atomically; logs only the count, never the addresses. */
     static void write(Context c) {
-        List<String> hosts = new ArrayList<>();
-        for (InetAddress ia : resolvers(c)) hosts.add(ia.getHostAddress());
-        byte[] body = DnsPolicy.contents(hosts).getBytes(StandardCharsets.UTF_8);
         synchronized (LOCK) {
+            List<String> hosts = new ArrayList<>();
+            for (InetAddress ia : resolvers(c)) hosts.add(ia.getHostAddress());
+            byte[] body = DnsPolicy.contents(hosts).getBytes(StandardCharsets.UTF_8);
             File f = file(c), tmp = new File(f.getPath() + ".tmp");
             try {
                 File dir = f.getParentFile();

@@ -25,6 +25,7 @@ import (
 //	service  Service, or {"name": ..., "removed": true}
 //	tunnel   TunnelInfo, or {"id": ..., "removed": true}
 //	theme    {"name": ..., "settings": {...}} as on app event streams
+//	solnet_vpn   Android should re-read sol.solnet.status after a routing change
 //	nearby   nearby.Status (LAN discovery and Wi-Fi Direct; the Android shell follows it)
 //
 // Ids are "<epoch>.<n>" like the app API's; Last-Event-ID resumes within the window
