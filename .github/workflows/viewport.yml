@@ -1,0 +1,34 @@
+name: Disposable paired WebView
+on:
+  push:
+    branches: ['checks/viewport-*']
+permissions:
+  contents: read
+jobs:
+  viewport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: f7fced5711445a5e06fe15840baa76d9ce51ebe1
+          path: candidate
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          repository: apv022/gitbox
+          ref: a154b1d47cdd5de2efa068a4c9974bc8aba21d7d
+          path: gitbox
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: candidate/go.mod
+          cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash android/test/smoke/run

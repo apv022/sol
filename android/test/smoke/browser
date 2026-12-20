@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+test "$1" = http://localhost:7777/
+timeout 220 adb shell am instrument -w -e commit "$3" app.sol.review/.Upgrade | tee "$TC/result"
+grep -F 'passed=viewport' "$TC/result"
