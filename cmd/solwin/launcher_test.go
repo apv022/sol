@@ -417,3 +417,33 @@ func TestLinuxArgs(t *testing.T) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
+
+func TestPublishRequests(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "requests")
+	if err := publishRequest(dir, reqQuit); err == nil {
+		t.Fatal("published into missing directory")
+	}
+	if entries, err := os.ReadDir(state); err != nil || len(entries) != 0 {
+		t.Fatalf("staging leak: %v, %v", entries, err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{reqOpen, reqQuit} {
+		if err := publishRequest(dir, want); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("published %v, %v", entries, err)
+		}
+		p := filepath.Join(dir, entries[0].Name())
+		if got, ok := takeRequest(dir, p); !ok || got != want {
+			t.Fatalf("claim: %q %v", got, ok)
+		}
+		if _, ok := takeRequest(dir, p); ok {
+			t.Fatal("duplicate event claimed twice")
+		}
+	}
+}

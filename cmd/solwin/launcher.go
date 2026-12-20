@@ -216,8 +216,7 @@ func (l *launcher) sendRequest(kind string) error {
 	if err := os.MkdirAll(l.requestDir(), 0o700); err != nil {
 		return err
 	}
-	p := filepath.Join(l.requestDir(), fmt.Sprintf("%s-%d", kind, time.Now().UnixNano()))
-	if err := os.WriteFile(p, nil, 0o600); err != nil {
+	if err := publishRequest(l.requestDir(), kind); err != nil {
 		return err
 	}
 	if kind != reqQuit {
@@ -516,6 +515,25 @@ func (l *launcher) startDaemon(msgs chan<- hostlink.Msg, done chan<- error) erro
 		logf.Close()
 		done <- err
 	}()
+	return nil
+}
+
+// Publish only closed files. Windows can notify the watcher at creation,
+// while the writer still denies the delete that claims the request.
+func publishRequest(dir, kind string) error {
+	f, err := os.CreateTemp(filepath.Dir(dir), kind+"-*")
+	if err != nil {
+		return err
+	}
+	p := f.Name()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(p)
+		return err
+	}
+	if err := os.Rename(p, filepath.Join(dir, filepath.Base(p))); err != nil {
+		_ = os.Remove(p)
+		return err
+	}
 	return nil
 }
 
