@@ -1,0 +1,11 @@
+[Unit]
+Description=Sol netlab command runner (lab VM only)
+RequiresMountsFor=/qa
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/local/sbin/qa-agent.sh
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
