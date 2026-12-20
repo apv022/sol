@@ -20,7 +20,7 @@ emulator -list-avds | grep -Fx drill
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 echo "hw.lcd.width=720" >>"$TC/android/avd/drill.avd/config.ini"
 echo "hw.lcd.height=1560" >>"$TC/android/avd/drill.avd/config.ini"
-emulator -avd drill -port 5564 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -feature -Vulkan -memory 2048 >"$TC/emulator.log" 2>&1 &
+emulator -avd drill -port 5564 -accel on -no-window -no-audio -no-snapshot -gpu off -feature -Vulkan -memory 2048 >"$TC/emulator.log" 2>&1 &
 guest=$!
 trap 'tail -20 "$TC/emulator.log"; timeout 8 adb emu kill || true' EXIT
 sleep 5
@@ -39,7 +39,7 @@ timeout 60 adb shell input keyevent 82
 timeout 60 adb install android/build/sol.apk
 timeout 60 adb install "$TC/drill.apk"
 timeout 60 adb shell dumpsys webviewupdate | head -12
-timeout 60 adb shell wm size 720x1560
+timeout 60 adb shell wm size
 timeout 60 adb shell wm density 280
 timeout 60 adb shell settings put system font_scale 1.25
 for state in denied selected revoked; do
