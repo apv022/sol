@@ -124,3 +124,19 @@ func TestNetworkDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworkDiagnosticsAfterTeardown(t *testing.T) {
+	data := []byte(`{"nftables":[
+ {"rule":{"family":"ip","table":"filter","chain":"FORWARD","comment":"sol_owner_0123456789abcdef12345678_sol_exit_solx1"}},
+ {"rule":{"family":"ip","table":"filter","chain":"FORWARD","comment":"foreign_sol_exit_solx1"}}
+ ]}`)
+	var out bytes.Buffer
+	if e := explainCounters(&out, data); e != nil {
+		t.Fatal(e)
+	}
+	for _, want := range []string{"IPv4 1, IPv6 0", "Check cleanup", "No active Sol Anchor tables", "before teardown"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatal(out.String())
+		}
+	}
+}

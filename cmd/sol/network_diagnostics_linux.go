@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+var anchorForwardTag = regexp.MustCompile(`^sol_owner_[0-9a-f]{24}_sol_exit_(solx[0-9]+)$`)
 var anchorDevice = regexp.MustCompile(`^solx[0-9]+$`)
 
 // Report aggregate counters only. A later base chain can still veto an
@@ -56,10 +57,10 @@ func networkDiagnostics() error {
 func explainCounters(w io.Writer, data []byte) error {
 	var rules struct {
 		Nftables []struct {
-			Chain *struct{ Table, Name, Hook, Policy string }
+			Chain *struct{ Family, Table, Name, Hook, Policy string }
 			Rule  *struct {
-				Table, Chain string
-				Expr         []map[string]json.RawMessage
+				Family, Table, Chain, Comment string
+				Expr                          []map[string]json.RawMessage
 			}
 		}
 	}
@@ -71,11 +72,23 @@ func explainCounters(w io.Writer, data []byte) error {
 		natMeasured                           bool
 	}
 	totals := map[string]*counts{}
+	// A hook can remain after an interrupted release. Do not count it
+	// as an active tunnel or infer delivery from its existence.
+	hooks := map[string]map[string]int{}
 	for _, item := range rules.Nftables {
 		if c := item.Chain; c != nil && c.Hook == "forward" && c.Policy == "drop" {
-			fmt.Fprintf(w, "Forward chain %q/%q has a default drop policy. Check host or container firewall counters before changing its policy.\n", c.Table, c.Name)
+			fmt.Fprintf(w, "Forward chain %q/%q/%q has a default drop policy. Compare counters during an active connection.\n", c.Family, c.Table, c.Name)
 		}
 		r := item.Rule
+		if r != nil && r.Table == "filter" && r.Chain == "FORWARD" && (r.Family == "ip" || r.Family == "ip6") {
+			if match := anchorForwardTag.FindStringSubmatch(r.Comment); match != nil {
+				name := match[1]
+				if hooks[name] == nil {
+					hooks[name] = map[string]int{}
+				}
+				hooks[name][r.Family]++
+			}
+		}
 		if r == nil || !strings.HasPrefix(r.Table, "sol_exit_") {
 			continue
 		}
@@ -131,8 +144,14 @@ func explainCounters(w io.Writer, data []byte) error {
 			}
 		}
 	}
+	for name, h := range hooks {
+		fmt.Fprintf(w, "%s tagged host FORWARD rules IPv4 %d, IPv6 %d. Expect two per supported default-drop chain during service.\n", name, h["ip"], h["ip6"])
+		if totals[name] == nil {
+			fmt.Fprintln(w, "Host rules remain without matching Anchor counters. Check cleanup after disconnect.")
+		}
+	}
 	if len(totals) == 0 {
-		fmt.Fprintln(w, "No active Sol Anchor tables. Connect an approved client before testing.")
+		fmt.Fprintln(w, "No active Sol Anchor tables. Offering alone creates no tunnel. Sample during an approved connection, before teardown.")
 	}
 	for name, t := range totals {
 		if !t.natMeasured {
@@ -140,6 +159,9 @@ func explainCounters(w io.Writer, data []byte) error {
 			continue
 		}
 		fmt.Fprintf(w, "%s DNS flows %d, allowed LAN packets %d, allowed internet packets %d, masqueraded flows %d, return packets %d, Sol drops %d\n", name, t.dns, t.lan, t.public, t.nat, t.replies, t.drops)
+		if t.nat > 0 && t.replies == 0 {
+			fmt.Fprintln(w, "Masquerade recorded traffic without return packets. Check the upstream path and reply filtering.")
+		}
 		if t.public+t.lan > 0 && t.nat == 0 {
 			fmt.Fprintln(w, "New traffic passed Sol without reaching its masquerade counter. Inspect later forward filters and earlier NAT rules.")
 		}
