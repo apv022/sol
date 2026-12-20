@@ -410,6 +410,18 @@ func (d *Daemon) adminHandler() http.Handler {
 		return nil, nil
 	})
 
+	history := func(r *http.Request) (any, error) {
+		if err := tokenOnly(r); err != nil {
+			return nil, err
+		}
+		if r.ContentLength != 0 {
+			return nil, sol.Errorf("bad_request", "history requests take no content")
+		}
+		return d.recoverHistory(r.Context(), r.PathValue("id"), r.PathValue("review"))
+	}
+	j("GET /admin/v1/history/{id}", "", history)
+	j("POST /admin/v1/history/{id}/{review}", "history.recover", history)
+
 	// People and devices.
 	j("GET /admin/v1/people", "", func(r *http.Request) (any, error) { return d.People(), nil })
 	j("PATCH /admin/v1/people/{id}", "people.update", func(r *http.Request) (any, error) {

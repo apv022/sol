@@ -1,5 +1,10 @@
 # TASKS.md
 
+## Retained private app history
+
+- [x] [Local review and checkpoint](design/ADMIN.md#retained-private-collection-history) for private Tasks and Calendar collections on a managing replica with retained data. Keep device removal, signatures and app merge rules in force. Test mixed authors, a fully retired writer, retries, edits, tombstones, recurring exceptions and restart on disposable replicas.
+- [ ] Publish matching app revisions before integrating their pins. Require full release CI on that exact set. Confirm recovery separately on disposable native Android and desktop builds. Shared and unsupported collections remain out of scope.
+
 ## Conformance and release checks
 - [x] Ubuntu bulk update run 50553715849 found a port reuse race. CLI fixtures use the production default listener fallback and exercise a busy default through restarts.
 - [x] Main Linux run 50553715768 failed at the live stream assertion. Require Bob to observe each writer before advancing the fixture. Verify exact event hashes, senders and resume ID. Only the initial matching catch-up may precede the live stream.

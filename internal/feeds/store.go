@@ -424,6 +424,16 @@ func (s *Store) feed(addr string, create bool) (*feed, error) {
 // app/name, stores it durably (fsync before returning: a local write is
 // irreplaceable) and returns it.
 func (s *Store) Append(app, name string, body []byte) (Entry, error) {
+	return s.appendLocal(app, name, body, nil)
+}
+
+// AppendAt is Append conditional on the current local arrival cursor.
+// It refuses a stale checkpoint under the same lock as the write.
+func (s *Store) AppendAt(app, name string, body []byte, pos uint64) (Entry, error) {
+	return s.appendLocal(app, name, body, &pos)
+}
+
+func (s *Store) appendLocal(app, name string, body []byte, pos *uint64) (Entry, error) {
 	me := s.self.Person()
 	if me == nil {
 		return Entry{}, ErrNoPerson
@@ -450,6 +460,10 @@ func (s *Store) Append(app, name string, body []byte) (Entry, error) {
 	}
 	dev := s.self.DevicePublic()
 	f.mu.Lock()
+	if pos != nil && uint64(len(f.refs)) != *pos {
+		f.mu.Unlock()
+		return Entry{}, errors.New("feed changed since review")
+	}
 	c := f.chains[identity.ID(dev)]
 	// The new entry is stamped after every entry this device holds in the feed, even when
 	// another device's clock runs ahead: what was written knowing an entry then comes after

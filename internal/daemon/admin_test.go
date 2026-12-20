@@ -90,6 +90,14 @@ func TestBrowserLogin(t *testing.T) {
 	origin := "http://" + root
 	cookie := login(t, d)
 
+	for _, r := range []*http.Response{
+		uiReq(t, d, "GET", root, "/admin/v1/history/tasks", origin, cookie, "", nil),
+		uiReq(t, d, "POST", root, "/admin/v1/history/tasks/review", origin, cookie, "", nil),
+	} {
+		if r.StatusCode != http.StatusForbidden {
+			t.Fatalf("browser history access: %d", r.StatusCode)
+		}
+	}
 	// The cookie, the right Origin and Host: served.
 	if r := uiReq(t, d, "GET", root, "/admin/v1/status", origin, cookie, "", nil); r.StatusCode != 200 {
 		t.Fatalf("status: %d", r.StatusCode)

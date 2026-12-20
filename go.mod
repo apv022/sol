@@ -3,10 +3,10 @@ module github.com/apv022/sol
 go 1.27.5
 
 require (
-	github.com/apv022/sol-calendar v0.0.0-20261219221900-46e8bb8e9ace
+	github.com/apv022/sol-calendar v0.0.0-20261220014257-84a55a0dd184
 	github.com/apv022/sol-files v0.0.0-20261219230527-2183ff00ebf4
 	github.com/apv022/sol-notes v0.0.0-20261219221900-6ade43612eac
-	github.com/apv022/sol-tasks v0.0.0-20261219221900-cbf116c12b94
+	github.com/apv022/sol-tasks v0.0.0-20261220014250-e2abb7556578
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
 )
 

@@ -55,6 +55,7 @@ import (
 
 	"github.com/apv022/sol/internal/appapi"
 	"github.com/apv022/sol/internal/fsutil"
+	"github.com/apv022/sol/sdk/go/crdt"
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
@@ -104,6 +105,9 @@ func Listen(addr string) (net.Listener, error) {
 
 // Builtin is a first-party app compiled into the sol binary.
 type Builtin struct {
+	// RecoveryField opts a private map collection into local history recovery.
+	// It identifies owner markers and rejects fields unsafe to republish.
+	RecoveryField func(feed string, op crdt.MapOp, now int64) (owner, ok bool)
 	// Manifest is the app's embedded app.json.
 	Manifest []byte
 	// Icons holds the app's pre-rendered icon.svg, icon-192.png and icon-512.png at its root

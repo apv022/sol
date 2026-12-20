@@ -569,3 +569,18 @@ func TestCloseWaitsForWrites(t *testing.T) {
 		t.Fatalf("the store changed after Close returned: %d files before, %d after", len(before), len(after))
 	}
 }
+
+func TestAppendAt(t *testing.T) {
+	fx := newFixture(t)
+	s := fx.open(fx.laptop, t.TempDir())
+	es := appendN(t, s, "todo", 3)
+	if _, err := s.AppendAt("notes", "todo", es[0].Body, 2); err == nil {
+		t.Fatal("accepted stale position")
+	}
+	if _, err := s.AppendAt("notes", "todo", es[0].Body, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(readAll(t, s, es[0].Feed)); got != 4 {
+		t.Fatalf("got %d entries", got)
+	}
+}

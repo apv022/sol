@@ -64,6 +64,7 @@ import (
 	"github.com/apv022/sol/internal/builtins"
 	"github.com/apv022/sol/internal/cli"
 	"github.com/apv022/sol/internal/daemon"
+	"github.com/apv022/sol/internal/feeds"
 	"github.com/apv022/sol/internal/hostlink"
 	"github.com/apv022/sol/internal/sysdns"
 	"github.com/apv022/sol/sdk/go/sol"
@@ -145,6 +146,7 @@ const usage = `usage: sol <command> [flags]
   launcher on|off|status            the "Sol" entry in the app menu (Linux)
   run                               run in the foreground
   status [--json]
+  recover-history <app> [--apply REVIEW]   preview or republish retained private collections
   invite [--join | --anonymous]
   people [--json] | people set <name> --anonymous|--buddy
   transports [--json] | transports enable <name> | transports disable <name>
@@ -286,6 +288,30 @@ func run(args []string) error {
 			return restartCmd(*dir)
 		}
 		return detachedRestart(*dir)
+	case "recover-history":
+		apply := fs.String("apply", "", "review digest from the local preview")
+		if err := parseAnywhere(fs, rest); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 || !feeds.ValidApp(fs.Arg(0)) {
+			return errors.New("usage: sol recover-history <app> [--apply REVIEW]")
+		}
+		c, err := daemon.ConnectLocal(*dir)
+		if err != nil {
+			return err
+		}
+		method, path := "GET", "/admin/v1/history/"+fs.Arg(0)
+		if *apply != "" {
+			if len(*apply) != 64 || strings.Trim(*apply, "0123456789abcdef") != "" {
+				return errors.New("invalid review digest")
+			}
+			method, path = "POST", path+"/"+*apply
+		}
+		var out daemon.HistoryReport
+		if err := c.Do(context.Background(), method, path, nil, &out); err != nil {
+			return err
+		}
+		return printJSON(out)
 	case "logs":
 		return logsCmd(*dir, rest)
 	case "events":

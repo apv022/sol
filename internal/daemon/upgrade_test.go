@@ -69,6 +69,11 @@ func TestUpgradeFromEd25519(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, e := range es {
+				// Migration re-appends retained records locally. The new transport
+				// author is the upgrading device, independent of prior input origin.
+				if e.Device != d.DeviceID() {
+					t.Fatal("migration did not use the upgrading device")
+				}
 				if strings.Contains(string(e.Body), oldPerson) {
 					t.Fatalf("an entry still names the old person: %s", e.Body)
 				}

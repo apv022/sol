@@ -301,3 +301,33 @@ than a day, and only its capped title and body are shown. The switch is per devi
 `GET/POST /admin/v1/notifications`, action `sol.notifications`. `SOL_NOTIFY=off|on` overrides the
 setting; the Android shell sets `off` (it posts its own), and Android is also detected from
 `GOOS=android` or `ANDROID_ROOT`.
+
+## Retained private collection history
+
+The local CLI admin token on a currently listed managing device may call
+`GET /admin/v1/history/{id}` to preview and `POST /admin/v1/history/{id}/{review}`
+to append the reviewed operations. Neither call takes a body. Browser, agent
+and peer sessions have no access. The preview returns counts, skipped feeds
+and a review digest bound to this source, its device list, app and local state.
+A stale review fails. If an append was interrupted, preview again.
+
+Only builtins that validate their own private collection fields may opt in.
+This uses the local verified feed store as the source of truth. No imported
+files, wire entries, author clocks or client-provided content establish
+authority. New envelopes are ordinary local app writes. Retained field stamps,
+including the original writer, preserve merge order and never grant access.
+Existing readers need no update. Shared collections, grants, invitations and
+unsupported schemas are excluded. Keep a working copy until results are checked.
+
+Run the updated CLI and daemon on the managing device that still shows the
+complete collections. First allow pending edits to sync. Check the expected
+counts in the app, then run `sol recover-history tasks` or
+`sol recover-history calendar`. Review the counts independently for each app.
+For a matching preview, use `sol recover-history tasks --apply REVIEW` or
+`sol recover-history calendar --apply REVIEW`, substituting that app's digest.
+An empty preview does no work. Investigate skipped collections separately.
+The limit is 64 MiB of scanned entries including per-record overhead per app.
+Keep the manager online and check IDs, counts and exceptions on the existing
+joined device. No reset, rejoin, device reinstatement or data import is needed.
+A checkpoint restores current fields, including tombstones. It does not
+recreate the old transport chain or suppress rejected author warnings.

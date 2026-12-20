@@ -318,6 +318,7 @@ type Options struct {
 
 // Daemon is one running device.
 type Daemon struct {
+	historyMu       sync.Mutex // serialize reviewed checkpoints
 	exit            exitState
 	onApps          func([]apphost.MenuApp) // Options.OnApps
 	menuMu          sync.Mutex

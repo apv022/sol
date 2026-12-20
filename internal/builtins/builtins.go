@@ -24,8 +24,8 @@ func All() map[string]apphost.Builtin {
 	return map[string]apphost.Builtin{
 		"files":    {Manifest: legacyAndroid(files.ManifestJSON, "share-file"), Icons: files.Icons(), Run: runFiles},
 		"notes":    {Manifest: legacyAndroid(notes.ManifestJSON, "microphone"), Icons: notes.Icons(), Run: runNotes},
-		"tasks":    {Manifest: tasks.ManifestJSON, Icons: tasks.Icons(), Run: runTasks},
-		"calendar": {Manifest: calendar.ManifestJSON, Icons: calendar.Icons(), Run: runCalendar},
+		"tasks":    {Manifest: tasks.ManifestJSON, Icons: tasks.Icons(), Run: runTasks, RecoveryField: tasks.RecoveryField},
+		"calendar": {Manifest: calendar.ManifestJSON, Icons: calendar.Icons(), Run: runCalendar, RecoveryField: calendar.RecoveryField},
 	}
 }
 
