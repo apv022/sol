@@ -217,3 +217,42 @@ binary on PATH and in the node. Use only a synthetic identity.
 4. Turn System routing off. Confirm sol0 disappears and the control lookup,
    default routes and resolver file still match. Re-enable and repeat setup
    for the new session. Stopping the node should remove the interface too.
+
+## Linux browsers, DNS and ordinary internet (lab, 2026-12-20)
+
+QEMU (TCG) guest: Ubuntu 6.17 kernel with IPv6, Arch userspace (systemd 262), resolved
+installed but inactive at boot, a regular NetworkManager-style resolv.conf, Firefox 162 and
+Brave 1.101.67 in clean profiles, a paired Homelab and a synthetic internet whose resolver
+logs every query. Lab: QA's test/netlab (wt-qa). No NetworkManager daemon, desktop or
+physical device.
+
+- **Names in the bar.** `http://git.homelab.sol/` and the full name load in Firefox by name:
+  the host-only front answers 200 with the sibling's page, no redirect. `http://home.sol/`
+  still redirects to the authenticated localhost UI (below).
+- **Firefox leaks the name, not the page.** Firefox asks for HTTPS records (type 65) with
+  its own resolver code, reading the nameservers in /etc/resolv.conf directly. With a regular
+  NetworkManager file that is the network's resolver: every `.sol` navigation sent two HTTPS
+  queries for the private name there (NXDOMAIN; A/AAAA stayed on sol0 and the page loaded).
+  With /etc/resolv.conf pointing at resolved's stub (lab only) the same case sent none. Sol
+  cannot route those queries without changing system DNS or browser settings, so it does
+  neither (decision for APV in TASKS.md).
+- **Brave.** Default profiles stop every `.sol` URL at the Solana Name Service interstitial;
+  nothing reaches Sol or DNS. With SNS set to Disabled (diagnostic) the short and full site
+  names load by name and no `.sol` query leaves the device.
+- **Ordinary internet.** A voice-like UDP flow (50 packets/s) ran through cancel, approve,
+  browsers and Off with no loss. Public DNS, HTTP and UDP passed on an IPv4-only uplink with
+  and without system routing, and after a change back to Wi-Fi with resolved running
+  (resolved rereads NetworkManager's resolv.conf). A flow bound to the old uplink's address
+  stops when that address goes, as it would without Sol. The ULA on sol0 does not change
+  getaddrinfo results or order on IPv4-only (AI_ADDRCONFIG): public AAAA sort last as
+  unreachable and connects go to IPv4 at once.
+- **LLMNR and mDNS.** resolved multicast single-label and `.local` lookups into sol0. The
+  helper turns both off on sol0 (no lookup latency change was measured either way); they go
+  with the link.
+- **Off.** sol0, its route and link DNS go. If setup started resolved, it stays running
+  (never enabled at boot), with its own empty /run/systemd/resolve/netif.
+- **Home stays a redirect.** Serving the admin UI on `home.sol` needs same-device
+  authentication bound to that origin, exact Host and Origin, CSRF and rebinding checks and
+  negative peer and service tests (TASKS.md #8). The redirect keeps the existing localhost
+  origin and its login. Services on peers are served under their own names; the admin API
+  never is.
