@@ -15,6 +15,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"net"
@@ -48,9 +50,38 @@ out.innerHTML = svg(0).replace('<svg ', '<svg width="100%" height="100%" ');
 await fetch('/__svg?id=' + encodeURIComponent(q.get('id')), { method: 'POST', body: svg(112) });
 </script>`
 
-// rootPage shows the Sol logo on its own background colour, so the PNG is a full square.
-const rootPage = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#0d1117;overflow:hidden">
-<img src="/ui/home/icon.svg" style="width:100vw;height:100vh;display:block">`
+// A Firefox screenshot is opaque. Render the SVG's coverage as a white
+// mask on black, then use that coverage as alpha for the gold Sol mark.
+const rootPage = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:black">
+<div style="width:100vw;height:100vh;background:white;mask:url(/ui/home/icon.svg) center/contain no-repeat"></div>`
+
+func transparentMark(src, path string) error {
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	mask, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	dst := image.NewNRGBA(mask.Bounds())
+	for y := range dst.Rect.Dy() {
+		for x := range dst.Rect.Dx() {
+			v, _, _, _ := mask.At(x, y).RGBA()
+			dst.SetNRGBA(x, y, color.NRGBA{0xE8, 0xAF, 0x43, uint8(v >> 8)})
+		}
+	}
+	out, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err = png.Encode(out, dst); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -130,9 +161,19 @@ func run() error {
 		}
 		fmt.Println("rendered", mf.ID)
 	}
+	temp, err := os.MkdirTemp("", "sol-mask-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(temp)
+	mask := filepath.Join(temp, "mask.png")
 	for _, size := range []int{192, 512} {
-		if err := shot(bin, "http://"+addr+"/__root", filepath.Join("ui/home", fmt.Sprintf("icon-%d.png", size)), size); err != nil {
+		out := filepath.Join("ui/home", fmt.Sprintf("icon-%d.png", size))
+		if err := shot(bin, "http://"+addr+"/__root", mask, size); err != nil {
 			return fmt.Errorf("sol: %w", err)
+		}
+		if err := transparentMark(mask, out); err != nil {
+			return err
 		}
 	}
 	fmt.Println("rendered sol")

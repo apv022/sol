@@ -5,6 +5,9 @@
 // the daemon; the page waits for it to answer and goes to the Sol app.
 import { html, render } from '/sol.js';
 import '/kit/kit.js';
+import { solLogo, watchFavicon } from './brand.js';
+
+watchFavicon();
 
 const KEY = 'sol-setup-token';
 const q = new URLSearchParams(location.search);
@@ -24,7 +27,7 @@ async function call(method, path, body) {
   return j;
 }
 
-const card = (inner) => html`<div class="setup-card glass"><img class="locked-logo" src="/icon.svg" alt="">${inner}</div>`;
+const card = (inner) => html`<div class="setup-card glass">${solLogo('locked-logo')}${inner}</div>`;
 
 function welcome() {
   render(root, card(html`<h1>Welcome to Sol</h1>

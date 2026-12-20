@@ -148,7 +148,7 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
 .locked { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--space-4); background: var(--scrim); }
 .locked-card { display: grid; justify-items: center; text-align: center; gap: var(--space-2); max-width: 380px; padding: var(--space-6) var(--space-5); border-radius: var(--radius-sheet); box-shadow: var(--shadow-float); }
 .locked-card h1 { margin: var(--space-3) 0 0; }
-.locked-logo { width: 72px; height: 72px; }
+.locked-logo { color: var(--tint); width: 72px; height: 72px; }
 .locked-card button { margin-top: var(--space-3); }
 .locked-card p { margin: 0; color: var(--label-2); }
 

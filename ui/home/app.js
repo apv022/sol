@@ -6,6 +6,7 @@ import { html, raw, render, esc } from '/sol.js';
 import { applySettings, toast } from '/kit/kit.js';
 import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
+import { solLogo, syncFavicon, watchFavicon } from './brand.js';
 import { createAdmin } from '/admin.js';
 import { instances, instanceControls, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
@@ -77,6 +78,7 @@ const FORCED_SCHEME = ['light', 'dark'].includes(new URLSearchParams(location.se
 function applyTheme() {
   const s = settings();
   applySettings({ ...(FORCED_SCHEME ? {} : { scheme: s.scheme || 'auto' }), accent: s.accent || '', density: s.density, radius: s.radius, glass: s.glass, font: s.font });
+  syncFavicon();
   const wp = wallpaperOf(s.wallpaper, state.wallpapers);
   const el = $('wallpaper');
   document.documentElement.setAttribute('data-wallpaper', wp.name);
@@ -98,7 +100,7 @@ function swapThemeCss() {
   const next = document.createElement('link');
   next.rel = 'stylesheet'; next.href = `/_sol/theme.css?v=${Date.now()}`;
   next.setAttribute('data-theme-pending', '');
-  const done = () => { if (old && old !== next) old.remove(); next.removeAttribute('data-theme-pending'); next.id = 'sol-theme'; };
+  const done = () => { if (old && old !== next) old.remove(); next.removeAttribute('data-theme-pending'); next.id = 'sol-theme'; syncFavicon(); };
   next.addEventListener('load', done);
   next.addEventListener('error', () => next.remove());
   (old || document.head.lastElementChild).after(next);
@@ -425,7 +427,7 @@ function resetDialog() {
         close();
         stream?.close?.();
         locked = false;
-        render(document.body, html`<main class="setup"><div class="setup-card glass"><img class="locked-logo" src="/icon.svg" alt=""><h1>Removing Sol…</h1><p class="muted">Setup opens in a moment.</p></div></main>`);
+        render(document.body, html`<main class="setup"><div class="setup-card glass">${solLogo('locked-logo')}<h1>Removing Sol…</h1><p class="muted">Setup opens in a moment.</p></div></main>`);
         // The daemon stops and the setup server takes over this address: wait for it, then go.
         for (let i = 0; i < 100; i++) {
           await new Promise((x) => setTimeout(x, 300));
@@ -851,8 +853,6 @@ const TABS = [['home', 'Home', 'home', '#/'], ['apps', 'Apps', 'grid', '#/apps']
 const badge = (n, cls) => (n ? html`<span class="${cls}">${n}</span>` : '');
 const current = (name) => (route.name === name || (name === 'settings' && ['devices', 'sharing'].includes(route.name)) ? 'page' : 'false');
 
-const solLogo = (cls) => html`<svg class="${cls}" aria-hidden="true" focusable="false" viewBox="0 0 64 64"><path fill="currentColor" fill-rule="evenodd" d="M7 32a25 25 0 1 0 50 0a25 25 0 1 0 -50 0ZM13 32a19 19 0 1 0 38 0a19 19 0 1 0 -38 0ZM24 32a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z"/></svg>`;
-
 function chrome() {
   const apps = launcherApps();
   render($('side'), html`<a class="brand" href="${isAndroidApp() ? 'http://home.sol' : '#/'}" aria-label="Sol home" aria-current="${route.name === 'home' ? 'page' : 'false'}">${solLogo("brand-sun")}Sol</a>
@@ -1209,6 +1209,7 @@ function connect() {
   });
 }
 
+watchFavicon();
 applyTheme();
 go();
 tick();

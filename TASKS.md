@@ -865,3 +865,9 @@ reset the connection. No connection to the live host.
   Explicitly review the device, publisher and version before installation; a
   changed sequence is refused. A curated default public registry remains open. Add a publisher you trust with its signed channel link
   in the Apps directory or with `sol do sol.apps.follow --link …`.
+
+## Sol mark and tab icon
+
+- [x] Use the single ring and dot for Home, setup, documentation and generated
+  web icons. Follow the saved Home accent on load, change and reset, with a
+  transparent gold SVG fallback. Verify at 16 px in Firefox and Chromium.
