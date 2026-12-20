@@ -1,4 +1,9 @@
 # TASKS.md
+## Exact-source release CI
+- [x] Signed Latest requires the main push run of ci.yml on the same SHA, including both platform builds, race, WSL2 and govulncheck. Wait for pending checks. Fail on missing, skipped or unsuccessful checks, changed main, or a superseded attempt. Recheck before signing, staging and promotion.
+- [x] Retain serialized releases, owner-only release trigger, fresh source proof, cross-vet, Java, browser, packaging, signing and provenance checks. Include the disposable upgrade workflow before release. A pin commit needs its own main push CI. A token push that triggers no CI cannot qualify. Rerun all jobs if only a subset was retried.
+- [ ] Verify both hosted workflows and the signed pair on the actual promoted SHA. Local fixtures cannot establish these results.
+
 ## Joining computer storage
 - [x] Require a Files choice in computer setup and save it before pairing. CLI users can select `sol init --join --files-mode open` or `keep`. Omission on the CLI preserves existing automation. The pinned app calls its on-demand storage profile "android" in files.status even on a computer. This profile preserves Notes and explicit keep overrides.
 - [x] Two synthetic peers without an Anchor tested both choices, new names after restart, only the opened file fetched, retained cache and offline behavior. No changes to Tasks or Calendar.

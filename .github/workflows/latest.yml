@@ -56,7 +56,9 @@ jobs:
           export GOWORK=off
           source_id=$(bash scripts/release/proof capture)
           go mod verify
-          make check
+          # Platform vet, builds and race tests belong to this SHA's push CI.
+          GOOS=darwin go vet ./...
+          GOOS=windows go vet ./cmd/solwin ./internal/hostlink
           bash android/test/run.sh
           make browser-test
           test "$source_id" = "$(bash scripts/release/proof capture)"
@@ -77,14 +79,33 @@ jobs:
           if [ "$MIRROR" != true ]; then
             echo "::warning::SOL_MOBILE_TOKEN missing. Publication is blocked."
           fi
-  platform:
+  upgrade:
     needs: check
     if: needs.check.outputs.changed == 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/ci.yml
+    uses: ./.github/workflows/upgrade-test.yml
+  platform:
+    needs: check
+    if: needs.check.outputs.changed == 'true' || inputs.stop == 'check'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    outputs:
+      proof: ${{ steps.ci.outputs.proof }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require this main push's CI matrix
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/require_ci.py wait >> "$GITHUB_OUTPUT"
   release:
-    needs: [check, platform]
+    needs: [check, platform, upgrade]
     if: needs.check.outputs.changed == 'true' && inputs.stop != 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -93,6 +114,7 @@ jobs:
     environment: release
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Check release secrets are present
         env:
@@ -123,9 +145,16 @@ jobs:
           java-version: '17'
       - name: Prepare Android SDK
         run: '"${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Recheck main and the exact successful CI attempt
+        working-directory: sol
+        env:
+          PLATFORM_PROOF: ${{ needs.platform.outputs.proof }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/require_ci.py verify
       - name: Check, package, sign, verify draft and publish
         env:
           TESTED_SOURCE: ${{ needs.check.outputs.source || 'missing' }}
+          PLATFORM_PROOF: ${{ needs.platform.outputs.proof }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           STOP: ${{ inputs.stop || 'publish' }}
           GH_TOKEN: ${{ github.token }}

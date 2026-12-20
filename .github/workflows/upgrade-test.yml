@@ -2,6 +2,7 @@ name: Disposable Android upgrade
 on:
   push:
     branches: ['validation/android-*']
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

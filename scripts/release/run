@@ -93,6 +93,7 @@ phases=(stage promote)
 # A draft run stops at verified draft releases. It never tags and never promotes.
 if [[ $STOP == draft ]]; then phases=(stage); fi
 for phase in "${phases[@]}"; do
+ if [[ $r == sol ]]; then (cd sol && GH_TOKEN="$GH_TOKEN" python3 scripts/release/require_ci.py verify); fi
  time GH_TOKEN="$GH_TOKEN" bash "$base/ship" "$r" "$v" "$phase"
  if [[ $r == sol ]]; then
   time GH_TOKEN="$MOBILE_TOKEN" bash "$base/ship" sol-mobile "$v" "$phase"
