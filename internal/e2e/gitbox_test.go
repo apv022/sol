@@ -188,7 +188,11 @@ func TestHostedGitbox(t *testing.T) {
 		must(w.Close())
 		return buf.Bytes()
 	}
-	publish("0.3.1", "migration", candidate("0.3.1", false))
+	// A published migration blob is still retrievable from the onion by
+	// hash. Give it a distinct payload so the upgrade must use its mirror.
+	migration := candidate("0.3.1", false)
+	migration = append(migration, make([]byte, 512)...)
+	publish("0.3.1", "migration", migration)
 	waitRelease()
 	if a := discover(); a.Offer != nil || !strings.Contains(a.Progress, "backup") {
 		t.Fatalf("migration: %+v", a)
@@ -251,6 +255,7 @@ func TestHostedGitbox(t *testing.T) {
 		t.Fatal("session lost before disconnect")
 	}
 	must(ss.Close())
+	eventually(t, "replacement session", func() bool { now, ok := client.Sessions.Session(ref); return ok && now != ss })
 	close(resume)
 	waitSession(t, client, host)
 	waitSession(t, host, client)
