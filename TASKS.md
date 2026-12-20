@@ -1,5 +1,6 @@
 # TASKS.md
 ## Linux system networking after 0.3.25
+- [x] Prevent a slow reverse lookup blocking unrelated pipelined TCP DNS queries. The paired desktop recovered after cable loss. With a stalled PTR the same TCP stream resolved fresh A and AAAA in 60 ms. The uplink capture showed no direct probes and both Off snapshots matched.
 - [x] Embed the exact network package and redistribution terms in the Linux release. Provide an explicit administrator install, update, rollback and removal for one owner. Keep the user daemon unprivileged.
 - [x] Test both roles and startup failure in paired disposable guests. Compare nftables forward, DNS, NAT and reply counters with and without a later default-drop chain. See scripts/exitlab/README.md.
 - [ ] Confirm the actual Pixel failure with paired Android and before/after Anchor forwarding evidence. A synthetic filter reproduced the symptom on Linux. No physical cause has been established.

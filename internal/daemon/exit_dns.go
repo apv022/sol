@@ -142,16 +142,50 @@ func (f *exitDNS) serveTCP(l net.Listener) {
 			defer c.Close()
 			stop := context.AfterFunc(f.ctx, func() { c.Close() })
 			defer stop()
-			for {
-				_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-				q, err := readDNSTCP(c)
-				if err != nil {
-					return
-				}
-				r, err := f.exchange(q, true)
-				if err != nil || writeDNSTCP(c, r) != nil {
-					return
-				}
+			f.pipelineTCP(c)
+		}()
+	}
+}
+
+// RFC 7766 allows replies in any order on a persistent connection. In
+// particular, a slow PTR lookup must not hold up address queries from the
+// same system stub. Limit both per-stream work and total work per peer.
+func (f *exitDNS) pipelineTCP(c net.Conn) {
+	slots := make(chan struct{}, 8)
+	var writes sync.Mutex
+	var pending sync.WaitGroup
+	defer pending.Wait() // a half-close still permits replies
+	for {
+		_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+		q, err := readDNSTCP(c)
+		if err != nil {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+		case <-f.ctx.Done():
+			return
+		}
+		select {
+		case f.sem <- struct{}{}:
+		default:
+			// No more capacity. Do not wait for a slot held by an idle stream.
+			return
+		}
+		pending.Add(1)
+		go func() {
+			defer pending.Done()
+			defer func() { <-f.sem; <-slots }()
+			r, err := f.exchange(q, true)
+			if err != nil {
+				c.Close()
+				return
+			}
+			writes.Lock()
+			defer writes.Unlock()
+			_ = c.SetWriteDeadline(time.Now().Add(exitDNSTimeout))
+			if writeDNSTCP(c, r) != nil {
+				c.Close()
 			}
 		}()
 	}
@@ -207,6 +241,11 @@ func (f *exitDNS) exchange(q []byte, overTCP bool) ([]byte, error) {
 		if err == nil && len(r) >= exitDNSMin && r[0] == q[0] && r[1] == q[1] {
 			return r, nil
 		}
+	}
+	if overTCP {
+		// Fail this query without tearing down unrelated in-flight lookups.
+		failure := dns.Message{Header: dns.Header{ID: h.ID, Response: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true, RCode: dns.RCodeServerFailure}, Questions: []dns.Question{question}}
+		return failure.Pack()
 	}
 	return nil, errors.New("no resolver answered")
 }

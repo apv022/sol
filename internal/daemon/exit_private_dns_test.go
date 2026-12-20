@@ -123,3 +123,128 @@ func TestExitDNSCloseCancelsWorkers(t *testing.T) {
 		t.Fatal("shutdown still waiting for a DNS socket")
 	}
 }
+
+// A stub may pipeline address queries behind a stalled reverse lookup on
+// the same stream after falling back to TCP. Verify out-of-order replies,
+// local private denial, and immediate cancellation on revocation.
+func TestExitDNSPipeline(t *testing.T) {
+	up, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+	f, err := startExitDNS([]netip.Addr{netip.MustParseAddr("127.0.0.1")}, func() []string { return []string{up.Addr().String()} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	c, err := net.DialTimeout("tcp", f.tcp[0].Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	c.SetDeadline(deadline)
+	up.(*net.TCPListener).SetDeadline(deadline)
+	send := func(id uint16, name string, typ dns.Type) {
+		t.Helper()
+		m := dns.Message{Header: dns.Header{ID: id}, Questions: []dns.Question{{Name: dns.MustNewName(name), Class: dns.ClassINET, Type: typ}}}
+		b, e := m.Pack()
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = writeDNSTCP(c, b); e != nil {
+			t.Fatal(e)
+		}
+	}
+	receive := func(id uint16, code dns.RCode) {
+		t.Helper()
+		b, e := readDNSTCP(c)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var m dns.Message
+		if m.Unpack(b) != nil || !m.Response || m.ID != id || m.RCode != code {
+			t.Fatalf("unexpected answer %+v", m)
+		}
+	}
+	accept := func() (net.Conn, dns.Message) {
+		t.Helper()
+		conn, e := up.Accept()
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { conn.Close() })
+		conn.SetDeadline(deadline)
+		b, e := readDNSTCP(conn)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var m dns.Message
+		if e = m.Unpack(b); e != nil {
+			t.Fatal(e)
+		}
+		return conn, m
+	}
+	send(1, "20.50.168.192.in-addr.arpa.", dns.TypePTR)
+	_, slow := accept()
+	if slow.ID != 1 {
+		t.Fatal("expected reverse lookup")
+	}
+	send(2, "home.sol.", dns.TypeAAAA)
+	receive(2, dns.RCodeNameError)
+	send(3, "www.lab.test.", dns.TypeA)
+	second, fast := accept()
+	if fast.ID != 3 {
+		t.Fatal("wrong question reached upstream")
+	}
+	fast.Response = true
+	b, e := fast.Pack()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = writeDNSTCP(second, b); e != nil {
+		t.Fatal(e)
+	}
+	receive(3, dns.RCodeSuccess)
+	start := time.Now()
+	f.Close()
+	if time.Since(start) > time.Second || len(f.sem) != 0 {
+		t.Fatal("worker still waiting on reverse lookup")
+	}
+}
+
+func TestExitDNSPipelineFailureIsPerQuestion(t *testing.T) {
+	f, err := startExitDNS([]netip.Addr{netip.MustParseAddr("127.0.0.1")}, func() []string { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	c, err := net.DialTimeout("tcp", f.tcp[0].Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	for i, tt := range []struct {
+		name string
+		want dns.RCode
+	}{{"www.lab.test.", dns.RCodeServerFailure}, {"home.sol.", dns.RCodeNameError}} {
+		q := dns.Message{Header: dns.Header{ID: uint16(i + 1)}, Questions: []dns.Question{{Name: dns.MustNewName(tt.name), Type: dns.TypeA, Class: dns.ClassINET}}}
+		b, err := q.Pack()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = writeDNSTCP(c, b); err != nil {
+			t.Fatal(err)
+		}
+		reply, err := readDNSTCP(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m dns.Message
+		if m.Unpack(reply) != nil || !m.Response || m.ID != q.ID || m.RCode != tt.want || len(m.Questions) != 1 || m.Questions[0] != q.Questions[0] {
+			t.Fatalf("unexpected %+v", m)
+		}
+	}
+}
