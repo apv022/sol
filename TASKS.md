@@ -865,3 +865,19 @@ reset the connection. No connection to the live host.
   Explicitly review the device, publisher and version before installation; a
   changed sequence is refused. A curated default public registry remains open. Add a publisher you trust with its signed channel link
   in the Apps directory or with `sol do sol.apps.follow --link …`.
+
+## Sol Photos
+
+- [x] Register the separate Photos module, add Android intake in the canonical subtree and cover Files intake, temporary disconnection, retry, thumbnails, ranges and exact replication on synthetic nodes.
+- [ ] Include Photos in the next signed Sol desktop and Android release after integration and QA pass, including paired Android background backup, restart, permissions, Wi-Fi, Off, packaging and in-place upgrade.
+- [x] Local API 34 Google APIs x86_64 rev 14, emulator 37.3.10 with GPU off.
+  Debug replace over v0.3.20 retained paired identity and Nextcloud Import marker.
+  Apps > Photos, Android full permission and Camera chooser, JPEG preview, locked
+  background scan, Wi-Fi queue and automatic retry, Anchor downtime and app
+  restart passed. Off followed by Android revocation left the roll unchanged.
+  Nine distinct originals (7 JPEG, 2 MP4) matched SHA-256 on a fresh third
+  device paired to the Anchor after shutting down the emulator. No extra copies.
+  Go 1.27.5 make check, make browser-test, Android JVM suite passed.
+- [ ] Private module 6af3d1428f12 pinned from local bundle. Ensure availability
+  before publishing Sol. No release or physical device tests here. Verify limited
+  grants, standalone revoke during transfer, power management and signed upgrade.

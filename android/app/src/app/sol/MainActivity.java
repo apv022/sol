@@ -667,6 +667,8 @@ public class MainActivity extends Activity {
     }
 
     private void removeSol() {
+        PhotoJob.off(this);
+        PhotoJob.prefs(this).edit().clear().apply();
         sw.destroy();
         CookieManager.getInstance().removeAllCookies(null);
         android.webkit.WebStorage.getInstance().deleteAllData(); // the pages' cached state

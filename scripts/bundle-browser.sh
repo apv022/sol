@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'find "$tmp" -depth -delete' EXIT
 ln -s "$PWD/ui" "$tmp/ui"
 ln -s "$PWD/sdk" "$tmp/sdk"
-for id in files notes tasks calendar; do
+for id in files notes photos tasks calendar; do
   dir=$(go list -f '{{.Dir}}' "github.com/apv022/sol-$id")
   dest="$tmp/apps/$id"
   mkdir -p "$dest"

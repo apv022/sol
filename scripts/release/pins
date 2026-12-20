@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Resolve only public, canonical heads. Never accept a ref or command from dispatch.
 set -euo pipefail
-for app in sol-files sol-notes sol-tasks sol-calendar; do
+for app in sol-files sol-notes sol-photos sol-tasks sol-calendar; do
  pin=$(cd sol && go list -m -f '{{.Version}}' github.com/apv022/"$app")
  old=${pin##*-}
  url=https://github.com/apv022/$app.git
- new=$(git ls-remote --exit-code "$url" refs/heads/main | cut -f1)
+ branch=main
+ if [[ $app == sol-photos ]]; then branch=master; fi
+ new=$(git ls-remote --exit-code "$url" refs/heads/"$branch" | cut -f1)
  [[ $new == "$old"* ]] && continue
  git clone -q "$url" "$app"
  git -C "$app" merge-base --is-ancestor "$old" "$new"

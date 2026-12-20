@@ -275,7 +275,7 @@ func TestSolAppAgainstRealDaemon(t *testing.T) {
 		// The way back to Sol inside apps (/_sol/nav, drawn by ui/kit): the first visit signs the
 		// browser in on the app origin and caches the list, the second paints it at once.
 		port := base[strings.LastIndex(base, ":")+1:]
-		for _, id := range []string{"files", "notes", "tasks", "calendar"} {
+		for _, id := range []string{"files", "notes", "photos", "tasks", "calendar"} {
 			u := "http://" + id + ".localhost:" + port + "/"
 			_ = ffRun("--screenshot", filepath.Join(tmp, "prime.png"), "--window-size", "1280,800", u).Run()
 			for _, sc := range []struct {

@@ -42,9 +42,10 @@ final class ClientAccess {
 
     static void revoke(Activity a) {
         new AlertDialog.Builder(a).setTitle("Revoke device access?")
-            .setMessage("Stop recording and cancel pending microphone and file requests in all Sol apps. Apps must ask again. Files already sent cannot be recalled.")
+            .setMessage("Stop recording, turn off photo backup and cancel pending microphone and file requests in all Sol apps. Apps must ask again. Files already sent cannot be recalled.")
             .setNegativeButton("Cancel", null).setPositiveButton("Revoke", (d, w) -> {
                 generation++;
+                PhotoJob.off(a);
                 NotesRecorder.stop();
                 for (SolWeb page : new java.util.ArrayList<>(windows)) page.revoke();
             }).show();

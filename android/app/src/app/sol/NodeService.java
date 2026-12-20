@@ -213,6 +213,7 @@ public class NodeService extends Service {
                     Log.i(TAG, args[0] + ": " + line);
                     if (args[0].equals("run") && line.startsWith("Sol is running")) {
                         ready = true;
+                        PhotoJob.schedule(this);
                         // A device that has not been joined yet has no person name: say so
                         // rather than printing "Sol is running for  on <device>".
                         joining = line.startsWith("Sol is running for  on ");
@@ -380,6 +381,9 @@ public class NodeService extends Service {
             }
             @Override public void onCapabilitiesChanged(Network n, android.net.NetworkCapabilities c) {
                 // Wi-Fi <-> cellular: the default network's transport changed.
+                if (ready && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        && PhotoJob.prefs(NodeService.this).getInt("queued", 0) > 0)
+                    PhotoJob.schedule(NodeService.this);
                 int t = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? 1
                         : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? 2 : 0;
                 if (t != transport) { boolean first = transport == -1; transport = t; if (!first) kickNode(t == 1 ? "wifi" : t == 2 ? "cellular" : "other"); }
