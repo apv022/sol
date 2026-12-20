@@ -136,7 +136,7 @@ export function exitControls(net, devices, state, busy) {
         ${ex.mode !== 'anchor' ? devices.filter(d => !d.this && d.online && d.anchor).map(d => html`<div data-item>${button('on','Route through ' + d.name,d.id)}</div>`) : ''}` : ''}
       ${ex.serve?.available && me?.anchor ? html`<div data-item class="wrap"><span class="grow">
         <span class="row-title">This Anchor ${ex.serve.offer ? 'offers' : 'does not offer'} its internet connection</span>
-        <span class="row-sub">Only devices you authorize here can use it. Its home network stays closed to them.</span>
+        <span class="row-sub">Only devices you authorize here can use it. ${ex.serve.home_lan?.length ? 'Home subnets ' + ex.serve.home_lan.join(', ') + ' are open only to devices you also allowed home access; the rest of its home network stays closed.' : 'Its home network stays closed to them.'}</span>
         </span>${ex.serve.offer ? button('unoffer','Stop offering') : button('offer','Offer')}</div>
         ${ex.serve.offer ? devices.filter(d => !d.this).map(d => html`<div data-item>${authorized.has(d.id) ? button('revoke','Revoke ' + d.name,d.id) : button('authorize','Authorize ' + d.name,d.id)}</div>`) : ''}` : ''}
     </div></section>`;
