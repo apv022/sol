@@ -1245,7 +1245,10 @@ func (cs *chanState) bindExternal() {
 			if m.Updates != nil && m.Updates.Publisher != ch {
 				continue
 			}
-			if r, ok := cs.releases[ch][a.ID]; ok && hasAPK(r) {
+			// A binding persists beyond this offer. Verify the record against
+			// the selected channel before deriving a publisher from it.
+			if r, ok := cs.releases[ch][a.ID]; ok && hasAPK(r) && r.App == a.ID &&
+				identity.ID(r.Channel.Ref()) == ch && r.Verify() == nil {
 				offers = append(offers, r)
 			}
 		}

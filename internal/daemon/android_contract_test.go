@@ -65,15 +65,22 @@ func TestSignedAndroidClient(t *testing.T) {
 		cs.mu.Lock()
 		cs.releases[pin] = map[string]identity.Release{"reader": record}
 		cs.mu.Unlock()
+		// Exercise the background binding pass while each fixture is in
+		// the cache, including the record deliberately filed under a wrong key.
+		cs.bindExternal()
 		row, _, _ := d.lookupUpdate(ctx, nil, "reader", "1.0.0")
 		return row
 	}
 	if lookup(other, "apk").Offer != "" || lookup(k, "sol-app").Offer != "" {
 		t.Fatal("wrong signer or format")
 	}
-	offer := lookup(k, "apk").Offer
+	if _, ok := cs.binding("reader"); ok {
+		t.Fatal("invalid record created a durable binding")
+	}
+	valid := lookup(k, "apk")
+	offer := valid.Offer
 	if offer == "" {
-		t.Fatal("missing offer")
+		t.Fatalf("missing offer: %s", valid.Status)
 	}
 	if _, err = d.installLatest(ctx, nil, "reader", "wrong"); err == nil {
 		t.Fatal("unchecked offer")

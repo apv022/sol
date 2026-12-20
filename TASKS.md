@@ -901,3 +901,9 @@ reset the connection. No connection to the live host.
 - [ ] Private module 6af3d1428f12 pinned from local bundle. Ensure availability
   before publishing Sol. No release or physical device tests here. Verify limited
   grants, standalone revoke during transfer, power management and signed upgrade.
+
+## Android publisher regression
+
+- [x] Verify cached app and channel identity and signature before persisting
+  an Android binding. Exercise background binding during the wrong-publisher
+  fixture and ensure only the subsequent genuine offer is eligible.
