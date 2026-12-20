@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 test "$1" = http://localhost:7777/ || { echo wrong-fixture-port; exit 1; }
+trap 'adb shell dumpsys activity activities | grep mResumedActivity || true; adb logcat -d -s AndroidRuntime:E |tail -15 || true' ERR
 timeout 220 adb shell am instrument -w -e commit "$3" app.sol.review/.Upgrade | tee "$TC/result"
 grep -F 'passed=viewport' "$TC/result"

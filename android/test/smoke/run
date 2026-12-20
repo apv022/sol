@@ -18,7 +18,7 @@ if ! test -f "$ANDROID_AVD_HOME/drill.ini"; then
 fi
 emulator -list-avds | grep -Fx drill
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-emulator -avd drill -port 5564 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect >"$TC/emulator.log" 2>&1 &
+emulator -avd drill -port 5564 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -feature -Vulkan -memory 3072 >"$TC/emulator.log" 2>&1 &
 guest=$!
 trap 'tail -20 "$TC/emulator.log"; adb emu kill || true' EXIT
 sleep 5
@@ -36,8 +36,8 @@ adb shell input keyevent 82
 adb install android/build/sol.apk
 adb install "$TC/drill.apk"
 adb shell dumpsys webviewupdate | head -12
-adb shell wm size 1080x2340
-adb shell wm density 420
+adb shell wm size 720x1560
+adb shell wm density 280
 adb shell settings put system font_scale 1.25
 for state in denied selected revoked; do
   case $state in

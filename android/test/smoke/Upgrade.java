@@ -42,6 +42,7 @@ public class Upgrade extends Instrumentation {
         for(int i=0;i<80;i++){
             if("true".equals(eval("!!("+condition+")")))return;
             Thread.sleep(300);
+            if(i==15)report("waiting");
         }
         report("failed");
         throw new Exception("Missing "+condition);
@@ -76,6 +77,7 @@ public class Upgrade extends Instrumentation {
             }else{
                 a=startActivitySync(new Intent().setClassName("app.sol","app.sol.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 runOnMainSync(this::open);
+                Thread.sleep(3500); report("drawer");
                 tap("[data-instance=git] a.btn");
                 await("location.host.includes('.paired-app.localhost:') && document.querySelector('a[href=\"/orchard\"]')");
                 check("git");
