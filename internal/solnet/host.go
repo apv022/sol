@@ -161,14 +161,17 @@ func (s *Stack) readHost(h *host) {
 
 // fromHost routes one packet the host sent.
 func (s *Stack) fromHost(h *host, pkt []byte) {
+	if s.exitFromHost(pkt) {
+		return
+	}
 	src, dst, ok := addrs(pkt)
 	if !ok || src != s.cfg.Addr {
 		return // link-local chatter, another source: never leaves
 	}
 	if s.cfg.DNS.IsValid() && dst == s.cfg.DNS {
-		// TCP goes to the host-only stack: port 80 (the front) and 53 (DNS over TCP)
-		// listen there, every other port is reset rather than black-holed.
-		if h.home != nil && pkt[6] == protoTCP {
+		// TCP for the resolver address (the Home page on 80, DNS over TCP on 53) goes to its own
+		// small stack, which also resets every other port at once (Private DNS probes 853).
+		if h.home != nil && len(pkt) >= 60 && pkt[6] == protoTCP {
 			_, _ = h.home.Write([][]byte{append([]byte(nil), pkt...)}, 0)
 			return
 		}

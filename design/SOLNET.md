@@ -80,10 +80,11 @@ on exposes nothing new; `sol service add ssh 22` makes
   unknown devices NXDOMAIN). On Linux systemd-resolved sends it only `~sol`
   (`resolvectl dns/domain/default-route sol0`); without resolved, see the split DNS option below. Devices cannot reach the resolver: their packets must be
   for this device's address.
-- **Android.** The app's VpnService routes only the /48 with the resolver as its DNS and hands
-  the interface to the node over `solnet-vpn.sock` in its private data dir (same uid only);
-  other names are forwarded to the phone's resolvers, and Sol's own traffic stays outside the
-  VPN.
+- **Android.** The node decides what the app's VpnService should capture and the shell
+  reconciles (see "Android VPN handoff" below). In private mode the VPN routes only the /48
+  with the resolver as its only DNS server and hands the interface to the node over
+  `solnet-vpn.sock` in its private data dir (same uid only); other names are forwarded to the
+  phone's current resolvers, and Sol's own traffic stays outside the VPN.
   The router is chosen at run time from the app's shell (SOL_ANDROID_SHELL=1), because the
   emulator's x86_64 node is a linux/amd64 binary. The VPN calls `allowFamily(AF_INET)`: a VPN
   that configures no IPv4 otherwise blocks IPv4 for every app. "System routing" in Settings >
@@ -91,6 +92,47 @@ on exposes nothing new; `sol service add ssh 22` makes
 - **macOS.** Not built: `not_implemented`, user mode works.
 - **Status.** `routing` is `system` while the interface is attached; `system`, `system_error`,
   `interface`, `resolver` and `dns` say the rest.
+
+## Android VPN handoff (2026-12-19)
+
+The shell owns the VpnService (consent, the Builder, the descriptor); the node owns the decision.
+
+- **The wish.** `sol.solnet.status` has `"vpn": {"want", "attached", "solnet", "local4"}` under
+  the Android shell, and the node emits a `solnet_vpn` admin event whenever it changes. `want`
+  is `off`, `private` (Solnet and System routing on) or `exit` (Internet via Anchor on, Android
+  exit layer built in); `attached` is what the node holds (`none`, `private`, `exit`). The shell
+  (SolnetVpn with VpnPolicy) builds, rebuilds, re-hands or stops the VPN to match. Turning Solnet
+  off and on again therefore brings the VPN back instead of leaving the switch on with no VPN.
+- **Private mode.** The device's /128, only the /48 routed, the resolver as the only DNS
+  server, IPv4 allowed to bypass, Sol excluded. Public names go to the resolvers of the
+  phone's current network: the shell rewrites `<data>/dns-servers` on every default-network
+  change and the node reads it on each query (the list captured at handoff is only a fallback
+  for older shells). A dead resolver delays a lookup by 250 ms before the next is asked;
+  truncated answers are fetched again over TCP; the resolver answers DNS over TCP on port 53
+  and resets other ports (Private DNS probes 853) instead of black-holing them; an answer too
+  big for one packet comes back with TC instead of being dropped. Before 2026-12-19 a Wi-Fi to
+  cellular change left every public lookup going to the old network's resolver while existing
+  connections kept working (the reported failed DNS, Discord refresh and new calls).
+- **Exit mode.** 0.0.0.0/0 and ::/0, the device's Solnet /128 and the fixed IPv4 `10.90.0.2/32`,
+  no family bypass, the resolver as the only DNS server, Sol excluded (its node and Tor carry
+  the control connection the tunnel rides on). The node keeps my /48 and the resolver on Solnet
+  and sends everything else to the exit port (internal/solnet/exit_demux.go), translating the
+  fixed addresses one to one to the ones the Anchor assigned, so the VPN never changes between
+  links. With no tunnel, public packets are dropped and public names get SERVFAIL; they never
+  fall back to the phone's network. The shell keeps its own copy of the exit-mode descriptor,
+  so the block outlives a node crash, and hands it over again when the node is back. Only the
+  exit's Off (or Android revoking the VPN) ends it. If Android kills the whole app, the OS ends
+  the VPN: only Always-on with "Block connections without VPN" keeps traffic blocked then.
+- **Messages.** One JSON line with the descriptor attached (SCM_RIGHTS), one line back.
+  v1 (older shells): `{"dns":[...]}` means private mode. v2: `{"v":2,"mode":"private"|"exit",
+  "dns":[...]}`. Answer `{"ok":true,"mode":...}` or `{"ok":false,"error":...}`. Unknown versions
+  and modes are refused and the descriptor closed. The shell announces its version to the node
+  as `SOL_ANDROID_VPN=2`.
+- **Gate.** The Android exit layer (internal/daemon/exit_android_vpn.go, the controller's
+  `ExitClientOS`) is built only with `-tags sol_android_exit`. A normal build reports Internet
+  via Anchor unavailable on Android ("the Android exit client is not built yet"), so it never
+  offers a mode it cannot forward. Verified only as "Go node + emulated shell"
+  (android/test/vpnlab/exit.sh), not on a phone.
 
 ## Next
 
@@ -100,8 +142,8 @@ on exposes nothing new; `sol service add ssh 22` makes
    refused, so the interface path needs the same service gate (a filter in front of the host).
 2. **Resolver:** an opt-in `*.sol` resolver (systemd-resolved split DNS on Linux,
    /etc/resolver on macOS, VpnService DNS on Android).
-3. **Android:** `VpnService` with only the /48, its one-time consent and the one-VPN-at-a-time
-   limit; user mode works there today through `sol nc` inside the app only.
+3. **Android:** private-mode `VpnService` and its handoff are built (above); verify consent,
+   revocation, Always-on/lockdown, network change and public DNS on a phone.
 4. Path loss and recovery across hotspot NAT and sleep on real devices, with the manager off
    (the release gate below), and UDP (user mode carries TCP only through the proxy and nc).
 

@@ -128,6 +128,8 @@ final class Notifier {
             CalendarSync.onAppsChanged(svc);
         } else if ("inbox".equals(type) && data != null) {
             item(data, false);
+        } else if ("solnet_vpn".equals(type)) {
+            SolnetVpn.wishChanged(svc); // the node wants another VPN (or none): reconcile
         } else if ("nearby".equals(type) && data != null) {
             svc.wifiDirect.onNearby(data); // the Wi-Fi Direct switch, from any device or agent
             svc.ble.onNearby(data); // and the Bluetooth LE one

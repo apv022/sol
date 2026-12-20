@@ -19,12 +19,8 @@ package daemon
 //     keeps working in user mode and the status says what is missing.
 
 import (
-	"context"
 	"errors"
-	"net"
 	"net/netip"
-	"sync/atomic"
-	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 )
@@ -122,42 +118,6 @@ func (sn *solnetNet) setSys(s sysState) {
 	sn.mu.Unlock()
 }
 
-// attachVPN takes the interface Android's VPN service handed over (system mode there), with
-// the phone's own resolvers for names that are not .sol.
-func (d *Daemon) attachVPN(dev tun.Device, upstream []netip.AddrPort) error {
-	d.snMu.Lock()
-	sn := d.sn
-	if sn == nil {
-		d.snMu.Unlock()
-		dev.Close()
-		return errors.New("Solnet is off on this device")
-	}
-	d.trMu.Lock()
-	cfg := d.cfg
-	cfg.SolnetSystem = true
-	var err error
-	if !d.cfg.SolnetSystem {
-		if err = writeConfig(d.dir, cfg); err == nil {
-			d.cfg.SolnetSystem = true
-		}
-	}
-	d.trMu.Unlock()
-	if err != nil {
-		d.snMu.Unlock()
-		dev.Close()
-		return err
-	}
-	sn.upstream.Store(&upstream)
-	sn.stack.DetachHost()
-	if err = sn.stack.AttachHost(dev); err == nil {
-		sn.setSys(sysState{name: "vpn", resolver: "vpn"})
-		d.log.Info("solnet: system routing up (VPN)")
-	}
-	d.snMu.Unlock()
-	d.emitStatus()
-	return err
-}
-
 // lookup is the resolver's solnet.Config.Lookup: a listed device's .sol name.
 func (sn *solnetNet) lookup(name string) (netip.Addr, bool) {
 	m := sn.names.Load()
@@ -172,41 +132,3 @@ func (sn *solnetNet) lookup(name string) (netip.Addr, bool) {
 	}
 	return a, ok
 }
-
-// forwardDNS is the resolver's solnet.Config.Upstream when the OS gave resolvers (Android): the
-// query goes to each in turn over the phone's own network (Sol's traffic stays outside its
-// VPN). Without resolvers it is not set, and other names are refused.
-func (sn *solnetNet) forwardDNS(ctx context.Context, q []byte) ([]byte, error) {
-	ups := sn.upstream.Load()
-	if ups == nil || len(*ups) == 0 {
-		return nil, errors.New("no upstream resolver")
-	}
-	var last error
-	for _, ap := range *ups {
-		var dl net.Dialer
-		c, err := dl.DialContext(ctx, "udp", ap.String())
-		if err != nil {
-			last = err
-			continue
-		}
-		dl2, _ := ctx.Deadline()
-		if dl2.IsZero() || time.Until(dl2) > 2*time.Second {
-			dl2 = time.Now().Add(2 * time.Second)
-		}
-		_ = c.SetDeadline(dl2)
-		if _, err = c.Write(q); err == nil {
-			buf := make([]byte, 1500)
-			var n int
-			if n, err = c.Read(buf); err == nil {
-				c.Close()
-				return buf[:n], nil
-			}
-		}
-		c.Close()
-		last = err
-	}
-	return nil, last
-}
-
-// upstreamList is the Android resolvers (nil: none).
-type upstreamList = atomic.Pointer[[]netip.AddrPort]

@@ -87,9 +87,18 @@ Sol keeps its node running behind a persistent "Sol is running" notification (an
 foreground service), and restarts it if it dies and when the network changes. That keeps your
 devices reachable and syncing, and it costs some battery, mostly while a Tor connection is open.
 If Android stops Sol in the background, open the app again and exempt Sol from battery
-optimisation in Android's settings. Optional system routing needs Android VPN consent and uses the phone’s one VPN slot.
-It routes the private Solnet prefix and resolves .sol names. Public names use the phone’s
-network resolvers. Normal internet traffic does not use a Sol exit node.
+optimisation in Android's settings.
+
+### Solnet system routing (VPN)
+
+Solnet is private networking between your own devices. Optional system routing lets ordinary
+apps reach your devices' shared services by `.sol` name without a proxy. It needs Android's VPN
+consent once and uses the phone's one VPN slot (Tailscale or another VPN cannot run at the same
+time). It routes only your private Solnet prefix; every other connection, IPv4 and IPv6, stays on
+your normal network, and public names are looked up with your current network's resolvers.
+Normal internet traffic does not go through a Sol exit node. Always-on VPN is not required. With
+Android's Private DNS set to a hostname, Android sends lookups there and `.sol` names may not
+resolve. Sol Tunnels (sharing one service with a contact) are separate.
 
 ### Permissions
 
