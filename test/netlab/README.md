@@ -8,11 +8,15 @@ never ships in Sol, never touches a real device and uses only synthetic networks
 
 ```sh
 # as root on a disposable Linux lab host
-test/netlab/run.sh --sol /path/to/sol-source-or-binary --acc 1   # private routing + DNS + ordinary internet
-test/netlab/run.sh --sol /path/to/sol-source-or-binary --acc 2   # Anchor exit (production interface only)
-test/netlab/run.sh --sol /path/to/sol-source-or-binary            # both
+test/netlab/run.sh --commit <rev> --acc 1     # private routing + DNS + ordinary internet + browsers
+test/netlab/run.sh --commit <rev> --acc 2     # Internet via Anchor (sol.solnet.exit)
+test/netlab/run.sh --commit <rev>             # both (fresh VM for each)
+# --commit REV builds REV from a clean detached worktree of --repo (default /home/claude/sol)
+# under /var/tmp/qa-netlab-src/; --sol PATH takes a source tree (as it is, dirty or not) or a binary.
 # options: --out DIR (default /var/tmp/qa-netlab-runs/<time>), --browsers "brave firefox"
-# env: QA_VM_CPUS (4), QA_VM_MEM (5120 MiB), QA_REBUILD=1 (rebuild the client image), QA_CACHE
+# env: QA_VM_CPUS (4; use 2 when other VMs run), QA_VM_MEM (5120 MiB), QA_REBUILD=1 (rebuild the
+#      client image), QA_CACHE, QA_ACC1_TIMEOUT (9000 s), QA_ACC2_TIMEOUT (5400 s)
+test/netlab/report.sh DIR                     # rebuild DIR/results.md (adds the browser-case table)
 ```
 
 `--sol` is a Sol source tree (built here with `CGO_ENABLED=0`) or a built linux/amd64
@@ -20,11 +24,11 @@ binary. Results: `DIR/results.md` and `DIR/results.tsv` (columns: check, result,
 detail, evidence path relative to `DIR/out/`). Everything the run saw is under
 `DIR/out/`: `run.log`, `upstream-dns.jsonl` (every query the upstream resolver got),
 `public-http.jsonl` and `private-git.jsonl` (every HTTP request the public and private
-marker servers got), `uplink-*.pcap` (core-side captures of each client uplink),
+marker servers got, with the client address), `uplink-*.pcap` (core-side captures of each client uplink),
 `state/` (client network state snapshots and diffs), `browser/<case>/` (screenshot,
 final URL and title, wire capture, DNS seen upstream during that case), `public/`
 (ordinary DNS, HTTP and RTP-like UDP results per phase). A full acceptance 1 run takes
-about 1.5 to 2 hours under TCG.
+about 1.5 to 2 hours under TCG; acceptance 2 about 20 minutes.
 
 ## Why a VM, and what "the Arch client" is
 
@@ -100,7 +104,10 @@ peer (`qa-peer`), extra public hosts, and a core-side capture of the Anchor upli
    records the system lookup, first HTTP response, final URL and title, screenshot, the
    upstream `.sol` queries and the private marker server's requests during that case. A
    case passes only if the direct name stays in the address bar, the expected page shows
-   and no private name leaked upstream.
+   and no private name leaked upstream. TCP SYNs to port 443 (HTTPS upgrade attempts) are
+   counted per case. Two extra Brave cases with "Solana Name Service" resolution set to
+   Disabled in the profile are recorded as `info` (diagnostic, never a pass): they show
+   whether DNS works once Brave's own .sol handling is out of the way.
 5. Service discovery and removal timing; fallback timing.
 6. Repair after `resolvectl revert sol0` (check must fail, rerun must restore).
 7. Off: sol0 removed and only Sol-owned state gone (routes, rules, nft, links,
@@ -112,14 +119,47 @@ peer (`qa-peer`), extra public hosts, and a core-side capture of the Anchor upli
 
 ## Acceptance 2 (guest/acc2.sh, guest/exit-checks.sh)
 
-Discovers the exit interface of the build. Normal builds without an exit: one
-`exit.available fail` row and every exit check `could-not-run` with that reason. A
-`sol_exit_lab` build's `sol.solnet.exit` is reported as a lab, never a pass. For a
-production exit, the control hooks at the top of `guest/exit-checks.sh` must be checked
-against the final `sol do --help sol`; the measurements (public servers and resolver
-must see only the Anchor's uplink address, the client uplink capture must show nothing,
-fail closed on Anchor loss, explicit Off restores state) are fixed. The Android client
-is recorded as could-not-run when there is no KVM / SDK.
+Machines: the Arch client (VM root namespace, user `apv`, Wi-Fi dual stack, later the
+IPv4-only mobile uplink), the Anchor (`qa-anchor`, root, uplink 198.18.4.2 /
+2001:db8:4::2, its own resolv.conf pointing at the core resolver), an unapproved paired
+peer (`qa-peer`), and a home LAN behind the Anchor (`qa-lan`, 10.77.0.0/24) with a mock
+Proxmox web UI over HTTPS (`netlabd http -tls`, self-signed, 10.77.0.10:8006). Public
+side: HTTP on 203.0.113.80/.90 and 2001:db8:80::80/2001:db8:90::90, RTP-like UDP echo on
+203.0.113.81 / 2001:db8:80::81 (port 5006 logs the source of each new flow), the logging
+upstream DNS observer.
+
+Interface discovery: `sol do --help sol` lists `sol.solnet.exit` and `sol.solnet.status`
+has an `exit` object with `available` → production; the action without that object → a
+lab-tag build (recorded as fail, never a pass); neither → `exit.available fail` and every
+exit check `could-not-run`. The control calls are in one place at the top of
+`guest/exit-checks.sh` (`sol do sol.solnet.exit --operation status|on|off|offer|unoffer|
+authorize|revoke --device ID --home_lan on|off --subnets CIDRS`, all through the local
+admin API like the Devices page).
+
+Evidence model. "Through the Anchor" needs all three: every public HTTP server, the UDP
+echo and the upstream DNS observer saw only the Anchor's uplink address; the independent
+capture on the core side of the client's uplinks (Wi-Fi and mobile) saw no packet to any
+public host, the home LAN or port 53; the capture on the core side of the Anchor's uplink
+saw the traffic. "Fail closed" needs: every attempt failed, the public side saw nothing,
+the client-uplink capture saw nothing. A capture that cannot be read fails the check.
+
+Sequence: unprivileged client reports the exit unavailable with a reason and refuses `on`
+→ lab grants CAP_NET_ADMIN by file capability (`setcap cap_net_admin+ep`, the documented
+legacy path; recorded as a setup row) and restarts the client → refusals (peer is not an
+Anchor; Anchor not flagged; flagged but not offered; offered but not authorized; the
+Anchor refuses the unapproved peer) leave no client state → owner turns forwarding on,
+flags the Anchor, offers, authorizes → client `on`: active, traffic on Wi-Fi with a
+voice-like flow, control API and Solnet session alive, resolv.conf untouched, home LAN
+unreachable without the option → uplink change to IPv4-only mobile: recovers, IPv4 and
+IPv6 through the Anchor → client daemon SIGKILL: fail closed, guard table present;
+restart: active, traffic → Anchor daemon SIGKILL: fail closed; restart: active, traffic →
+Anchor uplink cut at the core: fail closed; restored: active → revocation: fail closed;
+re-authorization: active → home LAN option (owner subnets + per-client grant + client
+option): mock Proxmox over HTTPS reached from the Anchor's LAN address, nothing on the
+client uplink; option off: unreachable → explicit Off: client state equals the state
+before the exit (routes, rules, nft, links, addresses, resolv.conf, sysctls incl.
+src_valid_mark) and ordinary internet is direct again → stop: state equals pre-Sol.
+The Android client is recorded as could-not-run when there is no KVM / SDK.
 
 ## Prerequisites (lab host)
 
@@ -129,9 +169,9 @@ x11-xkb-utils kmod`. Docker Hub (archlinux, linuxserver/brave,
 selenium/standalone-firefox) and the Ubuntu archive (kernel package) must be reachable
 for the first build; later runs use the cache in `/var/tmp/qa-netlab-cache`.
 
-Files: `run.sh` (host driver), `vm/` (disk build, QEMU control, guest agent),
+Files: `run.sh` (host driver), `report.sh` (results table), `vm/` (disk build, QEMU control, guest agent),
 `client/` (the Arch client image), `guest/` (scripts that run in the VM), `netlabd/`
-(Go, standard library only: DNS observer, HTTP marker, UDP echo and probe, Firefox
+(Go, standard library only: DNS observer, HTTP/HTTPS marker, UDP echo and probe, Firefox
 session decoder, DevTools screenshot). The guest agent runs scripts dropped into the
 9p share; it exists only in the lab VM, which has no network interface to the host.
 
@@ -140,3 +180,20 @@ session decoder, DevTools screenshot). The guest agent runs scripts dropped into
 `vm/vm.sh` can be sourced to boot the cached disk with a share directory and run
 commands with `vm_run TIMEOUT 'script'`; the guest scripts can be sourced piecemeal
 (`. /qa/lab/guest/lib.sh; . /qa/lab/guest/sol.sh; . /qa/lab/guest/browser.sh`).
+
+## Limitations to state with any result
+
+- TCG emulation (no KVM): an Arch userspace on Ubuntu's 6.17 kernel in QEMU, not an Arch
+  install with Arch's kernel; timings are roughly 10x slower than real hardware (setup
+  durations, browser waits). No NetworkManager daemon (its resolv.conf behaviour is
+  emulated), no desktop environment, D-Bus session, polkit agent or keyring.
+- The lab host kernel boots with `ipv6.disable=1`; that is why everything runs inside
+  the VM's own kernel. Other machines (homelab, Anchor, peer, internet) are network
+  namespaces in the same VM, not separate kernels.
+- Browsers come from Docker Hub images (official Brave/Mozilla .debs) with their private
+  library trees; glibc/NSS are the Arch client's own. Brave runs with `--disable-gpu`.
+  Both run headful on Xvfb with their normal sandboxes; no automation driver (Brave gets a
+  read-only DevTools port for URL/title/screenshot).
+- Acceptance 2 gives the client CAP_NET_ADMIN by file capability; the unprivileged
+  default is checked separately. The Anchor runs as root.
+- Android: no emulator (no /dev/kvm, Android SDK host blocked); nothing substitutes for it.
