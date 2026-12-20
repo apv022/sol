@@ -83,3 +83,10 @@ func TestLz4Block(t *testing.T) {
 		t.Fatal("bad magic accepted")
 	}
 }
+
+func TestSelfSigned(t *testing.T) {
+	c, err := selfSigned()
+	if err != nil || len(c.Certificate) != 1 || c.PrivateKey == nil {
+		t.Fatalf("selfSigned: %v %+v", err, c)
+	}
+}

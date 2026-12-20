@@ -1,12 +1,19 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"html"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -33,6 +40,7 @@ func httpMain(args []string) error {
 	listen := fs.String("listen", "", "comma-separated HOST:PORT addresses")
 	logPath := fs.String("log", "", "request log (JSON lines); default stdout")
 	label := fs.String("label", "public", "marker label in the page")
+	useTLS := fs.Bool("tls", false, "serve HTTPS with a throwaway self-signed certificate (like a Proxmox web UI)")
 	fs.Parse(args)
 	if *listen == "" {
 		return errors.New("http: -listen is required")
@@ -59,17 +67,43 @@ func httpMain(args []string) error {
 		}
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 		rw.Header().Set("Cache-Control", "no-store")
-		fmt.Fprintf(rw, "<!doctype html><title>NETLAB %s</title><h1 style=\"font-size:48px\">NETLAB_MARKER %s</h1><p>host %s</p>\n",
-			html.EscapeString(*label), html.EscapeString(*label), html.EscapeString(r.Host))
+		fmt.Fprintf(rw, "<!doctype html><title>NETLAB %s</title><h1 style=\"font-size:48px\">NETLAB_MARKER %s</h1><p>host %s</p><p>src=%s</p>\n",
+			html.EscapeString(*label), html.EscapeString(*label), html.EscapeString(r.Host), html.EscapeString(r.RemoteAddr))
 	})
+	var tcfg *tls.Config
+	if *useTLS {
+		cert, err := selfSigned()
+		if err != nil {
+			return err
+		}
+		tcfg = &tls.Config{Certificates: []tls.Certificate{cert}}
+	}
 	errc := make(chan error, 1)
 	for _, a := range strings.Split(*listen, ",") {
 		ln, err := net.Listen("tcp", strings.TrimSpace(a))
 		if err != nil {
 			return err
 		}
+		if tcfg != nil {
+			ln = tls.NewListener(ln, tcfg)
+		}
 		go func() { errc <- http.Serve(ln, h) }()
 	}
 	fmt.Println("READY")
 	return <-errc
+}
+
+// selfSigned makes a throwaway ECDSA certificate (no names that matter; clients use -k).
+func selfSigned() (tls.Certificate, error) {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "netlab mock"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), DNSNames: []string{"netlab.invalid"}}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}, nil
 }

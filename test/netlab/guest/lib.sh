@@ -186,7 +186,7 @@ snapshot() {
     fi
     ls -la /etc/systemd/resolved.conf.d /run/systemd/resolved.conf.d /run/systemd/resolve/netif 2>&1 | grep -v '^total\|^d.* \.\.\?$' >"$d/resolved-files"
     grep '^hosts' /etc/nsswitch.conf >"$d/nsswitch"
-    sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding >"$d/sysctl"
+    sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding net.ipv4.conf.all.src_valid_mark >"$d/sysctl"
     cat /etc/hosts >"$d/hosts"
 }
 

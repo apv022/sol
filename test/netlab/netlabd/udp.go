@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"os"
@@ -23,10 +24,22 @@ const probeSize = 172
 func udpEchoMain(args []string) error {
 	fs := flag.NewFlagSet("udpecho", flag.ExitOnError)
 	listen := fs.String("listen", "", "comma-separated HOST:PORT addresses")
+	logPath := fs.String("log", "", "log the first packet of each new source (JSON lines)")
 	fs.Parse(args)
 	if *listen == "" {
 		return errors.New("udpecho: -listen is required")
 	}
+	var lw io.Writer = io.Discard
+	if *logPath != "" {
+		f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		lw = f
+	}
+	var mu sync.Mutex
+	seen := map[string]bool{}
 	errc := make(chan error, 1)
 	for _, a := range strings.Split(*listen, ",") {
 		pc, err := net.ListenPacket("udp", strings.TrimSpace(a))
@@ -42,6 +55,13 @@ func udpEchoMain(args []string) error {
 					return
 				}
 				pc.WriteTo(buf[:n], from)
+				mu.Lock()
+				if k := pc.LocalAddr().String() + " " + from.String(); !seen[k] {
+					seen[k] = true
+					b, _ := json.Marshal(map[string]string{"t": time.Now().UTC().Format(time.RFC3339Nano), "server": pc.LocalAddr().String(), "client": from.String()})
+					lw.Write(append(b, '\n'))
+				}
+				mu.Unlock()
 			}
 		}()
 	}
