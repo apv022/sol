@@ -871,3 +871,11 @@ reset the connection. No connection to the live host.
 - [x] Use the single ring and dot for Home, setup, documentation and generated
   web icons. Follow the saved Home accent on load, change and reset, with a
   transparent gold SVG fallback. Verify at 16 px in Firefox and Chromium.
+
+## Android paired app safe area
+
+- [x] Fit paired app WebViews inside system bars and cutouts. Keep local kit pages
+  edge to edge and count the keyboard once. Exercise portrait, rotated and keyboard
+  insets and check the Gitbox owner links with a disposable paired repository.
+- [ ] Confirm the drawer, owner controls and return to Home on a current Android
+  WebView with gesture and three-button navigation before claiming device coverage.

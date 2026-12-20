@@ -36,7 +36,7 @@ import java.net.URL;
  * The launcher is http://localhost:7777/ and each app is http://&lt;app&gt;.localhost:7777/
  * (Chromium resolves *.localhost to loopback itself). The page draws under transparent system
  * bars and is told their size as --sol-inset-* CSS properties (WebView does not supply them to
- * the kit as env()); only the keyboard pads it natively. Pages reach the shell through
+ * the kit as env()). Paired pages get a native safe viewport instead. Pages reach the shell through
  * window.SolAndroid (Bridge), which answers only while the top page is a local Sol origin. The
  * WebView never shows other sites: they open in the browser. CookieManager is process-wide, so
  * every window shares the one Sol session and each app origin's cookie.
@@ -90,13 +90,10 @@ final class SolWeb {
     /** The system bar insets (status, navigation, cutout) and the keyboard's, in physical px. */
     int insTop, insBottom, insLeft, insRight, insIme;
 
-    /**
-     * Draws the whole window under transparent status and navigation bars. Nothing is padded
-     * natively except by the keyboard (so a focused field stays above it): the WebView reaches the
-     * screen edges and the page is told the bar insets as the CSS custom properties
-     * --sol-inset-top/-bottom/-left/-right on &lt;html&gt; (pushInsets), which the kit folds into
-     * --safe-*. Android's WebView does not fill env(safe-area-inset-*) with the system bars.
-     */
+    private boolean hostedViewport;
+    private int barBottom;
+
+    /** Local kit pages draw under the bars. Hosted pages may have no kit at all. */
     void edgeToEdge() {
         android.view.Window w = act.getWindow();
         if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
@@ -119,16 +116,34 @@ final class SolWeb {
                 top = b.top; bottom = b.bottom; left = b.left; right = b.right;
                 ime = ins.getInsets(WindowInsets.Type.ime()).bottom;
             } else {
-                top = ins.getStableInsetTop(); bottom = ins.getStableInsetBottom();
-                left = ins.getStableInsetLeft(); right = ins.getStableInsetRight();
+                // Older DecorViews can consume stable insets before dispatch to the
+                // content frame, even while it lays out under the status bar.
+                WindowInsets bars = v.getRootWindowInsets();
+                if (bars == null) bars = ins;
+                top = bars.getStableInsetTop(); bottom = bars.getStableInsetBottom();
+                left = bars.getStableInsetLeft(); right = bars.getStableInsetRight();
+                if (Build.VERSION.SDK_INT >= 28 && bars.getDisplayCutout() != null) {
+                    android.view.DisplayCutout cutout = bars.getDisplayCutout();
+                    left = Math.max(left, cutout.getSafeInsetLeft());
+                    right = Math.max(right, cutout.getSafeInsetRight());
+                    top = Math.max(top, cutout.getSafeInsetTop());
+                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                }
                 // With adjustResize the system inset grows by the keyboard; the stable one does not.
                 ime = ins.getSystemWindowInsetBottom() > bottom ? ins.getSystemWindowInsetBottom() : 0;
             }
             insTop = top; insLeft = left; insRight = right; insIme = ime;
+            barBottom = bottom;
             insBottom = ime > 0 ? 0 : bottom; // the keyboard covers the navigation bar
             v.setPadding(0, 0, 0, ime);
             if (onInsets != null) onInsets.run();
             pushInsets();
+            // Do not let a newer WebView add env() padding inside the safe viewport.
+            if (hostedViewport) {
+                if (Build.VERSION.SDK_INT >= 30) return WindowInsets.CONSUMED;
+                if (Build.VERSION.SDK_INT >= 28) ins = ins.consumeDisplayCutout();
+                return ins.consumeSystemWindowInsets().consumeStableInsets();
+            }
             return ins;
         });
     }
@@ -160,15 +175,29 @@ final class SolWeb {
         barIcons();
     }
 
-    /**
-     * Tells the current page the bar insets in CSS px: --sol-inset-* on &lt;html&gt;, which
-     * ui/kit/tokens.css folds into --safe-* (max with env()). Run on every page commit and finish
-     * and whenever the insets change, on every local origin (the launcher and each app).
-     */
+    /** Recompute from absolute physical pixels, including on redirects and Back. */
+    private void layoutPage(String url) {
+        if (web == null || url == null) return;
+        Uri uri = Uri.parse(url);
+        WebInsets m = new WebInsets(isLocal(uri) ? uri.getHost() : null,
+                insLeft, insTop, insRight, barBottom, insIme);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) web.getLayoutParams();
+        if (lp.leftMargin != m.left || lp.topMargin != m.top || lp.rightMargin != m.right || lp.bottomMargin != m.bottom) {
+            lp.setMargins(m.left, m.top, m.right, m.bottom);
+            web.setLayoutParams(lp);
+        }
+        if (hostedViewport != m.hosted) {
+            hostedViewport = m.hosted;
+            root.requestApplyInsets();
+        }
+    }
+
+    /** Only local kit pages need CSS insets. A hosted page already fits inside the bars. */
     void pushInsets() {
         if (web == null) return;
         String u = web.getUrl();
-        if (u == null || !isLocal(Uri.parse(u))) return;
+        layoutPage(u);
+        if (hostedViewport || u == null || !isLocal(Uri.parse(u))) return;
         float d = act.getResources().getDisplayMetrics().density;
         String js = "(function(s){s.setProperty('--sol-inset-top','" + css(insTop, d) + "');"
                 + "s.setProperty('--sol-inset-bottom','" + css(insBottom, d) + "');"
@@ -223,7 +252,7 @@ final class SolWeb {
             }
 
             @Override
-            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { navigation++; recCtx = null; capturing = false; finishMicrophone(false); pageUrl = url; }
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { navigation++; recCtx = null; capturing = false; finishMicrophone(false); pageUrl = url; layoutPage(url); }
 
             @Override
             public void doUpdateVisitedHistory(WebView v, String url, boolean reload) { pageUrl = url; }
