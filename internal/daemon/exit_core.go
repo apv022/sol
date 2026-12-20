@@ -135,6 +135,7 @@ func privateSubnet(p netip.Prefix) bool {
 // exitServed is one live client tunnel on the Anchor.
 type exitServed struct {
 	slot    int
+	dev     tun.Device
 	link    *transport.ExitLink
 	cleanup func() error
 	sess    *session.Session
@@ -158,6 +159,7 @@ type exitState struct {
 	state, reason string
 	guarded       bool // this process installed the guard (or found it) and has not removed it
 	link          *transport.ExitLink
+	linkDev       tun.Device
 	linkSess      *session.Session
 	assign        transport.ExitAssignment
 	gen           uint64 // bumps on every link change, so stale watchers do nothing
@@ -558,7 +560,7 @@ func (d *Daemon) exitOn(ctx context.Context, id string, home bool, dry bool) (an
 		return nil, fmt.Errorf("could not install the exit guard: %w", err)
 	}
 	d.exitSetGuarded(true)
-	if err := d.exitConnect(ctx); err != nil {
+	if err := d.exitConnect(ctx, nil); err != nil {
 		if prev.Mode != "anchor" {
 			// A first "on" that fails changes nothing.
 			d.exitRollback(prev)
@@ -634,7 +636,7 @@ func (d *Daemon) exitDropLink(reason string) {
 	x := &d.exit
 	x.mu.Lock()
 	l := x.link
-	x.link, x.linkSess, x.assign = nil, nil, transport.ExitAssignment{}
+	x.link, x.linkDev, x.linkSess, x.assign = nil, nil, nil, transport.ExitAssignment{}
 	x.gen++
 	if reason != "" {
 		x.state, x.reason = "blocked", reason
@@ -648,18 +650,77 @@ func (d *Daemon) exitDropLink(reason string) {
 	}
 }
 
+// Only a managed kernel TUN supports this. A duplicate keeps the interface
+// and its bounded queue alive. Never run two WireGuard readers on it.
+func retainExitDevice(dev tun.Device) tun.Device {
+	if d, ok := dev.(interface{ retain() tun.Device }); ok {
+		return d.retain()
+	}
+	return nil
+}
+
+func sameExitAssignment(a, b transport.ExitAssignment) bool {
+	return a.Valid() && a.Client4 == b.Client4 && a.Client6 == b.Client6 &&
+		a.Anchor4 == b.Anchor4 && a.Anchor6 == b.Anchor6 && slices.Equal(a.HomeLAN, b.HomeLAN)
+}
+
+// A fresh WireGuard device can negotiate over the new stream before it
+// reads the kernel queue. Keep traffic on the old authenticated stream
+// until the client has proof of the new handshake. Closing the old stream
+// signals the Anchor to switch too. The bound covers a stuck old stream.
+// Only the exact same device and policy can enter this handoff.
+type exitHandoff struct {
+	tun.Device
+	ready  <-chan struct{}
+	retire func()
+	timer  *time.Timer
+}
+
+type retiringExit interface {
+	Stopped() <-chan struct{}
+	Close()
+}
+
+func stageExitDevice(dev tun.Device, old retiringExit, limit time.Duration) tun.Device {
+	h := &exitHandoff{Device: dev, ready: old.Stopped(), retire: sync.OnceFunc(old.Close)}
+	h.timer = time.AfterFunc(limit, h.retire)
+	return h
+}
+
+func (h *exitHandoff) Read(b [][]byte, sizes []int, off int) (int, error) {
+	<-h.ready
+	return h.Device.Read(b, sizes, off)
+}
+
+func (h *exitHandoff) Write(b [][]byte, off int) (int, error) {
+	<-h.ready
+	return h.Device.Write(b, off)
+}
+
+func (h *exitHandoff) Close() error {
+	h.timer.Stop()
+	h.retire()
+	<-h.ready
+	return h.Device.Close()
+}
+
 // exitConnect opens one tunnel to the selected Anchor and switches capture to it. Called with
 // op held and the guard installed. On error the capture is closed again; the guard stays.
-func (d *Daemon) exitConnect(ctx context.Context) error {
+func (d *Daemon) exitConnect(ctx context.Context, held tun.Device) error {
 	x := &d.exit
 	cos, _ := x.platforms()
 	x.mu.Lock()
-	cfg := x.cfg
+	cfg, prev, previous := x.cfg, x.assign, x.link
 	x.mu.Unlock()
-	if cfg.Mode != "anchor" {
-		return nil
-	}
+	// A live same-Anchor session may drain while the replacement authenticates.
+	// Drop the old reader before attaching the new one, even on failure.
 	fail := func(err error) error {
+		if previous != nil {
+			d.exitDropLink("")
+		}
+		if held != nil {
+			held.Close()
+		}
 		_ = cos.Close()
 		return err
 	}
@@ -688,18 +749,50 @@ func (d *Daemon) exitConnect(ctx context.Context) error {
 		c.Close()
 		return fail(sol.Errorf("forbidden", fmt.Sprintf("%s", err.Error())))
 	}
-	dev, err := cos.Open(a)
+	// Session.Open can transparently follow a replacement. Never commit
+	// a tunnel to an unverified path or install a watcher for the wrong one.
+	if cur, err := d.exitTarget(cfg.Anchor); err != nil || cur != ss {
+		c.Close()
+		return fail(errors.New("the Anchor connection changed during setup"))
+	}
+	if held != nil && !sameExitAssignment(prev, a) {
+		d.exitDropLink("")
+		previous = nil
+		held.Close()
+		held = nil
+		if err := cos.Close(); err != nil {
+			c.Close()
+			return err
+		}
+	}
+	dev := held
+	reused := held != nil
+	held = nil // ownership passed to the new link or its error path
+	if !reused {
+		dev, err = cos.Open(a)
+	}
 	if err != nil {
 		c.Close()
 		return fail(fmt.Errorf("could not create the exit interface: %w", err))
 	}
-	link, err := transport.StartExitLink(c, dev, keys, []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}, true)
+	device := dev
+	if reused {
+		device = stageExitDevice(dev, previous, exitHandshakeWait(ss.Path()))
+	}
+	link, err := transport.StartExitLink(c, device, keys, []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}, true)
 	if err != nil {
-		dev.Close()
+		device.Close()
 		c.Close()
 		return fail(err)
 	}
-	if err := cos.Switch(a); err != nil {
+	if reused {
+		if reason := cos.Health(); reason != "" {
+			err = errors.New(reason)
+		}
+	} else {
+		err = cos.Switch(a)
+	}
+	if err != nil {
 		link.Close()
 		return fail(fmt.Errorf("could not route through the exit: %w", err))
 	}
@@ -717,10 +810,13 @@ func (d *Daemon) exitConnect(ctx context.Context) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+	if reused {
+		d.exitDropLink("")
+	}
 	x.mu.Lock()
 	x.gen++
 	gen := x.gen
-	x.link, x.linkSess, x.assign = link, ss, a
+	x.link, x.linkDev, x.linkSess, x.assign = link, dev, ss, a
 	x.state, x.reason = "active", ""
 	x.backoff = 0
 	x.mu.Unlock()
@@ -822,19 +918,19 @@ func (d *Daemon) exitWorker() {
 }
 
 // exitFollowSession reconnects when the mode is on and no tunnel is up, and moves the tunnel
-// to the Anchor's current session when a newer one replaced it (break before make, behind the
-// guard).
+// to the Anchor's current session when a newer one replaced it, behind the guard.
 func (d *Daemon) exitFollowSession() {
 	x := &d.exit
 	x.op.Lock()
 	defer x.op.Unlock()
 	x.mu.Lock()
-	cfg, link, linkSess := x.cfg, x.link, x.linkSess
+	cfg, link, linkSess, dev := x.cfg, x.link, x.linkSess, x.linkDev
 	x.mu.Unlock()
 	if cfg.Mode != "anchor" || d.ctx.Err() != nil {
 		return
 	}
 	cos, _ := x.platforms()
+	var held tun.Device
 	if link != nil {
 		ref, err := identity.ParseID(cfg.Anchor)
 		cur, ok := d.Sessions.Session(ref)
@@ -842,18 +938,27 @@ func (d *Daemon) exitFollowSession() {
 			return
 		}
 		d.log.Info("exit: moving the tunnel to the Anchor's newer connection", "path", cur.Path().Transport)
-		d.exitDropLink("moving to a new connection with the Anchor")
-		_ = cos.Close()
+		held = retainExitDevice(dev)
+		if held == nil {
+			d.exitDropLink("moving to a new connection with the Anchor")
+			_ = cos.Close()
+		}
 	}
 	if g, err := cos.Guarded(); err != nil || !g {
 		// Never reconnect without the block in place.
+		if held != nil {
+			d.exitDropLink("restoring the exit guard")
+			held.Close()
+			held = nil
+			_ = cos.Close()
+		}
 		if err := cos.Guard(d.exitPrivate()); err != nil {
 			d.exitSetState("failed", "could not restore the guard: "+err.Error())
 			return
 		}
 	}
 	d.exitSetGuarded(true)
-	if err := d.exitConnect(d.ctx); err != nil {
+	if err := d.exitConnect(d.ctx, held); err != nil {
 		d.log.Info("exit: could not reach the Anchor; public traffic stays blocked", "error", err)
 		d.exitSetState("blocked", err.Error())
 		d.exitScheduleRetry()
@@ -1067,7 +1172,7 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 		panic(http.ErrAbortHandler)
 	}
 	auth, ss, err := d.exitAdmit(p)
-	if err != nil {
+	if err != nil || ss.Anonymous() || !ss.Serves(r.Context()) {
 		panic(http.ErrAbortHandler) // rule 7: no bytes to a refused peer
 	}
 	c, rw, err := http.NewResponseController(w).Hijack()
@@ -1087,7 +1192,7 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 	_, aos := x.platforms()
 	x.aop.Lock()
 	defer x.aop.Unlock()
-	d.exitUnserve(id) // one tunnel per client: a new stream replaces the old one
+
 	var dev tun.Device
 	var cleanup func() error
 	slot := -1
@@ -1097,6 +1202,34 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 			return transport.ExitAssignment{}, errors.New("not authorized")
 		}
 		x.mu.Lock()
+		old, home := x.served[id], x.cfg.sharedSubnets()
+		x.mu.Unlock()
+		var subnets []netip.Prefix
+		if req.HomeLAN {
+			for _, s := range home {
+				if p, err := netip.ParsePrefix(s); err == nil && privateSubnet(p) && p == p.Masked() {
+					subnets = append(subnets, p)
+				}
+			}
+		}
+		// Reuse only this authorized device's unchanged transit policy. Hold
+		// aop throughout. The old watcher's pointer check protects the new lease.
+		if old != nil && old.sess != ss && old.sess.Alive() {
+			a := exitSlotAssignment(old.slot)
+			a.HomeLAN = subnets
+			if sameExitAssignment(a, old.assign) && aos.CheckHomeLAN(subnets) == nil {
+				if dev = retainExitDevice(old.dev); dev != nil {
+					x.mu.Lock()
+					delete(x.served, id)
+					x.mu.Unlock()
+					slot, cleanup = old.slot, old.cleanup
+					dev = stageExitDevice(dev, old.link, exitHandshakeWait(ss.Path()))
+					return a, nil
+				}
+			}
+		}
+		d.exitUnserve(id)
+		x.mu.Lock()
 		for i, owner := range x.slots {
 			if owner == "" {
 				slot = i
@@ -1104,19 +1237,12 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		home := x.cfg.sharedSubnets()
 		x.mu.Unlock()
 		if slot < 0 {
 			return transport.ExitAssignment{}, errors.New("the Anchor serves too many devices")
 		}
 		a := exitSlotAssignment(slot)
-		if req.HomeLAN {
-			for _, s := range home {
-				if p, err := netip.ParsePrefix(s); err == nil && privateSubnet(p) && p == p.Masked() {
-					a.HomeLAN = append(a.HomeLAN, p)
-				}
-			}
-		}
+		a.HomeLAN = subnets
 		var err error
 		if dev, cleanup, err = aos.Serve(slot, a); err != nil {
 			d.log.Warn("exit: could not serve a client", "error", err)
@@ -1151,7 +1277,10 @@ func (d *Daemon) acceptExit(w http.ResponseWriter, r *http.Request) {
 		c.Close()
 		return
 	}
-	s := &exitServed{slot: slot, link: link, cleanup: cleanup, sess: ss, assign: a, since: time.Now().UTC()}
+	if h, ok := dev.(*exitHandoff); ok {
+		dev = h.Device // retain the kernel attachment, never a chain of old wrappers
+	}
+	s := &exitServed{slot: slot, dev: dev, link: link, cleanup: cleanup, sess: ss, assign: a, since: time.Now().UTC()}
 	x.mu.Lock()
 	x.served[id] = s
 	x.mu.Unlock()

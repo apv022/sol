@@ -178,3 +178,94 @@ func TestNetworkFDStoreDelivery(t *testing.T) {
 		}
 	}
 }
+
+// The helper may die on either side of recvmsg. Drive the real ordered
+// socket protocol with and without the original reply, including the
+// late barrier suppressed on the next call. Never repeat a mutation.
+func TestNetworkResume(t *testing.T) {
+	for _, tc := range []struct {
+		op                       string
+		queued, replay, mismatch bool
+	}{
+		{"guarded", false, true, false},
+		{"health", false, true, false},
+		{"guarded", true, false, false},
+		{"off", true, false, false},
+		{"off", false, false, false},
+		{"switch", false, false, false},
+		{"guarded", false, false, true},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET|syscall.SOCK_CLOEXEC, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn := func(fd int) *net.UnixConn {
+				f := os.NewFile(uintptr(fd), "resume")
+				defer f.Close()
+				c, e := net.FileConn(f)
+				if e != nil {
+					t.Fatal(e)
+				}
+				t.Cleanup(func() { c.Close() })
+				c.SetDeadline(time.Now().Add(3 * time.Second))
+				return c.(*net.UnixConn)
+			}
+			client, server := conn(pair[0]), conn(pair[1])
+			lease := networkLease{conn: client, role: "client"}
+			send := func(r networkReply) {
+				t.Helper()
+				if e := sendNetworkPacket(server, r, -1); e != nil {
+					t.Fatal(e)
+				}
+			}
+			read := func(op string) networkRequest {
+				t.Helper()
+				var req networkRequest
+				fd, e := networkPacket(server, &req, 0, nil)
+				if e != nil || fd >= 0 || req.Op != op {
+					t.Fatalf("want %s, got %+v fd=%d err=%v", op, req, fd, e)
+				}
+				return req
+			}
+			result := make(chan error, 1)
+			call := func(op string) {
+				go func() { result <- lease.run(networkRequest{Op: op}) }()
+			}
+			call(tc.op)
+			if !tc.queued {
+				read(tc.op)
+			}
+			send(networkReply{Resumed: true})
+			if tc.queued {
+				read(tc.op)
+				send(networkReply{})
+			}
+			barrier := read("role").Barrier
+			if barrier == 0 {
+				t.Fatal("missing synchronization request")
+			}
+			if tc.mismatch {
+				send(networkReply{Barrier: barrier, Detail: "anchor"})
+				if <-result == nil || lease.conn != nil {
+					t.Fatal("accepted a different role")
+				}
+				return
+			}
+			send(networkReply{Barrier: barrier, Detail: "client"})
+			if tc.replay {
+				read(tc.op)
+				send(networkReply{})
+			}
+			if e := <-result; (e == nil) != (tc.queued || tc.replay) {
+				t.Fatalf("unexpected result %v", e)
+			}
+			call("client")
+			read("client")
+			send(networkReply{Error: "following reply"})
+			if err := <-result; err == nil || err.Error() != "following reply" {
+				t.Fatalf("lost synchronization %v", err)
+			}
+		})
+	}
+}

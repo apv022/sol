@@ -26,14 +26,23 @@ type Peer struct {
 
 type peerKey struct{}
 
-func withPeer(ctx context.Context, p Peer) context.Context {
-	return context.WithValue(ctx, peerKey{}, p)
+func (s *Session) requestContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, peerKey{}, s)
+}
+
+// Serves reports whether this exact session carries a peer request. A
+// draining connection can have the same peer as its replacement.
+func (s *Session) Serves(ctx context.Context) bool {
+	return s != nil && ctx.Value(peerKey{}) == s
 }
 
 // PeerFrom returns the verified peer of a request served over a session.
 func PeerFrom(ctx context.Context) (Peer, bool) {
-	p, ok := ctx.Value(peerKey{}).(Peer)
-	return p, ok
+	s, ok := ctx.Value(peerKey{}).(*Session)
+	if !ok || s == nil {
+		return Peer{}, false
+	}
+	return s.peer, true
 }
 
 // Contacts is the minimal view of the people this device has paired with.

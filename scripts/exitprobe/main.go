@@ -66,7 +66,7 @@ func host(s string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: exitprobe public|probe|pve|fetch|dns")
+		fmt.Fprintln(os.Stderr, "usage: exitprobe public|probe|pve|fetch|dns|dns-tcp")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -94,8 +94,8 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println(out)
-	case "dns":
-		a, err := queryAAAA(os.Args[2], os.Args[3], false)
+	case "dns", "dns-tcp":
+		a, err := queryAAAA(os.Args[2], os.Args[3], os.Args[1] == "dns-tcp")
 		if err != nil {
 			fmt.Println("ERR", err)
 			os.Exit(1)

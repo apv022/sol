@@ -1,10 +1,13 @@
 package daemon
 
 import (
+	"context"
+	"net"
 	"net/netip"
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	dns "github.com/apv022/sol/internal/thirdparty/dnsmessage"
 )
@@ -27,7 +30,7 @@ func TestExitPrivateDNS(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
-				reply, e := dnsExchange(server, raw, tcp)
+				reply, e := dnsExchange(context.Background(), server, raw, tcp)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -62,5 +65,61 @@ func TestExitPrivateDNS(t *testing.T) {
 	}
 	if lookups.Load() != 1 {
 		t.Fatal("malformed or mixed questions reached resolver selection")
+	}
+}
+
+// A stub can keep a TCP session open after a successful answer. Neither
+// that connection nor a silent upstream may delay revocation or reassignment.
+func TestExitDNSCloseCancelsWorkers(t *testing.T) {
+	upstream, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upstream.Close()
+	addr := netip.MustParseAddr("127.0.0.1")
+	f, err := startExitDNS([]netip.Addr{addr}, func() []string { return []string{upstream.LocalAddr().String()} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	c, err := net.DialTimeout("tcp", f.tcp[0].Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(3 * time.Second))
+	query := func(name string) []byte {
+		t.Helper()
+		q := dns.Message{Questions: []dns.Question{{Name: dns.MustNewName(name), Class: dns.ClassINET, Type: dns.TypeA}}}
+		raw, e := q.Pack()
+		if e != nil {
+			t.Fatal(e)
+		}
+		return raw
+	}
+	if err := writeDNSTCP(c, query("home.sol.")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readDNSTCP(c); err != nil {
+		t.Fatal(err)
+	}
+	u, err := net.DialUDP("udp4", nil, f.udp[0].LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	if _, err = u.Write(query("test.invalid.")); err != nil {
+		t.Fatal(err)
+	}
+	upstream.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, _, err = upstream.ReadFromUDP(make([]byte, 512)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { f.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown still waiting for a DNS socket")
 	}
 }

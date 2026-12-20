@@ -347,3 +347,18 @@ func TestRecover(t *testing.T) {
 		t.Fatalf("stranger: %v", err)
 	}
 }
+
+func TestPeerRequestBoundToCarrier(t *testing.T) {
+	old := &Session{peer: Peer{Relation: Self}}
+	next := &Session{peer: old.peer}
+	ctx := old.requestContext(context.Background())
+	if !old.Serves(ctx) || next.Serves(ctx) || next.Serves(context.Background()) {
+		t.Fatal("request confused two connections to the same peer")
+	}
+	if p, ok := PeerFrom(ctx); !ok || p.Relation != Self {
+		t.Fatal("missing verified peer")
+	}
+	if _, ok := PeerFrom(context.Background()); ok {
+		t.Fatal("peer on a local request")
+	}
+}

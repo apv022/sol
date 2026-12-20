@@ -94,6 +94,10 @@ func (r *nmRouter) Up(addr netip.Addr, prefix netip.Prefix, dns netip.Addr) (tun
 }
 
 func (r *nmRouter) receive(addr netip.Addr) (tun.Device, string, string, error) {
+	return r.receivePhase(addr, false)
+}
+
+func (r *nmRouter) receivePhase(addr netip.Addr, activating bool) (tun.Device, string, string, error) {
 	fail := func(err error) (tun.Device, string, string, error) { r.Down(""); return nil, "", "", err }
 	buf, extra := make([]byte, 48), make([]byte, syscall.CmsgSpace(4))
 	n, oob, flags, _, err := r.control.ReadMsgUnix(buf, extra)
@@ -111,7 +115,20 @@ func (r *nmRouter) receive(addr netip.Addr) (tun.Device, string, string, error) 
 		rights, _ := syscall.ParseUnixRights(&msg)
 		fds = append(fds, rights...)
 	}
-	if flags&(syscall.MSG_CTRUNC|syscall.MSG_TRUNC) != 0 || string(buf[:n]) != "1" || len(fds) != 1 {
+	truncated := flags&(syscall.MSG_CTRUNC|syscall.MSG_TRUNC) != 0
+	// A slow interpreter must not leave only a fraction of a second to
+	// configure the interface. Grant one activation window after preflight
+	// (4s D-Bus request + 8s interface and resolver verification).
+	if !activating && !truncated && oob == 0 && string(buf[:n]) == "ready" {
+		if err := r.control.SetDeadline(time.Now().Add(12 * time.Second)); err != nil {
+			return fail(err)
+		}
+		if _, err := r.control.Write([]byte("activate")); err != nil {
+			return fail(err)
+		}
+		return r.receivePhase(addr, true)
+	}
+	if !activating || truncated || string(buf[:n]) != "1" || len(fds) != 1 {
 		for _, fd := range fds {
 			syscall.Close(fd)
 		}

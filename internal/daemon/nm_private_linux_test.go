@@ -133,3 +133,36 @@ func (*unavailableNM) Up(netip.Addr, netip.Prefix, netip.Addr) (tun.Device, stri
 	return nil, "", "", os.ErrPermission
 }
 func (*unavailableNM) Down(string) {}
+
+func TestNMPreflightGrantsOneActivationWindow(t *testing.T) {
+	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := os.NewFile(uintptr(pair[0]), "control")
+	adapter := os.NewFile(uintptr(pair[1]), "adapter")
+	defer adapter.Close()
+	conn, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := nmRouter{control: conn.(*net.UnixConn), done: make(chan struct{})}
+	close(r.done)
+	conn.SetDeadline(time.Now().Add(time.Second))
+	for range 2 {
+		if _, err := adapter.Write([]byte("ready")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if dev, _, _, err := r.receive(netip.MustParseAddr("fd01::123")); err == nil || dev != nil || r.control != nil {
+		t.Fatal("repeated preflight accepted")
+	}
+	var buf [32]byte
+	if n, e := adapter.Read(buf[:]); e != nil || string(buf[:n]) != "activate" {
+		t.Fatalf("missing activation %d %v", n, e)
+	}
+	if n, _ := adapter.Read(buf[:]); n > 0 {
+		t.Fatal("duplicate activation")
+	}
+}

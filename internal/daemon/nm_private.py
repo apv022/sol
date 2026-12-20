@@ -77,6 +77,11 @@ def activate(bus, ctl, addr, dns):
     # A closed control fd is readable. Never start a late activation.
     if select.select([ctl], [], [], 0)[0]:
         return
+    # Get a fresh acknowledgement before mutating the profile. Loading
+    # GIO and checking permissions can consume most of the startup window.
+    ctl.send(b"ready")
+    if ctl.recv(16) != b"activate":
+        return
     _, active, _ = call(bus, NM, ROOT, NM, "AddAndActivateConnection2", params)
     # No global checkpoint. A failed activation, Off, or losing this bus
     # connection removes just our profile and its per-link route and DNS.

@@ -11,6 +11,7 @@
 - [x] Resolve the hosted Linux DNS TCP teardown race. The MIT packet adapter reads the existing gVisor queue directly. Keep the pinned WireGuard transport and gVisor revision. Run repeated race checks and rerun hosted validation.
 
 ## Internet via Anchor
+- [ ] Verify DNS over UDP and TCP during independent helper restarts, direct-to-WireGuard migration and both together. Preserve the managed interfaces only for the same authenticated device and assignment. Require clean revocation and Off, no direct traffic and working local administration.
 - [ ] Gate the dedicated systemd service on root-only descriptor handoff, crash recovery and exact Off, including a NetworkManager desktop and networkd Anchor. Keep the main binary unprivileged. Verify package update and rollback before enabling distribution.
 - [ ] Next patch candidate. Verify CLI-only Anchor offers and exact device revocation, paused legacy subnet policies, single route choice on Android and desktop, temporary setup and networkd rollback on an isolated guest.
 - [x] Integrate the controller, WireGuard transport and per-client subnet grants from dotpass. Keep the private foreground helper separate. No new system privileges at install.

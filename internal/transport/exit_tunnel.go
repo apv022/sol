@@ -360,6 +360,10 @@ func StartExitLink(c net.Conn, tdev tun.Device, k ExitKeys, allowed []netip.Pref
 // Done is closed when the stream ends (the session died, the peer closed it, or Close).
 func (l *ExitLink) Done() <-chan struct{} { return l.pc.done }
 
+// Stopped closes when WireGuard has stopped all workers, including the
+// reader of the shared TUN queue. Done alone only reports stream closure.
+func (l *ExitLink) Stopped() <-chan struct{} { return l.dev.Wait() }
+
 // Close stops the tunnel. It is idempotent.
 func (l *ExitLink) Close() {
 	l.once.Do(func() {

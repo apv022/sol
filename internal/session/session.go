@@ -742,7 +742,7 @@ func (m *Manager) start(conn net.Conn, weCalled bool, peer Peer, caller identity
 	s.srv = &http.Server{
 		Handler:           m.handler(),
 		ReadHeaderTimeout: 30 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return withPeer(m.ctx, peer) },
+		BaseContext:       func(net.Listener) context.Context { return s.requestContext(m.ctx) },
 		ErrorLog:          slog.NewLogLogger(m.log.Handler(), slog.LevelDebug),
 	}
 	winner, kept := m.register(s)

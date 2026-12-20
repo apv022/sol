@@ -13,6 +13,7 @@ package daemon
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -40,6 +41,8 @@ const (
 
 // exitDNS is one client's forwarder: UDP and TCP on each tunnel address.
 type exitDNS struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
 	udp     []*net.UDPConn
 	tcp     []net.Listener
 	ports   map[netip.Addr][2]int // address -> {udp port, tcp port}
@@ -53,6 +56,7 @@ type exitDNS struct {
 // redirects port 53 on the tunnel to these ports, so the daemon needs no privileged port.
 func startExitDNS(addrs []netip.Addr, resolvers func() []string) (*exitDNS, error) {
 	f := &exitDNS{ports: map[netip.Addr][2]int{}, sem: make(chan struct{}, exitDNSWorkers), resolvs: resolvers}
+	f.ctx, f.cancel = context.WithCancel(context.Background())
 	for _, a := range addrs {
 		u, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, exitDNSPort)))
 		if err != nil {
@@ -77,6 +81,9 @@ func startExitDNS(addrs []netip.Addr, resolvers func() []string) (*exitDNS, erro
 // Close stops the forwarder and waits for its listeners.
 func (f *exitDNS) Close() {
 	f.once.Do(func() {
+		// Stopping listeners alone leaves persistent stub connections and
+		// outstanding resolver exchanges holding the slot until their deadlines.
+		f.cancel()
 		for _, u := range f.udp {
 			u.Close()
 		}
@@ -133,6 +140,8 @@ func (f *exitDNS) serveTCP(l net.Listener) {
 			defer f.wg.Done()
 			defer func() { <-f.sem }()
 			defer c.Close()
+			stop := context.AfterFunc(f.ctx, func() { c.Close() })
+			defer stop()
 			for {
 				_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 				q, err := readDNSTCP(c)
@@ -194,7 +203,7 @@ func (f *exitDNS) exchange(q []byte, overTCP bool) ([]byte, error) {
 		return negative.Pack()
 	}
 	for _, server := range f.resolvs() {
-		r, err := dnsExchange(server, q, overTCP)
+		r, err := dnsExchange(f.ctx, server, q, overTCP)
 		if err == nil && len(r) >= exitDNSMin && r[0] == q[0] && r[1] == q[1] {
 			return r, nil
 		}
@@ -202,16 +211,19 @@ func (f *exitDNS) exchange(q []byte, overTCP bool) ([]byte, error) {
 	return nil, errors.New("no resolver answered")
 }
 
-func dnsExchange(server string, q []byte, overTCP bool) ([]byte, error) {
+func dnsExchange(ctx context.Context, server string, q []byte, overTCP bool) ([]byte, error) {
 	network := "udp"
 	if overTCP {
 		network = "tcp"
 	}
-	c, err := net.DialTimeout(network, server, exitDNSTimeout)
+	d := net.Dialer{Timeout: exitDNSTimeout}
+	c, err := d.DialContext(ctx, network, server)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
 	_ = c.SetDeadline(time.Now().Add(exitDNSTimeout))
 	if overTCP {
 		if err := writeDNSTCP(c, q); err != nil {

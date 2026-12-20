@@ -421,3 +421,31 @@ func TestLANBeaconDuringExit(t *testing.T) {
 		t.Fatal("Off did not restore discovery")
 	}
 }
+
+func TestExitHandoffRequiresUnchangedPolicy(t *testing.T) {
+	a := exitSlotAssignment(0)
+	a.HomeLAN = []netip.Prefix{netip.MustParsePrefix("10.77.0.0/24")}
+	if !sameExitAssignment(a, a) {
+		t.Fatal("unchanged assignment rejected")
+	}
+	if sameExitAssignment(transport.ExitAssignment{}, transport.ExitAssignment{}) {
+		t.Fatal("accepted invalid assignment")
+	}
+	for _, mutate := range []func(*transport.ExitAssignment){
+		func(b *transport.ExitAssignment) { b.Client4 = exitSlotAssignment(1).Client4 },
+		func(b *transport.ExitAssignment) { b.Client6 = exitSlotAssignment(1).Client6 },
+		func(b *transport.ExitAssignment) { b.Anchor4 = exitSlotAssignment(1).Anchor4 },
+		func(b *transport.ExitAssignment) { b.Anchor6 = exitSlotAssignment(1).Anchor6 },
+		func(b *transport.ExitAssignment) { b.HomeLAN = nil },
+		func(b *transport.ExitAssignment) { b.HomeLAN = []netip.Prefix{netip.MustParsePrefix("10.77.0.0/16")} },
+	} {
+		b := a
+		mutate(&b)
+		if sameExitAssignment(a, b) || sameExitAssignment(b, a) {
+			t.Errorf("policy change allowed %+v", b)
+		}
+	}
+	if retainExitDevice(nil) != nil {
+		t.Fatal("retained missing interface")
+	}
+}

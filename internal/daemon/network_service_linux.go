@@ -23,12 +23,15 @@ import (
 // a reusable secret or permission to open the root-only listener. The kernel
 // attaches the post-drop sender credentials to every packet.
 type networkRequest struct {
+	Barrier uint64 `json:",omitempty"`
 	Op      string
 	Slot    int
 	Address netip.Addr
 	Subnets []netip.Prefix
 }
 type networkReply struct {
+	Barrier       uint64 `json:",omitempty"`
+	Resumed       bool   `json:",omitempty"`
 	Error, Detail string
 	Guarded       bool
 }
@@ -100,9 +103,10 @@ func sendNetworkPacket(c *net.UnixConn, v any, fd int) error {
 }
 
 type networkLease struct {
-	mu   sync.Mutex
-	conn *net.UnixConn
-	role string
+	barrier uint64
+	mu      sync.Mutex
+	conn    *net.UnixConn
+	role    string
 }
 
 // Never accept policy or device descriptors over a user-created socket.
@@ -147,6 +151,66 @@ var managedNetwork = sync.OnceValue(func() *networkLease {
 	return s
 })
 
+// systemd keeps the connected SEQPACKET socket alive across a broker
+// restart. A request can still be queued, or the dead process may have
+// consumed it without replying. On the restart notice send a read-only
+// barrier behind it. Only one caller holds mu. The ordered barrier reply
+// proves that no reply to a lost request can arrive later.
+//
+// Never replay a mutation or a socket descriptor. If its outcome is
+// uncertain, report that fact and keep the channel usable for cleanup.
+func (s *networkLease) exchange(q networkRequest, fd int, result *networkReply) (int, error) {
+	c := s.conn
+	if err := sendNetworkPacket(c, q, fd); err != nil {
+		return -1, err
+	}
+	var pending uint64
+	for {
+		var r networkReply
+		got, err := networkPacket(c, &r, 0, nil)
+		if err != nil {
+			return -1, err
+		}
+		if !r.Resumed && r.Barrier == 0 {
+			*result = r
+			return got, nil
+		}
+		if got >= 0 {
+			syscall.Close(got)
+			return -1, errNetworkChannel
+		}
+		if r.Resumed {
+			if r != (networkReply{Resumed: true}) {
+				return -1, errNetworkChannel
+			}
+			s.barrier++
+			pending = s.barrier
+			if err := sendNetworkPacket(c, networkRequest{Op: "role", Barrier: pending}, -1); err != nil {
+				return -1, err
+			}
+			continue
+		}
+		if r.Barrier > s.barrier || r.Error != "" || r.Guarded || r.Detail != s.role {
+			return -1, errNetworkChannel
+		}
+		if r.Barrier != pending {
+			continue
+		} // a previous call received its original reply
+		pending = 0
+		switch q.Op {
+		case "guarded", "health", "client", "anchor", "capable", "check":
+			if fd < 0 {
+				if err := sendNetworkPacket(c, q, -1); err != nil {
+					return -1, err
+				}
+				continue
+			}
+		}
+		result.Error = "network service restarted while handling this request. Check network status before retrying"
+		return -1, nil
+	}
+}
+
 func (s *networkLease) call(q networkRequest, fd int, want string) (r networkReply, dev tun.Device, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -155,12 +219,7 @@ func (s *networkLease) call(q networkRequest, fd int, want string) (r networkRep
 	}
 	c := s.conn
 	c.SetDeadline(time.Now().Add(20 * time.Second))
-	if sendNetworkPacket(c, q, fd) != nil {
-		c.Close()
-		s.conn = nil
-		return r, nil, errNetworkChannel
-	}
-	got, err := networkPacket(c, &r, 0, nil)
+	got, err := s.exchange(q, fd, &r)
 	if err != nil || (got >= 0) != (want != "" && r.Error == "") {
 		if got >= 0 {
 			syscall.Close(got)
@@ -196,6 +255,31 @@ func (s *networkLease) mark(fd int) error {
 	return err
 }
 
+// managedExitTUN can hold the existing queue across a change of session.
+// Keep the old and new file lifetimes independent. Only wrap descriptors
+// received from the managed exit service, never a private or Android TUN.
+type managedExitTUN struct{ tun.Device }
+
+func (d managedExitTUN) retain() tun.Device {
+	raw, err := d.File().SyscallConn()
+	if err != nil {
+		return nil
+	}
+	var dup uintptr
+	var errno syscall.Errno
+	if err = raw.Control(func(fd uintptr) {
+		dup, _, errno = syscall.Syscall(syscall.SYS_FCNTL, fd, syscall.F_DUPFD_CLOEXEC, 0)
+	}); err != nil || errno != 0 {
+		return nil
+	}
+	// The duplicate refers to the exact same open TUN, with the same flags.
+	t, _, err := tun.CreateUnmonitoredTUNFromFD(int(dup))
+	if err != nil {
+		return nil
+	}
+	return managedExitTUN{t}
+}
+
 type managedClient struct{ *networkLease }
 type managedAnchor struct{ *networkLease }
 
@@ -224,7 +308,10 @@ func assignmentSlot(a transport.ExitAssignment) int {
 }
 func (c managedClient) Open(a transport.ExitAssignment) (tun.Device, error) {
 	_, d, e := c.call(networkRequest{Op: "open", Slot: assignmentSlot(a)}, -1, exitClientIf)
-	return d, e
+	if e != nil {
+		return nil, e
+	}
+	return managedExitTUN{d}, nil
 }
 func (c managedClient) Switch(a transport.ExitAssignment) error {
 	return c.run(networkRequest{Op: "switch", Slot: assignmentSlot(a)})
@@ -252,7 +339,7 @@ func (a managedAnchor) Serve(i int, b transport.ExitAssignment) (tun.Device, fun
 		dev.Close()
 		return nil, nil, errors.Join(e, release())
 	}
-	return dev, func() error { dns.Close(); return release() }, nil
+	return managedExitTUN{dev}, func() error { dns.Close(); return release() }, nil
 }
 
 // A headless operator may explicitly select resolved. Desktops retain NM.
@@ -527,13 +614,25 @@ func (s *networkServer) session(c *net.UnixConn, pid int32) {
 		return
 	}
 	registered := pid > 1
-	if !registered {
+	if registered {
+		c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if sendNetworkPacket(c, networkReply{Resumed: true}, -1) != nil {
+			_ = storeChannel(c, pid, true)
+			return
+		}
+	} else {
 		c.SetReadDeadline(time.Now().Add(30 * time.Second))
 	}
 	for {
 		var q networkRequest
 		fd, e := networkPacket(c, &q, s.uid, &pid)
 		if e != nil {
+			break
+		}
+		if q.Barrier != 0 && (!registered || q.Op != "role" || fd >= 0) {
+			if fd >= 0 {
+				syscall.Close(fd)
+			}
 			break
 		}
 		if !registered {
@@ -546,7 +645,7 @@ func (s *networkServer) session(c *net.UnixConn, pid int32) {
 			registered = true
 			c.SetReadDeadline(time.Time{})
 		}
-		var r networkReply
+		r := networkReply{Barrier: q.Barrier}
 		d, e := s.dispatch(q, fd, &r)
 		if fd >= 0 {
 			syscall.Close(fd)
