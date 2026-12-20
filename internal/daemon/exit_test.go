@@ -297,6 +297,22 @@ func TestExitHandshakeWait(t *testing.T) {
 	}
 }
 
+func TestExitRetryStatus(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{errors.New("i/o timeout"), "interrupted"},
+		{sol.Errorf("unavailable", "Anchor is not connected"), "not connected"},
+		{sol.Errorf("forbidden", "Ask the Anchor owner to authorize this device."), "authorize this device"},
+	} {
+		got := exitRetryReason(tc.err)
+		if !strings.Contains(got, tc.want) || !strings.Contains(got, "blocked") || !strings.Contains(got, "Off") || strings.Contains(got, "sol:") || strings.Contains(got, "i/o timeout") {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestAnchorAdminCLIOnly(t *testing.T) {
 	d := testDaemon(t)
 	ctx := context.WithValue(t.Context(), browserKey{}, "browser")

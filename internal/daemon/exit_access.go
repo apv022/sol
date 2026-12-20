@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -42,6 +43,17 @@ func (d *Daemon) exitAccess(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// Only include the local access diagnosis in the UI. A transport failure
+// or a peer-supplied handshake error is not evidence of refused permission.
+func exitRetryReason(err error) string {
+	const retry = "Internet traffic is blocked. Sol will retry automatically. Choose Off to use this network directly."
+	var e *sol.Error
+	if errors.As(err, &e) && (e.Code == "forbidden" || e.Code == "unavailable") {
+		return e.Message + " " + retry
+	}
+	return "The Anchor connection was interrupted. " + retry
 }
 
 // Diagnose a refused upgrade separately so refused streams remain silent.

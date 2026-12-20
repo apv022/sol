@@ -12,6 +12,8 @@
 - [x] Resolve the hosted Linux DNS TCP teardown race. The MIT packet adapter reads the existing gVisor queue directly. Keep the pinned WireGuard transport and gVisor revision. Run repeated race checks and rerun hosted validation.
 
 ## Internet via Anchor
+- [x] Reopen the local Devices event stream after VPN route changes or terminal socket failure. Reload a fresh snapshot and never revive a signed-out or retired subscription.
+- [x] Remove the stale Devices action snapshot that hid later live status after link loss. Keep approval guidance separate from transport failures and show reconnect and Off instructions.
 - [x] Include optional Linux network service archives in the signed checksum inventory. Check architectures, unit contents and version. No installation or automatic enablement.
 - [x] Distinguish NetworkManager denial in a background service from an inactive user login. Verify operator-selected resolved-client coexistence, a legacy sol0 conflict and service restart in the desktop guest.
 - [x] Save the managed Linux recovery fixture in scripts/exitlab. Separate restarts and the switch exposed transient interruptions. The corrected combined run passed 40 checks including DNS over UDP and TCP, no direct or private DNS leak observed, automatic recovery, revocation and exact Off. This uses a shared kernel and a synthetic login.

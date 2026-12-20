@@ -168,3 +168,42 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     },
   };
 }
+
+/**
+ * Keep one subscription across local network changes. EventSource retries
+ * transient failures itself. A terminal close needs a new source and a
+ * fresh snapshot, since it cannot resume from the previous event ID.
+ */
+export function followAdmin(admin, event, { refresh, lost, allowed }, schedule = setTimeout) {
+  let source, stopped = false, delay = 1000;
+  function open(resync) {
+    if (stopped || !allowed()) return;
+    source?.close();
+    const current = admin.events(event, {
+      onOpen() {
+        if (current !== source || stopped) return;
+        delay = 1000;
+        if (resync) refresh();
+        resync = false;
+      },
+      onError() {
+        if (current !== source || stopped) return;
+        resync = true;
+        lost();
+        if (current.readyState !== 2) return; // CONNECTING has native retry.
+        schedule(() => {
+          if (source === current && current.readyState === 2) open(true);
+        }, delay);
+        delay = Math.min(30000, delay * 2);
+      },
+    });
+    source = current;
+  }
+  open(false);
+  return {
+    // The browser can retire a socket without a usable error callback
+    // when the OS replaces its default route.
+    networkChanged() { open(true); },
+    close() { stopped = true; source?.close(); },
+  };
+}

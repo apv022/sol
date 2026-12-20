@@ -7,7 +7,7 @@ import { applySettings, toast } from '/kit/kit.js';
 import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
 import { solLogo, syncFavicon, watchFavicon } from './brand.js';
-import { createAdmin } from '/admin.js';
+import { createAdmin, followAdmin } from '/admin.js';
 import { instances, instanceControls, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
 import { websiteLinks, servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
@@ -517,7 +517,7 @@ function devicesView() {
       ${directory?.id === d.id ? servicePanel(d, state.status?.solnet, d.this ? { ...directory, services: state.services } : directory) : ''}`)}</div>
     <p class="group-footer">An anchor is a device that stays on and keeps your data available to the people you share it with.</p>
     ${solnetView((state.status || {}).solnet)}
-    ${exitControls(state.status?.solnet, ds, exitStatus, exitBusy)}
+    ${exitControls(state.status?.solnet, ds, exitBusy)}
     ${location.origin === 'https://home.sol' ? html`<a class="btn" href="http://localhost:${state.status?.solnet?.ui_port}/?local=1#/devices">Open local routing controls</a>` : ''}</div>`;
 }
 
@@ -558,7 +558,7 @@ const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], 
 // the OS's permission once) adds an interface for only my /48 and a .sol resolver, so every
 // program does. My devices reach only this device's shared services (the Sharing page), never
 // anything else.
-let exitStatus = null, exitBusy = false;
+let exitBusy = false;
 let routingBusy = false, routingFeedback = '';
 function solnetView(network) {
   if (!network) return '';
@@ -713,7 +713,7 @@ function bleRow() {
 }
 // The shell answers a switch (after the permission prompt) with these events.
 addEventListener('sol-wifi-direct', (e) => { if (e.detail?.error) toast(e.detail.error, { kind: 'error' }); draw(); });
-addEventListener('sol-solnet-vpn', (e) => { if (e.detail?.error) toast(e.detail.error, { kind: 'error' }); load('status').then(draw); });
+addEventListener('sol-solnet-vpn', (e) => { stream?.networkChanged(); if (e.detail?.error) toast(e.detail.error, { kind: 'error' }); load('status').then(draw); });
 addEventListener('sol-ble', (e) => { if (e.detail?.error) toast(e.detail.error, { kind: 'error' }); draw(); });
 
 function transportRows(ts) {
@@ -1017,7 +1017,6 @@ document.addEventListener('click', async (e) => {
   if (exit && ['status','on','off'].includes(exit.dataset.exit)) {
     if (!e.isTrusted || exitBusy) return;
     if (window.SolAndroid?.solnetVpn) {
-      exitStatus = null;
       const op = exit.dataset.exit;
       if (op === 'status') { await load('status'); draw(); return; }
       if (!['on','off'].includes(op)) return;
@@ -1027,9 +1026,25 @@ document.addEventListener('click', async (e) => {
     }
     exitBusy = true;
     draw();
-    try { exitStatus = await admin.exit(exit.dataset.exit, exit.dataset.peer); }
-    catch (err) { exitStatus = null; fail(err); }
-    finally { exitBusy = false; draw(); }
+    // Keep one snapshot. A click result must never mask subsequent status
+    // loads, including a full refresh after EventSource reconnects.
+    const before = loadSeq.status;
+    try {
+      const result = await admin.exit(exit.dataset.exit, exit.dataset.peer);
+      if (loadSeq.status === before && state.status?.solnet) {
+        state.status.solnet.exit = result;
+        // A status fetch issued before this click may still be in flight.
+        loadSeq.status = (before || 0) + 1;
+      } else {
+        await load('status');
+      }
+    }
+    catch (err) { fail(err); await load('status'); }
+    finally {
+      exitBusy = false;
+      if (exit.dataset.exit !== 'status') stream?.networkChanged();
+      draw();
+    }
     return;
   }
   const routing = e.target.closest('[data-routing]');
@@ -1231,22 +1246,23 @@ phoneQ.addEventListener('change', draw);
 
 // ---------- live updates ----------
 
-let stream = null, wasDown = false;
+let stream = null;
 function connect() {
-  stream = admin.events((type, data) => {
+  stream = followAdmin(admin, (type, data) => {
     if (type === 'paired-apps') {
       const host = list(state.devices).find((d) => d.id === data?.device);
       if (host) refreshPairedLauncher(host);
     }
-    if (type === 'solnet_exit') { exitStatus = null; load('status'); }
+    if (type === 'solnet_exit') load('status');
     if (type === 'session') load('devices');
     if (type === 'solnet-services') { refreshSites(state.status?.solnet, true); if (directory) showServices(directory.id); }
     for (const k of EVENT_KEYS[type] || []) load(k);
     if (type === 'theme') { load('themes'); swapThemeCss(); }
     if (type === 'inbox' || type === 'person') { /* counts live in the same state */ }
   }, {
-    onOpen: () => { if (wasDown) { wasDown = false; loadAll().then(() => { if (directory) showServices(directory.id); }); } },
-    onError: async () => { wasDown = true; try { await admin.status(); } catch { /* 401 shows the locked screen */ } },
+    allowed: () => !locked,
+    refresh: () => loadAll().then(() => { if (directory) showServices(directory.id); }),
+    lost: () => load('status'),
   });
 }
 

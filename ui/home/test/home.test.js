@@ -1,6 +1,6 @@
 // Tests for the Sol app's pure helpers and the admin client's request shapes (stub fetch).
 import { test, assert } from '../../kit/testing.js';
-import { createAdmin, AdminError } from '../admin.js';
+import { createAdmin, AdminError, followAdmin } from '../admin.js';
 import { greeting, greetingFor, clockText, msToNextMinute, relTime, minutesLeft, bytes, appIconSpec, parseRoute, toMs, hueOf, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, agentScopes, agentCommand, AGENT_NAME_RE, callText, REDACTED, solnetCommands, SOLNET_PROXY_PORT } from '../util.js';
 
 const at = (h, m = 0) => new Date(2026, 10, 19, h, m, 0, 0);
@@ -173,6 +173,45 @@ test('events subscribes to /events and parses each typed event', () => {
   made[0].l.inbox({ data: '' });
   made[0].l.solnet_exit({ data: '"active"' });
   assert.deepEqual(seen, [['person', { id: 'bob' }], ['inbox', null], ['solnet_exit', 'active']]);
+});
+
+test('network changes rearm one event stream and terminal failure cannot revive a closed session', () => {
+  const made = [], timers = [];
+  let allowed = true, snapshots = 0, errors = 0;
+  const admin = { events(_, handlers) {
+    const src = { ...handlers, readyState:0, close() { this.readyState = 2; } };
+    made.push(src);
+    return src;
+  } };
+  const sub = followAdmin(admin, () => {}, {
+    allowed: () => allowed, refresh: () => snapshots++, lost: () => errors++,
+  }, fn => timers.push(fn));
+  made[0].onOpen();
+  made[0].onError();
+  assert.equal(timers.length,0);
+  made[0].onOpen();
+  assert.equal(snapshots,1);
+  sub.networkChanged();
+  assert.equal(made[0].readyState,2);
+  made[0].onError();
+  assert.equal(errors,1);
+  made[1].onOpen();
+  assert.equal(snapshots,2);
+  made[1].close();
+  made[1].onError();
+  timers.shift()();
+  assert.equal(made.length,3);
+  made[2].onOpen();
+  assert.equal(snapshots,3);
+  made[2].close();
+  made[2].onError();
+  allowed = false;
+  timers.shift()();
+  assert.equal(made.length,3);
+  sub.close();
+  allowed = true;
+  sub.networkChanged();
+  assert.equal(made.length,3);
 });
 
 // ---- wallpapers, accent, storage, agents ----
@@ -532,7 +571,7 @@ import { exitControls } from '../solnet.js';
 test('Exit uses one choice for offered subnets and keeps Anchor administration out of the browser', async () => {
   const box = document.createElement('div');
   const devices = [{this:true,admin:true,anchor:true}, {name:'Lab',id:'a',online:true,anchor:true}, {name:'Phone',id:'b',online:true}];
-  const drawExit = st => render(box,exitControls({exit:st},devices,null,false));
+  const drawExit = st => render(box,exitControls({exit:st},devices,false));
   drawExit({available:false,mode:'off',serve:{available:false}});
   assert.equal(box.querySelector('button'),null);
   drawExit({available:true,mode:'off',state:'off',serve:{available:false}});
@@ -555,6 +594,23 @@ test('Exit uses one choice for offered subnets and keeps Anchor administration o
   drawExit({available:false,mode:'off',serve:{anchor:true,available:true,offer:true,clients:[{device:'b'}]}});
   assert.equal(box.querySelector('[data-exit]'),null);
   assert.ok(box.textContent.includes('sol anchor status'));
+});
+
+test('Devices follows live exit changes after a status check without a second click', () => {
+  const box = document.createElement('div');
+  const net = {exit:{available:true,mode:'anchor',anchor:'a',state:'active',home_lan:{routes:['10.77.0.0/24']}}};
+  const redraw = () => render(box,exitControls(net,[{name:'Lab',id:'a'}],false));
+  redraw();
+  assert.ok(box.textContent.includes('active Lab'));
+  net.exit = {...net.exit, state:'blocked'};
+  redraw();
+  assert.ok(box.textContent.includes('blocked Lab'));
+  assert.ok(!box.textContent.includes('10.77.'));
+  assert.ok(box.querySelector('[data-exit="off"]'));
+  net.exit = {...net.exit, state:'active'};
+  redraw();
+  assert.ok(box.textContent.includes('active Lab'));
+  assert.ok(box.textContent.includes('10.77.'));
 });
 
 test('computer join requires a Files choice and submits the selected value', async () => {

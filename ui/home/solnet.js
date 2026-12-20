@@ -148,8 +148,8 @@ export async function requestRouting(admin, action) {
 
 // Show prerequisites even when routing cannot safely be enabled. Only
 // the loopback UI and Android shell can request a routing change.
-export function exitControls(net, devices, state, busy) {
-  const ex = state || net?.exit;
+export function exitControls(net, devices, busy) {
+  const ex = net?.exit;
   if (!ex) return html``;
   const active = ex.mode === 'anchor';
   const anchor = devices.find(d => d.id === ex.anchor);

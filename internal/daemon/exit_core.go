@@ -566,7 +566,7 @@ func (d *Daemon) exitOn(ctx context.Context, id string, home bool, dry bool) (an
 			d.exitRollback(prev)
 			return nil, err
 		}
-		d.exitSetState("blocked", err.Error())
+		d.exitSetState("blocked", exitRetryReason(err))
 		d.exitScheduleRetry()
 		return nil, err
 	}
@@ -740,14 +740,14 @@ func (d *Daemon) exitConnect(ctx context.Context, held tun.Device) error {
 	c, err := openUpgrade(cctx, ss, exitPathHTTP)
 	if err != nil {
 		if strings.Contains(err.Error(), "refused") {
-			err = exitRefusal(cctx, ss)
+			return fail(exitRefusal(cctx, ss))
 		}
-		return fail(err)
+		return fail(sol.Errorf("unavailable", "Could not reach the Anchor. Check its connection and try again."))
 	}
 	keys, a, err := transport.ExitClientHello(c, transport.ExitRequest{HomeLAN: cfg.UseHomeLAN})
 	if err != nil {
 		c.Close()
-		return fail(sol.Errorf("forbidden", fmt.Sprintf("%s", err.Error())))
+		return fail(sol.Errorf("unavailable", "The Anchor did not complete setup. Check its connection and exit settings."))
 	}
 	// Session.Open can transparently follow a replacement. Never commit
 	// a tunnel to an unverified path or install a watcher for the wrong one.
@@ -960,7 +960,7 @@ func (d *Daemon) exitFollowSession() {
 	d.exitSetGuarded(true)
 	if err := d.exitConnect(d.ctx, held); err != nil {
 		d.log.Info("exit: could not reach the Anchor; public traffic stays blocked", "error", err)
-		d.exitSetState("blocked", err.Error())
+		d.exitSetState("blocked", exitRetryReason(err))
 		d.exitScheduleRetry()
 	}
 }
