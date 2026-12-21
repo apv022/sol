@@ -41,7 +41,9 @@ Open work: [TASKS.md](TASKS.md).
     invariants. Comment the why.
 11. **Snappy and light UIs.** Read from local state, render immediately, no spinners for local
     data. Use the `ui/kit` tokens; escape every value that came from data before it reaches
-    the DOM.
+    the DOM. Before building settings, a player, tiles, media rows or a full-screen view, use the
+    ready-made kit patterns in `ui/kit/PATTERNS.md` (live at `/kit/patterns.html`): settings are
+    rows with a switch, segmented control, choice or slider, never a bare text button per value.
 12. **Linux and Android first,** but nothing Linux-only without a fallback: macOS must build and
     pass tests. Windows is not a native port: `Sol.exe` (`cmd/solwin`) runs the Linux build in
     WSL2 ([design/WINDOWS.md](design/WINDOWS.md)); Windows-specific code lives only there.

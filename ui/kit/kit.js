@@ -465,9 +465,11 @@ function closeLayer() {
   removeEventListener('pointerdown', l.outside, true); removeEventListener('keydown', l.key, true); removeEventListener('blur', l.close); removeEventListener('resize', l.close);
   l.node.remove();
   if (l.returnFocus?.isConnected) l.returnFocus.focus({ preventScroll: true });
+  l.onClose?.();
 }
 function place(node, { x, y, anchor, placement = 'bottom' }) {
-  document.body.append(node);
+  // inside an open modal dialog the layer must join it in the top layer, or it shows underneath
+  (anchor?.closest('dialog[open]') || document.body).append(node);
   const r = node.getBoundingClientRect(), m = 8;
   let px = x ?? 0, py = y ?? 0;
   if (anchor) {
@@ -481,13 +483,13 @@ function place(node, { x, y, anchor, placement = 'bottom' }) {
   node.style.left = px + 'px'; node.style.top = py + 'px';
   node.style.setProperty('--ox', (x ?? (anchor?.getBoundingClientRect().left ?? px)) - px + 'px'); node.style.setProperty('--oy', py < (y ?? py) ? '100%' : '0');
 }
-function openLayer(node, pos, { onKey } = {}) {
+function openLayer(node, pos, { onKey, onClose } = {}) {
   closeLayer();
   const returnFocus = document.activeElement;
   place(node, pos);
   const outside = (e) => { if (!node.contains(e.target)) closeLayer(); };
   const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeLayer(); } else onKey?.(e); };
-  layer = { node, outside, key, close: closeLayer, returnFocus };
+  layer = { node, outside, key, close: closeLayer, returnFocus, onClose };
   addEventListener('pointerdown', outside, true); addEventListener('keydown', key, true); addEventListener('blur', closeLayer); addEventListener('resize', closeLayer);
   return closeLayer;
 }
@@ -509,14 +511,7 @@ export function showMenu(items, pos) {
     b.addEventListener('click', () => { closeLayer(); it.onSelect?.(); });
     btns.push(b); menu.append(b);
   }
-  const move = (e) => {
-    const live = btns.filter((b) => !b.disabled), i = live.indexOf(document.activeElement);
-    let n = -1;
-    if (e.key === 'ArrowDown') n = (i + 1) % live.length; else if (e.key === 'ArrowUp') n = (i - 1 + live.length) % live.length;
-    else if (e.key === 'Home') n = 0; else if (e.key === 'End') n = live.length - 1;
-    if (n >= 0) { e.preventDefault(); live[n].focus(); }
-  };
-  const close = openLayer(menu, pos, { onKey: move });
+  const close = openLayer(menu, pos, { onKey: menuKeys(btns) });
   btns.find((b) => !b.disabled)?.focus({ preventScroll: true });
   return close;
 }
@@ -576,6 +571,184 @@ export const closePopover = closeLayer;
 
 /** Shows a toast. */
 export const toast = SolToast.show;
+
+// ---- patterns from Ares (PATTERNS.md): option menus, choice rows, sliders, art colour, swipes ----
+
+// Arrow keys, Home and End move between the enabled buttons of a menu.
+const menuKeys = (btns) => (e) => {
+  const live = btns.filter((b) => !b.disabled), i = live.indexOf(document.activeElement);
+  let n = -1;
+  if (e.key === 'ArrowDown') n = (i + 1) % live.length; else if (e.key === 'ArrowUp') n = (i - 1 + live.length) % live.length;
+  else if (e.key === 'Home') n = 0; else if (e.key === 'End') n = live.length - 1;
+  if (n >= 0 && live.length) { e.preventDefault(); live[n].focus(); }
+};
+
+/**
+ * Asks for one of a few options in a checkmark menu next to `anchor` (a bottom sheet on phones):
+ * choose(button, {title, value, options: [{value, label, hint, disabled}]}). Resolves with the
+ * chosen value, or null when dismissed (Esc, a click outside). The current value is checked and
+ * focused. Use it for a setting with a handful of values instead of one button per value.
+ */
+export function choose(anchor, { title = '', options = [], value } = {}) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const menu = el('div', 'menu choice-menu');
+    menu.setAttribute('role', 'menu');
+    if (title) { menu.setAttribute('aria-label', title); menu.append(el('div', 'menu-title', title)); }
+    const btns = [];
+    for (const o of options) {
+      const b = el('button');
+      b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.disabled = !!o.disabled;
+      b.setAttribute('aria-checked', String(Object.is(o.value, value)));
+      b.append(el('span', 'choice-label', o.label));
+      const ic = el('sol-icon'); ic.setAttribute('name', 'check'); b.append(ic);
+      if (o.hint) b.append(el('small', 'choice-hint', o.hint));
+      b.addEventListener('click', () => { finish(o.value); closeLayer(); });
+      btns.push(b); menu.append(b);
+    }
+    openLayer(menu, { anchor, placement: 'bottom-end' }, { onKey: menuKeys(btns), onClose: () => finish(null) });
+    (btns.find((b) => b.getAttribute('aria-checked') === 'true' && !b.disabled) || btns.find((b) => !b.disabled))?.focus({ preventScroll: true });
+  });
+}
+
+/**
+ * Makes a settings row pick a value with choose(): `row` is a button[data-item] holding a
+ * `.row-value` (created if missing) that shows the current option's `short` or `label`.
+ * bindChoice(row, {title, options, value, onChange}). Returns {value, set(v)}; set() updates the
+ * row without calling onChange. Title defaults to the row's .row-title.
+ */
+export function bindChoice(row, { title, options = [], value, onChange } = {}) {
+  let out = row.querySelector('.row-value');
+  if (!out) { out = el('span', 'row-value'); row.append(out); }
+  if (!row.hasAttribute('data-chevron')) row.setAttribute('data-chevron', '');
+  if (!row.hasAttribute('aria-haspopup')) row.setAttribute('aria-haspopup', 'menu');
+  const api = {
+    value,
+    set(v) { api.value = v; const o = options.find((x) => Object.is(x.value, v)); out.textContent = o ? (o.short ?? o.label) : ''; },
+  };
+  api.set(value);
+  row.addEventListener('click', async () => {
+    const v = await choose(row, { title: title ?? row.querySelector('.row-title')?.textContent ?? '', options, value: api.value });
+    if (v === null || Object.is(v, api.value)) return;
+    api.set(v);
+    onChange?.(v);
+  });
+  return api;
+}
+
+/**
+ * Keeps a range input's filled track (--fill) in step with its value; works with .slider.
+ * Call the returned function after setting `input.value` from code (playback progress).
+ */
+export function bindRange(input) {
+  const update = () => {
+    const min = Number(input.min || 0), max = Number(input.max || 100), v = Number(input.value);
+    const pct = max > min ? Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100)) : 0;
+    input.style.setProperty('--fill', pct + '%');
+  };
+  input.addEventListener('input', update);
+  update();
+  return update;
+}
+
+const artCache = new Map();
+/**
+ * The colour of a picture, as [r, g, b]: the average of its pixels, weighted toward saturated
+ * ones and capped in lightness so white text on it stays readable. Resolves null when the picture
+ * can't be read (a load error, or another origin without CORS). Cached by URL.
+ */
+export function artColor(src) {
+  if (!src) return Promise.resolve(null);
+  if (artCache.has(src)) return Promise.resolve(artCache.get(src));
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      let rgb = null;
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 24;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, 24, 24);
+        const d = ctx.getImageData(0, 0, 24, 24).data;
+        let r = 0, g = 0, b = 0, w = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 32) continue; // ignore transparent pixels
+          const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+          const k = 1 + 4 * (mx - mn) / 255;
+          r += d[i] * k; g += d[i + 1] * k; b += d[i + 2] * k; w += k;
+        }
+        if (w) {
+          rgb = [r / w, g / w, b / w];
+          const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+          if (lum > 150) rgb = rgb.map((v) => v * 150 / lum);
+          rgb = rgb.map((v) => Math.round(v));
+        }
+      } catch { rgb = null; /* a tainted canvas: another origin without CORS */ }
+      artCache.set(src, rgb);
+      resolve(rgb);
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/**
+ * Sets --art and --art-deep (RGB triplets, see TOKENS.md) on `target` (default <html>) from
+ * [r, g, b]; null clears them back to the theme's defaults. `deep` (0..1) darkens --art-deep.
+ */
+export function setArtColor(rgb, target = document.documentElement, { deep = 0.42 } = {}) {
+  const st = target.style;
+  if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((v) => Number.isFinite(v))) {
+    st.removeProperty('--art'); st.removeProperty('--art-deep'); return;
+  }
+  const c = rgb.map((v) => Math.min(255, Math.max(0, Math.round(v))));
+  st.setProperty('--art', c.join(' '));
+  st.setProperty('--art-deep', c.map((v) => Math.round(v * deep)).join(' '));
+}
+
+/**
+ * Swipe gestures on `target` with pointer events (touch, pen and mouse): swipeable(el,
+ * {onLeft, onRight, onDown, onTap, follow}). The element (or `follow`) moves with the finger and
+ * springs back. Presses that start on a button or field keep their own behaviour, unless that
+ * button has [data-swipe-through]. Returns an unbind function.
+ */
+export function swipeable(target, { onLeft, onRight, onDown, onTap, follow } = {}) {
+  const mover = follow || target;
+  let id = null, x0 = 0, y0 = 0, dx = 0, dy = 0, t0 = 0;
+  const reset = () => { mover.style.transition = ''; mover.style.transform = ''; mover.style.opacity = ''; };
+  const down = (e) => {
+    if (e.button || e.target.closest('button:not([data-swipe-through]), input, select, textarea, a')) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = dy = 0; t0 = performance.now();
+    mover.style.transition = 'none';
+  };
+  const move = (e) => {
+    if (e.pointerId !== id) return;
+    dx = e.clientX - x0; dy = e.clientY - y0;
+    const horizontal = Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) && (onLeft || onRight);
+    const downward = onDown && dy > 8 && dy > Math.abs(dx);
+    if (!horizontal && !downward) return;
+    try { target.setPointerCapture(id); } catch { /* the pointer may already be gone */ }
+    if (horizontal) { mover.style.transform = 'translateX(' + dx + 'px)'; mover.style.opacity = String(1 - Math.min(0.6, Math.abs(dx) / 300)); }
+    else mover.style.transform = 'translateY(' + dy + 'px)';
+  };
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null; reset();
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy)) (dx < 0 ? onLeft : onRight)?.(e);
+    else if (onDown && dy > 80 && dy > Math.abs(dx)) onDown(e);
+    else if (onTap && e.type === 'pointerup' && Math.abs(dx) < 8 && Math.abs(dy) < 8 && performance.now() - t0 < 500) onTap(e);
+  };
+  target.addEventListener('pointerdown', down);
+  target.addEventListener('pointermove', move);
+  target.addEventListener('pointerup', end);
+  target.addEventListener('pointercancel', end);
+  return () => {
+    reset();
+    target.removeEventListener('pointerdown', down); target.removeEventListener('pointermove', move);
+    target.removeEventListener('pointerup', end); target.removeEventListener('pointercancel', end);
+  };
+}
 
 // ---- theme and settings ----
 const SETTING_KEY = 'sol-settings';

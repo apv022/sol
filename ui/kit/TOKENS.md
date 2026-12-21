@@ -6,7 +6,7 @@ ones. Names are never repurposed: new tokens are added, old ones are deprecated 
 See `design/UI.md` for the design intent.
 
 Files: `tokens.css` (tokens), `kit.css` (components), `kit.js` (custom elements and helpers),
-`icons.js`, `fonts/` (Inter, OFL), `themes/` (built-in themes). Load order in a page:
+`PATTERNS.md` (ready-made patterns with copyable code), `icons.js`, `fonts/` (Inter, OFL), `themes/` (built-in themes). Load order in a page:
 `tokens.css`, `kit.css`, the app's own CSS, then `/_sol/theme.css` (added last by `kit.js`).
 
 ## Colour scheme
@@ -79,6 +79,17 @@ apply (large title 34/41, body 17/22, ...). Classes `.t-large-title ... .t-capti
 | `--ease-spring` | `cubic-bezier(.32,.72,0,1)` | sheets, windows, toggles |
 | `--dur-press`, `--dur-fade`, `--dur-sheet`, `--press-scale` | 120ms, 200ms, 400ms, .97 | all go to 0 / 1 under `prefers-reduced-motion` |
 
+## Media and player patterns
+
+Used by the patterns in `PATTERNS.md` (gallery: `patterns.html`).
+
+| Token | Default | Meaning |
+|---|---|---|
+| `--art`, `--art-deep` | `72 72 92`, `26 26 38` | RGB triplets (use as `rgb(var(--art) / .5)`) taken from a picture by `kit.js setArtColor()`; `--art-deep` is darkened for white text |
+| `--on-art`, `--on-art-2`, `--on-art-3`, `--on-art-fill` | white at 100 / 72 / 42 / 12% | text and fills on art-coloured surfaces (immersive view, phone mini bar) |
+| `--now-bar-h`, `--mini-bar-h` | 84px, 60px | the desktop now bar and the phone mini bar |
+| `--aside-w` | 340px | the right-hand `aside[slot=aside]` panel in `<sol-app-shell>` |
+
 ## Settings (data-attributes on `<html>`)
 
 Set by the Sol app (or `kit.js applySettings()` / `sol.js applyThemeSettings()`):
@@ -107,10 +118,23 @@ Classes: `.glass`, `.card`, `.list`, `.group-title`, `.group-footer`, `.nav-item
 `.chips`, `.badge(.tint|.ok|.warn|.err)`, `.banner`, `.empty`, `.skeleton`, `.menu`, `.popover`,
 `.widget(-title|-value|-sub)`, buttons `.primary .tinted .plain .ghost .danger .icon-btn .large`,
 switch `input[type=checkbox][role=switch]`, `.muted`, `.grow`.
+Patterns (`PATTERNS.md`): `.prefs`, `.pref-text`, `.pref-range`, `.slider`, `.icon-toggle`
+(`[data-fill-on]`), `.icon-mark`, `.icon-count`, `.icon-btn.round`, `.transport`, `.transport-main`,
+`.tool-tiles`, `.tool-tile`, `.choice-menu` (`[role=menuitemradio]`, `.choice-label`, `.choice-hint`),
+`.media-art(.round|.fill)`, `.media-play`, `.media-shelf`, `.media-shelf-head`, `.media-scroller`,
+`.media-grid`, `.media-tile`, `.media-tile-main`, `.media-tile-more`, `.media-list`, `.media-row`,
+`.media-row-main`, `.media-text`, `.media-num`, `.media-meta`, `.art-hero`, `.eyebrow`,
+`input[type=search].pill`, `.chips.large`, `.chips.bleed`, `.now-bar` (`.now-lead`, `.now-text`,
+`.now-center`, `.now-seek`, `.now-time`, `.now-trail`, `.now-progress`), `dialog.immersive`
+(`.immersive-inner`, `-head`, `-caption`, `-main`, `-stage`, `-art`, `-panel`, `-meta`, `-titles`,
+`-seek`, `-times`), `aside[slot=aside]`, `.aside-head`.
 
 Data hooks: `[data-item]` (a list row), `[data-chevron]` (disclosure arrow), `[aria-selected=true]`,
 `[aria-pressed=true]`, `[data-collapsed]` and `[data-sidebar=hidden]` on the shell, `[data-swipe]`
-on a row, `[data-app="id"]` on `<html>` or `<body>` for per-app rules (kit.js sets it from the app origin).
+on a row, `[data-app="id"]` on `<html>` or `<body>` for per-app rules (kit.js sets it from the app origin),
+`[data-now-bar]` and `[data-aside]` on the shell, `[data-mini]` on a now bar control that stays on
+phones, `[data-active]` on a tool tile, `[data-unavailable]` on a media row or tile,
+`[aria-current=true]` on the playing row, `[data-swipe-through]` on a button inside a `swipeable()`.
 
 Deprecated aliases from kit v1 (`--bg`, `--ink`, `--primary`, `--sun`, `--line`, `--raised`,
 `--text-*`, `--radius-sm/md/lg`, ...) still resolve, mapped onto the tokens above. Do not use them.

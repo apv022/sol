@@ -13,7 +13,7 @@ import (
 var unsafeInner = regexp.MustCompile("innerHTML\\s*\\+?=\\s*(`|.*\\+|.*\\$\\{)")
 
 func TestEmbedAndNoUnsafeInnerHTML(t *testing.T) {
-	for _, name := range []string{"tokens.css", "kit.css", "kit.js", "icons.js", "demo.html", "demo.css", "demo.js", "TOKENS.md", "fonts/InterVariable.woff2", "fonts/OFL.txt", "fonts/VENDORED.txt", "themes/sol.css", "themes/graphite.css", "themes/terminal.css", "themes/paper.css"} {
+	for _, name := range []string{"tokens.css", "kit.css", "kit.js", "icons.js", "demo.html", "demo.css", "demo.js", "patterns.html", "patterns.css", "patterns.js", "TOKENS.md", "PATTERNS.md", "fonts/InterVariable.woff2", "fonts/OFL.txt", "fonts/VENDORED.txt", "themes/sol.css", "themes/graphite.css", "themes/terminal.css", "themes/paper.css"} {
 		b, err := fs.ReadFile(FS, name)
 		if err != nil || len(b) == 0 {
 			t.Fatalf("%s not embedded: %v", name, err)

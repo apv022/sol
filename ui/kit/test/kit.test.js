@@ -1,6 +1,6 @@
 // Browser tests for ui/kit modules (run: make browser-test).
 import { test, assert } from '../testing.js';
-import { setNav, contextMenu, followAppearance } from '../kit.js';
+import { setNav, contextMenu, followAppearance, choose, bindChoice, bindRange, artColor, setArtColor, swipeable } from '../kit.js';
 import { qrMatrix, qrPath } from '../qr.js';
 import { appIconColors, MIN_CONTRAST } from '../appicon.js';
 
@@ -122,4 +122,118 @@ test('live appearance keeps the last accent and clears it on reset', () => {
   assert.equal(JSON.parse(localStorage.getItem('sol-settings')).accent, '#3456ab');
   followAppearance({ settings: { scheme: 'auto', accent: '' } });
   assert.equal(root.style.getPropertyValue('--tint'), '');
+});
+
+// ---- patterns (PATTERNS.md) ----
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const options = [{ value: 1, label: 'Normal', short: '1×' }, { value: 2, label: 'Double', short: '2×', hint: 'Twice as fast' }, { value: 3, label: 'Off', disabled: true }];
+
+test('choose() checks and focuses the current value and resolves the pick', async () => {
+  const anchor = document.createElement('button'); document.body.append(anchor);
+  const p = choose(anchor, { title: 'Speed', value: 1, options });
+  const menu = document.querySelector('.choice-menu');
+  assert.ok(menu, 'menu shown');
+  assert.equal(menu.getAttribute('aria-label'), 'Speed');
+  const items = [...menu.querySelectorAll('[role="menuitemradio"]')];
+  assert.deepEqual(items.map((b) => b.getAttribute('aria-checked')), ['true', 'false', 'false']);
+  assert.equal(document.activeElement, items[0], 'current value focused');
+  assert.ok(items[2].disabled, 'disabled option');
+  assert.equal(items[1].querySelector('.choice-hint').textContent, 'Twice as fast');
+  items[1].click();
+  assert.equal(await p, 2);
+  assert.ok(!document.querySelector('.choice-menu'), 'closed after the pick');
+  anchor.remove();
+});
+
+test('choose() resolves null on Escape and on a click outside', async () => {
+  const anchor = document.createElement('button'); document.body.append(anchor);
+  let p = choose(anchor, { options, value: 2 });
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(await p, null);
+  p = choose(anchor, { options });
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  assert.equal(await p, null);
+  anchor.remove();
+});
+
+test('choose() inside an open modal dialog joins its top layer', async () => {
+  const d = document.createElement('dialog'), anchor = document.createElement('button');
+  d.append(anchor); document.body.append(d); d.showModal();
+  const p = choose(anchor, { options });
+  assert.ok(d.querySelector('.choice-menu'), 'menu is inside the dialog');
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(await p, null);
+  d.close(); d.remove();
+});
+
+test('bindChoice() shows the short label, updates on a pick and calls onChange once', async () => {
+  const row = document.createElement('button');
+  row.setAttribute('data-item', '');
+  const title = document.createElement('span'); title.className = 'row-title'; title.textContent = 'Speed'; row.append(title);
+  document.body.append(row);
+  const seen = [];
+  const c = bindChoice(row, { value: 1, options, onChange: (v) => seen.push(v) });
+  assert.equal(row.querySelector('.row-value').textContent, '1×');
+  assert.ok(row.hasAttribute('data-chevron'), 'chevron added');
+  row.click(); await tick();
+  assert.equal(document.querySelector('.choice-menu').getAttribute('aria-label'), 'Speed', 'title from the row');
+  document.querySelectorAll('.choice-menu [role="menuitemradio"]')[1].click(); await tick();
+  assert.equal(row.querySelector('.row-value').textContent, '2×');
+  assert.deepEqual(seen, [2]);
+  c.set(1);
+  assert.equal(row.querySelector('.row-value').textContent, '1×');
+  assert.deepEqual(seen, [2], 'set() does not call onChange');
+  row.remove();
+});
+
+test('bindRange() keeps --fill in step with the value', () => {
+  const r = document.createElement('input'); r.type = 'range'; r.min = '0'; r.max = '200'; r.value = '50';
+  const update = bindRange(r);
+  assert.equal(r.style.getPropertyValue('--fill'), '25%');
+  r.value = '200'; update();
+  assert.equal(r.style.getPropertyValue('--fill'), '100%');
+});
+
+test('setArtColor() sets RGB triplets and clears on null or bad input', () => {
+  const box = document.createElement('div');
+  setArtColor([200, 100, 50], box);
+  assert.equal(box.style.getPropertyValue('--art'), '200 100 50');
+  assert.equal(box.style.getPropertyValue('--art-deep'), '84 42 21');
+  setArtColor([300, -5, 10], box);
+  assert.equal(box.style.getPropertyValue('--art'), '255 0 10', 'clamped');
+  setArtColor(['red', 1, 2], box);
+  assert.equal(box.style.getPropertyValue('--art'), '', 'bad input clears');
+  setArtColor([1, 2, 3], box); setArtColor(null, box);
+  assert.equal(box.style.getPropertyValue('--art-deep'), '');
+});
+
+test('artColor() reads a picture and caps its lightness; a broken one is null', async () => {
+  const c = document.createElement('canvas'); c.width = c.height = 8;
+  const g = c.getContext('2d'); g.fillStyle = '#c83214'; g.fillRect(0, 0, 8, 8);
+  const rgb = await artColor(c.toDataURL());
+  assert.ok(Array.isArray(rgb) && Math.abs(rgb[0] - 200) <= 2 && Math.abs(rgb[1] - 50) <= 2 && Math.abs(rgb[2] - 20) <= 2, JSON.stringify(rgb));
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 8, 8);
+  const white = await artColor(c.toDataURL());
+  assert.ok(0.2126 * white[0] + 0.7152 * white[1] + 0.0722 * white[2] <= 151, 'white is darkened for white text: ' + white);
+  assert.equal(await artColor('data:image/png;base64,AAAA'), null);
+  assert.equal(await artColor(''), null);
+});
+
+test('swipeable() calls onLeft, onDown and onTap, and ignores presses on buttons', () => {
+  const el = document.createElement('div'), btn = document.createElement('button');
+  el.append(btn); document.body.append(el);
+  const seen = [];
+  const off = swipeable(el, { onLeft: () => seen.push('left'), onRight: () => seen.push('right'), onDown: () => seen.push('down'), onTap: () => seen.push('tap') });
+  const drag = (target, dx, dy) => {
+    const o = { bubbles: true, pointerId: 7, clientX: 100, clientY: 100 };
+    target.dispatchEvent(new PointerEvent('pointerdown', o));
+    target.dispatchEvent(new PointerEvent('pointermove', { ...o, clientX: 100 + dx, clientY: 100 + dy }));
+    target.dispatchEvent(new PointerEvent('pointerup', { ...o, clientX: 100 + dx, clientY: 100 + dy }));
+  };
+  drag(el, -90, 4); drag(el, 3, 120); drag(el, 0, 0); drag(btn, -90, 0);
+  assert.deepEqual(seen, ['left', 'down', 'tap']);
+  assert.equal(el.style.transform, '', 'springs back');
+  off(); drag(el, -90, 0);
+  assert.deepEqual(seen, ['left', 'down', 'tap'], 'unbound');
+  el.remove();
 });

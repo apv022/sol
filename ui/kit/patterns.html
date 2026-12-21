@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="sol-theme" content="off">
+<title>Sol kit patterns</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="themes/sol.css">
+<link rel="stylesheet" href="patterns.css">
+</head>
+<body>
+<sol-app-shell heading="Patterns" data-now-bar>
+  <nav slot="nav">
+    <div class="brand"><sol-icon name="sun"></sol-icon> Kit patterns</div>
+    <a class="nav-item" href="#settings" data-id="#settings"><sol-icon name="settings"></sol-icon>Settings</a>
+    <a class="nav-item" href="#controls" data-id="#controls"><sol-icon name="play"></sol-icon>Controls</a>
+    <a class="nav-item" href="#media" data-id="#media"><sol-icon name="grid"></sol-icon>Tiles</a>
+    <a class="nav-item" href="#rows" data-id="#rows"><sol-icon name="list"></sol-icon>Rows</a>
+    <a class="nav-item" href="#art" data-id="#art"><sol-icon name="image"></sol-icon>Art</a>
+    <a class="nav-item" href="#find" data-id="#find"><sol-icon name="search"></sol-icon>Search</a>
+    <a class="nav-item" href="#now" data-id="#now"><sol-icon name="music"></sol-icon>Player</a>
+  </nav>
+  <main>
+    <h1 class="large-title">Kit patterns</h1>
+    <p class="muted">Components that started in Ares, made general. Each one is plain HTML with kit classes, plus a small helper from <code>kit.js</code> where it needs behaviour. Open <b>Code</b> under an example to copy it. <a href="demo.html">Basics are in the kit demo.</a></p>
+    <div class="toolbar pattern-scheme">
+      <span class="muted">Colour scheme</span>
+      <div class="segmented" id="scheme" role="group" aria-label="Colour scheme"><button type="button" data-v="auto" aria-pressed="true">Auto</button><button type="button" data-v="light" aria-pressed="false">Light</button><button type="button" data-v="dark" aria-pressed="false">Dark</button></div>
+    </div>
+
+    <section id="settings">
+      <h2>Settings rows</h2>
+      <p class="muted">Every setting is one row with its control at the end: a switch, a segmented control, a value that opens a checkmark menu, or a slider. Don't make a row of plain buttons, one per value.</p>
+      <div class="pattern-live" data-from="tpl-prefs"></div>
+      <details class="pattern-code"><summary>Code</summary><pre><code data-code="tpl-prefs"></code></pre>
+<pre><code>import { bindChoice, bindRange } from '/kit/kit.js';
+
+const speed = bindChoice(document.getElementById('pref-speed'), {
+  value: 1,
+  options: [0.5, 0.75, 1, 1.25, 1.5, 2].map((v) =&gt; ({ value: v, label: v === 1 ? 'Normal' : v + '×', short: v + '×' })),
+  onChange: (v) =&gt; { audio.playbackRate = v; },
+});
+speed.set(1.5); // update the row from code, without onChange
+
+const volume = document.getElementById('pref-volume');
+const fill = bindRange(volume);          // keeps the filled track in step
+volume.addEventListener('input', () =&gt; { volume.previousElementSibling.value = volume.value + '%'; });</code></pre></details>
+    </section>
+
+    <section id="controls">
+      <h2>Controls</h2>
+      <p class="muted">Round icon buttons, icon toggles that show a dot when on (or fill, for a like), a transport row around one filled primary, and tool tiles for a few quick settings. A tile that opens a choice shows the current value as its label.</p>
+      <div class="pattern-live card" data-from="tpl-controls"></div>
+      <details class="pattern-code"><summary>Code</summary><pre><code data-code="tpl-controls"></code></pre>
+<pre><code>import { choose } from '/kit/kit.js';
+
+// a toggle flips aria-pressed; CSS does the rest
+like.addEventListener('click', () =&gt; like.setAttribute('aria-pressed', String(like.getAttribute('aria-pressed') !== 'true')));
+
+// a tile that opens a choice and shows the value
+sleep.addEventListener('click', async () =&gt; {
+  const v = await choose(sleep, { title: 'Sleep timer', value: current, options: [
+    { value: 0, label: 'Off' }, { value: 15, label: '15 minutes' }, { value: 30, label: '30 minutes' },
+    { value: 'end', label: 'End of track', hint: 'Stops when this one finishes' }] });
+  if (v === null) return;                 // dismissed
+  current = v;
+  sleep.toggleAttribute('data-active', v !== 0);
+  sleep.querySelector('span').textContent = v === 0 ? 'Sleep' : v === 'end' ? 'End of track' : v + ' min';
+});</code></pre></details>
+    </section>
+
+    <section id="media">
+      <h2>Tiles and shelves</h2>
+      <p class="muted">A shelf is a titled row of tiles that scrolls sideways and snaps; the same tiles also fill a wrapping grid. The play button rises over the art on hover and focus. Fill tiles by cloning a template and setting text with <code>textContent</code>.</p>
+      <div class="media-shelf">
+        <div class="media-shelf-head"><h2>Listen again</h2><button class="plain" type="button">See all</button></div>
+        <div class="media-scroller" id="shelf"></div>
+      </div>
+      <div class="media-shelf">
+        <div class="media-shelf-head"><h2>In a grid</h2></div>
+        <div class="media-grid" id="grid"></div>
+      </div>
+      <details class="pattern-code"><summary>Code</summary><pre><code data-code="tile-tpl"></code></pre>
+<pre><code>const tile = document.getElementById('tile-tpl').content.firstElementChild.cloneNode(true);
+tile.querySelector('img').src = item.art;     // a same-origin, blob: or data: URL
+tile.querySelector('.row-title').textContent = item.title;
+tile.querySelector('.row-sub').textContent = item.subtitle;
+tile.querySelector('.media-tile-main').setAttribute('aria-label', 'Play ' + item.title);
+shelf.append(tile);</code></pre></details>
+    </section>
+
+    <section id="rows">
+      <h2>Media rows</h2>
+      <p class="muted">Art, two lines and trailing actions. <code>aria-current="true"</code> marks what is playing. <code>data-unavailable</code> dims something that can't be used right now and keeps it listed, with a badge that says why.</p>
+      <div class="toolbar row-tools"><button class="primary" type="button" id="play-all"><sol-icon name="play"></sol-icon>Play</button><button class="tinted" type="button"><sol-icon name="shuffle"></sol-icon>Shuffle</button><button class="plain" type="button">Queue all</button></div>
+      <div class="media-list" id="rows-list"></div>
+      <details class="pattern-code"><summary>Code</summary><pre><code data-code="row-tpl"></code></pre></details>
+    </section>
+
+    <section id="art">
+      <h2>Art colour</h2>
+      <p class="muted"><code>artColor(src)</code> reads a picture's colour and <code>setArtColor(rgb)</code> sets <code>--art</code> and <code>--art-deep</code>. The hero, the now bar, the phone mini bar and the immersive view all follow. Pick a cover:</p>
+      <div class="art-hero" id="hero" data-from="tpl-hero"></div>
+      <div class="chips large" id="cover-picks" role="group" aria-label="Cover colour"></div>
+      <details class="pattern-code"><summary>Code</summary><pre><code data-code="tpl-hero"></code></pre>
+<pre><code>import { artColor, setArtColor } from '/kit/kit.js';
+
+setArtColor(await artColor(item.art));   // on &lt;html&gt;: everything follows
+setArtColor(null);                        // back to the theme's quiet default
+setArtColor([200, 80, 40], hero);        // or scope it to one element</code></pre></details>
+    </section>
+
+    <section id="find">
+      <h2>Search and tabs</h2>
+      <p class="muted">A pill search field, and chips as tabs or filters. <code>.chips.bleed</code> runs to the screen edge on phones so the row reads as scrollable.</p>
+      <div class="pattern-live" data-from="tpl-find"></div>
+      <details class="pattern-code"><summary>Code</summary><pre><code data-code="tpl-find"></code></pre></details>
+    </section>
+
+    <section id="now">
+      <h2>Now bar, aside and immersive view</h2>
+      <p class="muted">This page has all three running. The <b>now bar</b> at the bottom shows what is happening now (playback here; an upload, a call or a timer work the same way). On a phone it floats above the tab bar as a mini bar: tap it for the <b>immersive view</b>, swipe it sideways to skip. On a wide screen the queue button opens the <b>aside</b> panel on the right.</p>
+      <div class="toolbar"><button class="tinted" type="button" id="open-immersive"><sol-icon name="expand"></sol-icon>Open the immersive view</button><button type="button" id="toggle-aside"><sol-icon name="queue"></sol-icon>Show or hide the aside</button></div>
+      <details class="pattern-code"><summary>Now bar code</summary><pre><code data-code="now-bar"></code></pre>
+<pre><code>// put it inside &lt;sol-app-shell&gt; and mark the shell while it shows
+shell.toggleAttribute('data-now-bar', true);
+const seek = bar.querySelector('.slider'), fill = bindRange(seek);
+audio.addEventListener('timeupdate', () =&gt; {
+  seek.value = String(Math.round(audio.currentTime / audio.duration * 1000)); fill();
+  bar.style.setProperty('--progress', (audio.currentTime / audio.duration * 100) + '%');   // the phone line
+});
+swipeable(bar.querySelector('.now-lead'), { onLeft: next, onRight: previous,
+  onTap: () =&gt; { if (matchMedia('(max-width: 760px)').matches) immersive.showModal(); } });</code></pre></details>
+      <details class="pattern-code"><summary>Aside code</summary><pre><code data-code="aside"></code></pre>
+<pre><code>shell.toggleAttribute('data-aside');   // shows it on wide screens, gives main the room</code></pre></details>
+      <details class="pattern-code"><summary>Immersive view code</summary><pre><code data-code="immersive"></code></pre>
+<pre><code>immersive.showModal();
+swipeable(immersive.querySelector('.immersive-stage'), { onDown: () =&gt; immersive.close() });
+// swap the art for a panel (lyrics, Up next, details)
+art.hidden = true; panel.hidden = false;</code></pre></details>
+    </section>
+  </main>
+
+  <aside slot="aside" id="aside" aria-label="Up next and details">
+    <div class="aside-head">
+      <div class="segmented" role="group" aria-label="Panel" id="aside-tabs"><button type="button" aria-pressed="true" data-panel="queue">Up next</button><button type="button" aria-pressed="false" data-panel="about">About</button></div>
+      <button class="ghost icon-btn round" type="button" id="aside-close" aria-label="Close panel"><sol-icon name="close"></sol-icon></button>
+    </div>
+    <div id="aside-queue" class="media-list"></div>
+    <div id="aside-about" hidden><p class="muted">An aside holds a second view next to the page: a queue, details, comments, or lyrics. It is hidden on phones; use the immersive view or a sheet there.</p></div>
+  </aside>
+
+  <footer class="now-bar" id="now-bar" aria-label="Now playing">
+    <div class="now-progress" aria-hidden="true"><span></span></div>
+    <div class="now-lead" id="now-lead">
+      <button class="media-art" type="button" id="now-art" aria-label="Open the player"><sol-icon name="music"></sol-icon><img alt="" hidden></button>
+      <div class="now-text"><span class="row-title" id="now-title">Nothing playing</span><span class="row-sub" id="now-sub">Pick something above</span></div>
+      <button class="icon-toggle" type="button" data-fill-on aria-pressed="false" aria-label="Like" id="now-like"><sol-icon name="heart"></sol-icon></button>
+    </div>
+    <div class="now-center">
+      <div class="transport">
+        <button class="icon-toggle" type="button" aria-pressed="false" aria-label="Shuffle" data-sync="shuffle"><sol-icon name="shuffle"></sol-icon></button>
+        <button type="button" aria-label="Previous" data-act="prev"><sol-icon name="skip-back"></sol-icon></button>
+        <button class="transport-main" type="button" aria-label="Play" data-act="play" data-mini><sol-icon name="play"></sol-icon></button>
+        <button type="button" aria-label="Next" data-act="next" data-mini><sol-icon name="skip-forward"></sol-icon></button>
+        <button class="icon-toggle" type="button" aria-pressed="false" aria-label="Repeat" data-sync="repeat"><sol-icon name="repeat"></sol-icon></button>
+      </div>
+      <div class="now-seek"><span class="now-time" data-t="cur">0:00</span><input class="slider" type="range" min="0" max="1000" value="0" aria-label="Seek" data-seek><span class="now-time" data-t="dur">0:00</span></div>
+    </div>
+    <div class="now-trail">
+      <button class="ghost" type="button" aria-label="Up next" id="now-queue"><sol-icon name="queue"></sol-icon><span class="icon-count" id="queue-count"></span></button>
+      <button class="ghost" type="button" aria-label="Open the player" id="now-expand"><sol-icon name="expand"></sol-icon></button>
+    </div>
+  </footer>
+</sol-app-shell>
+
+<dialog class="immersive" id="immersive" aria-label="Now playing">
+  <div class="immersive-inner">
+    <header class="immersive-head" id="immersive-head">
+      <button type="button" aria-label="Close the player" id="immersive-close"><sol-icon name="chevron-down"></sol-icon></button>
+      <div class="immersive-caption"><small>Playing from</small><span>Kit patterns</span></div>
+      <button type="button" aria-label="More" id="immersive-more"><sol-icon name="more"></sol-icon></button>
+    </header>
+    <div class="immersive-main">
+      <div class="immersive-stage" id="immersive-stage">
+        <div class="media-art immersive-art" id="immersive-art"><sol-icon name="music"></sol-icon><img alt="" hidden></div>
+        <div class="immersive-panel" id="immersive-panel" hidden><div class="media-list" id="immersive-queue"></div></div>
+      </div>
+      <div class="immersive-meta">
+        <div class="immersive-titles"><h2 id="immersive-title">Nothing playing</h2><p id="immersive-sub"></p></div>
+        <button class="icon-toggle" type="button" data-fill-on aria-pressed="false" aria-label="Like" id="immersive-like"><sol-icon name="heart"></sol-icon></button>
+      </div>
+      <div class="immersive-seek"><input class="slider" type="range" min="0" max="1000" value="0" aria-label="Seek" data-seek><div class="immersive-times"><span data-t="cur">0:00</span><span data-t="dur">0:00</span></div></div>
+      <div class="transport">
+        <button class="icon-toggle" type="button" aria-pressed="false" aria-label="Shuffle" data-sync="shuffle"><sol-icon name="shuffle"></sol-icon></button>
+        <button type="button" aria-label="Previous" data-act="prev"><sol-icon name="skip-back"></sol-icon></button>
+        <button class="transport-main" type="button" aria-label="Play" data-act="play"><sol-icon name="play"></sol-icon></button>
+        <button type="button" aria-label="Next" data-act="next"><sol-icon name="skip-forward"></sol-icon></button>
+        <button class="icon-toggle" type="button" aria-pressed="false" aria-label="Repeat" data-sync="repeat"><sol-icon name="repeat"></sol-icon></button>
+      </div>
+      <div class="tool-tiles" role="group" aria-label="Player tools">
+        <button class="tool-tile" type="button" aria-pressed="false" id="tile-queue"><sol-icon name="queue"></sol-icon><span>Up next</span></button>
+        <button class="tool-tile" type="button" id="tile-radio"><sol-icon name="radio"></sol-icon><span>Radio</span></button>
+        <button class="tool-tile" type="button" id="tile-sleep"><sol-icon name="timer"></sol-icon><span>Sleep</span></button>
+        <button class="tool-tile" type="button" id="tile-speed"><sol-icon name="gauge"></sol-icon><span>1×</span></button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Sample markup: patterns.js copies each template into its example and shows it as code. -->
+<template id="tpl-prefs">
+<div class="group-title">Playback</div>
+<sol-list class="prefs">
+  <label data-item><span class="pref-text"><span class="row-title">Play the next one automatically</span></span><input type="checkbox" role="switch" checked></label>
+  <label data-item><span class="pref-text"><span class="row-title">Continue with similar</span><span class="row-sub">When Up next runs out, keep going with things like it from your library.</span></span><input type="checkbox" role="switch"></label>
+  <button data-item type="button" id="pref-speed"><span class="pref-text"><span class="row-title">Playback speed</span></span></button>
+  <button data-item type="button" id="pref-quality"><span class="pref-text"><span class="row-title">Quality</span><span class="row-sub">Higher quality uses more data over Tor.</span></span></button>
+  <div data-item class="pref-range"><span class="pref-text"><span class="row-title">Volume</span></span><output for="pref-volume">70%</output><input class="slider" id="pref-volume" type="range" min="0" max="100" value="70" aria-label="Volume"></div>
+</sol-list>
+<div class="group-title">Mode</div>
+<sol-list class="prefs">
+  <div data-item><span class="pref-text"><span class="row-title">Run as</span><span class="row-sub">Listening works in every mode.</span></span><div class="segmented" role="group" aria-label="Run as"><button type="button" aria-pressed="true">Listener</button><button type="button" aria-pressed="false">Creator</button><button type="button" aria-pressed="false">Both</button></div></div>
+</sol-list>
+</template>
+
+<template id="tpl-controls">
+<div class="pattern-row">
+  <button class="icon-btn round ghost" type="button" aria-label="More"><sol-icon name="more"></sol-icon></button>
+  <button class="icon-toggle" type="button" data-fill-on aria-pressed="true" aria-label="Like"><sol-icon name="heart"></sol-icon></button>
+  <button class="icon-toggle" type="button" aria-pressed="true" aria-label="Shuffle"><sol-icon name="shuffle"></sol-icon></button>
+  <button class="icon-toggle" type="button" aria-pressed="true" aria-label="Repeat one"><sol-icon name="repeat"></sol-icon><span class="icon-mark">1</span></button>
+  <button class="icon-btn round ghost" type="button" aria-label="Up next, 3"><sol-icon name="queue"></sol-icon><span class="icon-count">3</span></button>
+</div>
+<div class="transport">
+  <button class="icon-toggle" type="button" aria-pressed="false" aria-label="Shuffle"><sol-icon name="shuffle"></sol-icon></button>
+  <button type="button" aria-label="Previous"><sol-icon name="skip-back"></sol-icon></button>
+  <button class="transport-main" type="button" aria-label="Play"><sol-icon name="play"></sol-icon></button>
+  <button type="button" aria-label="Next"><sol-icon name="skip-forward"></sol-icon></button>
+  <button class="icon-toggle" type="button" aria-pressed="false" aria-label="Repeat"><sol-icon name="repeat"></sol-icon></button>
+</div>
+<div class="tool-tiles" role="group" aria-label="Quick settings">
+  <button class="tool-tile" type="button" aria-pressed="true"><sol-icon name="queue"></sol-icon><span>Up next</span></button>
+  <button class="tool-tile" type="button" aria-pressed="false"><sol-icon name="lyrics"></sol-icon><span>Lyrics</span></button>
+  <button class="tool-tile" type="button" id="demo-sleep"><sol-icon name="timer"></sol-icon><span>Sleep</span></button>
+  <button class="tool-tile" type="button" id="demo-speed"><sol-icon name="gauge"></sol-icon><span>1×</span></button>
+</div>
+</template>
+
+<template id="tile-tpl">
+<div class="media-tile">
+  <button class="media-tile-main" type="button">
+    <span class="media-art fill"><img alt=""><span class="media-play"><sol-icon name="play"></sol-icon></span></span>
+    <span class="row-title"></span>
+    <span class="row-sub"></span>
+  </button>
+  <button class="icon-btn round media-tile-more" type="button" aria-label="More"><sol-icon name="more"></sol-icon></button>
+</div>
+</template>
+
+<template id="row-tpl">
+<div class="media-row">
+  <button class="media-row-main" type="button">
+    <span class="media-num"></span>
+    <span class="media-art"><img alt=""></span>
+    <span class="media-text"><span class="row-title"></span><span class="row-sub"></span></span>
+  </button>
+  <span class="badge" hidden></span>
+  <span class="media-meta wide"></span>
+  <button class="icon-toggle" type="button" data-fill-on aria-pressed="false" aria-label="Like"><sol-icon name="heart"></sol-icon></button>
+  <button class="ghost icon-btn round" type="button" aria-label="More"><sol-icon name="more"></sol-icon></button>
+</div>
+</template>
+
+<template id="tpl-hero">
+<span class="media-art round" id="hero-art"><img alt=""></span>
+<div>
+  <p class="eyebrow">Artist</p>
+  <h1 id="hero-title">Glass Harbor</h1>
+  <p class="muted">The colour behind this banner comes from the picture.</p>
+  <div class="toolbar"><button class="primary" type="button"><sol-icon name="play"></sol-icon>Play</button><button class="tinted" type="button">Follow</button></div>
+</div>
+</template>
+
+<template id="tpl-find">
+<input class="pill" type="search" placeholder="Artists, tracks, credits" aria-label="Search">
+<div class="chips large bleed" role="group" aria-label="Show">
+  <button type="button" aria-pressed="true">All</button>
+  <button type="button" aria-pressed="false">Tracks</button>
+  <button type="button" aria-pressed="false">Artists</button>
+  <button type="button" aria-pressed="false">Albums</button>
+  <button type="button" aria-pressed="false">Playlists</button>
+  <button type="button" aria-pressed="false">Downloads</button>
+</div>
+</template>
+
+<script type="module" src="patterns.js"></script>
+</body>
+</html>

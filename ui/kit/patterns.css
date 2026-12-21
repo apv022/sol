@@ -1,0 +1,19 @@
+/* The patterns page's own layout, on tokens (patterns.html). The patterns themselves are in kit.css. */
+section { margin-bottom: var(--space-7); scroll-margin-top: calc(var(--bar-h) + var(--space-3)); }
+section > p.muted { margin-bottom: var(--space-4); }
+.pattern-scheme { margin: var(--space-3) 0 var(--space-6); }
+.pattern-live { margin-bottom: var(--space-3); }
+.pattern-live.card { display: grid; gap: var(--space-4); justify-items: center; }
+.pattern-live sol-list { max-width: 40rem; }
+.pattern-live .group-title:first-child { margin-top: 0; }
+.pattern-live > .chips { margin-top: var(--space-3); }
+.pattern-live > input.pill { max-width: 40rem; }
+.pattern-row { display: flex; gap: var(--space-2); align-items: center; }
+.pattern-live .tool-tiles { width: min(100%, 26rem); }
+.pattern-code { margin-top: var(--space-2); }
+.pattern-code summary { cursor: pointer; color: var(--tint-text); font-weight: 500; width: max-content; }
+.pattern-code pre { margin: var(--space-2) 0 0; padding: var(--space-3); max-height: 26rem; overflow: auto; background: var(--surface); border-radius: var(--radius-group); font-size: var(--fs-footnote); line-height: 1.5; tab-size: 2; }
+.row-tools { margin-bottom: var(--space-2); }
+#cover-picks { margin-bottom: var(--space-2); }
+.cover-pick::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 50%; background: rgb(var(--swatch)); }
+#aside .media-row-main { padding-left: 0; }

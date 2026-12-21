@@ -364,3 +364,291 @@ sol-ring[indeterminate]::before { background: conic-gradient(from 0deg, transpar
 
 /* inline action row inside content */
 .toolbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+
+/* =====================================================================================
+   Patterns from Ares (PATTERNS.md has copyable markup for each). Nothing here is specific to
+   music: a now bar works for playback, an upload, a call or a timer; media tiles and rows work
+   for files, photos, apps or people. Everything uses tokens, so themes restyle it.
+   ===================================================================================== */
+
+/* ---------- settings rows: every setting is a row, its control at the end ----------
+   <sol-list class="prefs"> rows hold .pref-text (title + a wrapping .row-sub) and one control:
+   a switch, a .segmented, a value with a chevron (button[data-item] + kit.js bindChoice()), or a
+   slider (.pref-range). No row is a bare text button. */
+sol-list > label[data-item], .list > label[data-item] { color: var(--label); font-size: inherit; line-height: inherit; font-weight: inherit; cursor: pointer; }
+sol-list > button[data-item], .list > button[data-item] {
+  width: 100%; min-width: 0; justify-content: flex-start; text-align: left; white-space: normal; line-height: inherit;
+  background: none; border-radius: 0; font-weight: inherit; color: inherit; cursor: pointer;
+}
+sol-list > button[data-item]:active, .list > button[data-item]:active { transform: none; }
+.prefs > [data-item] { min-height: calc(var(--row-h) + var(--space-2)); padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.pref-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pref-text .row-sub { white-space: normal; }
+.prefs .row-value { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prefs > [data-item] > .segmented { flex: none; }
+.prefs > [data-item] > select { width: auto; flex: none; }
+/* a slider row: title and value on one line, the slider on its own line under them */
+.prefs > .pref-range { flex-wrap: wrap; row-gap: var(--space-1); }
+.pref-range > .slider { flex: 1 0 100%; }
+.pref-range > output { color: var(--label-2); font-variant-numeric: tabular-nums; }
+
+/* ---------- slider: a range with a filled track (kit.js bindRange() keeps --fill current) ---------- */
+input[type="range"].slider {
+  --fill: 0%; --slider-fill: var(--tint); --slider-track: var(--surface-hover); --slider-thumb: #fff;
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 24px; min-height: 0; padding: 0; margin: 0;
+  background: none; border-radius: 0; cursor: pointer; touch-action: pan-y;
+}
+input[type="range"].slider:focus-visible { box-shadow: none; outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-pill); }
+input[type="range"].slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--slider-fill) var(--fill), var(--slider-track) var(--fill)); }
+input[type="range"].slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%;
+  background: var(--slider-thumb); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); transition: transform var(--dur-press) var(--ease); }
+input[type="range"].slider:active::-webkit-slider-thumb { transform: scale(1.25); }
+input[type="range"].slider::-moz-range-track { height: 4px; border-radius: 2px; background: var(--slider-track); }
+input[type="range"].slider::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--slider-fill); }
+input[type="range"].slider::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--slider-thumb); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+
+/* ---------- icon buttons: round, toggles, and small badges ---------- */
+.icon-btn.round { position: relative; border-radius: 50%; }
+.now-trail > button, .transport > button { position: relative; }
+/* a toggle that is an icon: tint and a dot when on; [data-fill-on] also fills its outline icon */
+.icon-toggle { position: relative; background: none; color: var(--label-2); border-radius: 50%; }
+@media (hover: hover) { .icon-toggle:hover { background: var(--surface-2); color: var(--label); } }
+.icon-toggle[aria-pressed="true"] { color: var(--tint-text); }
+.icon-toggle[aria-pressed="true"]:not([data-fill-on])::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+.icon-toggle[data-fill-on][aria-pressed="true"] sol-icon svg { fill: currentColor; }
+/* a mode letter or number on an icon (repeat one, 2x); hide it with [hidden] */
+.icon-mark { position: absolute; top: 2px; right: 2px; font-size: 9px; line-height: 1; font-weight: 800; }
+/* a count on an icon button; empty means none */
+.icon-count { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
+  background: var(--tint); color: var(--on-tint); font-size: 10px; line-height: 16px; font-weight: 700; text-align: center; }
+.icon-count:empty { display: none; }
+
+/* ---------- transport: a row of round controls around one filled primary ---------- */
+.transport { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
+.transport > button { --b: 40px; width: var(--b); height: var(--b); min-width: 0; min-height: 0; padding: 0; border-radius: 50%; background: none; color: var(--label); }
+.transport > button sol-icon { --size: 22px; }
+.transport > .icon-toggle { color: var(--label-2); }
+.transport > .icon-toggle[aria-pressed="true"] { color: var(--tint-text); }
+.transport > .transport-main { --b: 44px; background: var(--label); color: var(--canvas); }
+.transport > .transport-main sol-icon svg { fill: currentColor; }
+@media (hover: hover) { .transport > button:hover { background: var(--surface-2); } .transport > .transport-main:hover { background: var(--label); opacity: .9; } }
+
+/* ---------- tool tiles: a few quick settings as icon-over-label tiles ---------- */
+.tool-tiles { display: flex; gap: var(--space-2); }
+.tool-tile {
+  flex: 1 1 0; min-width: 0; min-height: 58px; flex-direction: column; gap: 4px; padding: var(--space-1) 2px;
+  border-radius: var(--radius-group); background: var(--surface-2); color: var(--label); font-size: var(--fs-footnote); line-height: 1.1; font-weight: 600;
+}
+.tool-tile > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tool-tile sol-icon { --size: 22px; }
+.tool-tile[aria-pressed="true"], .tool-tile[data-active] { background: var(--tint); color: var(--on-tint); }
+
+/* ---------- option menu (kit.js choose()): a checkmark list; a bottom sheet on phones ---------- */
+.menu .menu-title { padding: var(--space-2) var(--space-3) var(--space-1); color: var(--label-2); font-size: var(--fs-footnote); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu [role="menuitemradio"] {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); width: 100%; justify-content: flex-start; min-height: var(--control-h);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); background: none; border-radius: calc(var(--radius-control) - 2px); font-weight: 400; text-align: left; white-space: normal;
+}
+.menu [role="menuitemradio"] .choice-label { flex: 1; min-width: 0; }
+.menu [role="menuitemradio"] .choice-hint { flex-basis: 100%; order: 3; color: var(--label-2); font-size: var(--fs-footnote); line-height: var(--lh-footnote); }
+.menu [role="menuitemradio"] sol-icon { --size: 16px; order: 2; color: var(--tint-text); visibility: hidden; }
+.menu [role="menuitemradio"][aria-checked="true"] sol-icon { visibility: visible; }
+.menu [role="menuitemradio"][aria-checked="true"] .choice-label { font-weight: 600; }
+.menu [role="menuitemradio"]:focus-visible, .menu [role="menuitemradio"]:hover { background: var(--tint); color: var(--on-tint); outline: none; }
+.menu [role="menuitemradio"]:focus-visible :is(sol-icon, .choice-hint), .menu [role="menuitemradio"]:hover :is(sol-icon, .choice-hint) { color: inherit; }
+.choice-menu { min-width: 220px; max-width: min(320px, calc(100vw - 16px)); max-height: 70vh; overflow: auto; }
+@media (max-width: 760px) {
+  .prefs > [data-item] { flex-wrap: wrap; row-gap: var(--space-2); }
+  .prefs > [data-item] > .segmented { order: 2; flex: 1 0 100%; }
+  .choice-menu { left: var(--space-2) !important; right: var(--space-2); top: auto !important; bottom: calc(var(--safe-bottom) + var(--space-2)); max-width: none;
+    padding: var(--space-2); border-radius: var(--radius-sheet); animation: sol-sheet-up var(--dur-sheet) var(--ease-spring); }
+  .menu [role="menuitemradio"] { min-height: 50px; }
+}
+
+/* ---------- media: artwork, tiles, shelves, rows ---------- */
+.media-art { --size: 48px; position: relative; flex: none; display: grid; place-items: center; width: var(--size); height: var(--size); overflow: hidden;
+  border-radius: var(--radius-control); background: var(--surface-2); color: var(--label-3); }
+.media-art > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.media-art > sol-icon { --size: 40%; }
+.media-art.round { border-radius: 50%; }
+.media-art.fill { width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--radius-group); box-shadow: var(--shadow-1); }
+button.media-art { padding: 0; min-width: 0; min-height: 0; }
+
+.media-shelf { margin: 0 0 var(--space-6); }
+.media-shelf-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.media-shelf-head h2 { margin: 0; }
+/* one row that scrolls sideways and snaps to tiles */
+.media-scroller { display: grid; grid-auto-flow: column; grid-auto-columns: var(--tile-w, 168px); gap: var(--space-4); overflow-x: auto;
+  scroll-snap-type: x mandatory; padding-bottom: var(--space-1); scrollbar-width: thin; }
+/* a wrapping grid of the same tiles */
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile-min, 156px), 1fr)); gap: var(--space-4); }
+
+.media-tile { position: relative; min-width: 0; scroll-snap-align: start; }
+.media-tile-main { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; min-height: 0; padding: var(--space-2);
+  background: none; border-radius: var(--radius-group); text-align: left; white-space: normal; line-height: var(--lh-subhead); font-weight: 400; }
+.media-tile-main .media-art { margin-bottom: var(--space-2); }
+.media-tile-main .row-title, .media-tile-main .row-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-tile-main .row-title { font-weight: 600; }
+@media (hover: hover) { .media-tile-main:hover { background: var(--surface-2); } .media-tile-main:hover .media-play { opacity: 1; translate: 0 0; } }
+.media-tile-main:active { transform: scale(.98); }
+/* the round play button that rises over the art on hover (and on focus) */
+.media-play { position: absolute; z-index: 1; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; pointer-events: none;
+  background: var(--tint); color: var(--on-tint); box-shadow: var(--shadow-float); opacity: 0; translate: 0 6px;
+  transition: opacity var(--dur-fade) var(--ease), translate var(--dur-fade) var(--ease); }
+.media-play sol-icon svg { fill: currentColor; }
+.media-art > .media-play { right: 8px; bottom: 8px; }
+.media-play sol-icon { --size: 20px; }
+.media-tile-main:focus-visible .media-play { opacity: 1; translate: 0 0; }
+.media-tile-more { position: absolute; top: calc(var(--space-2) + 6px); right: calc(var(--space-2) + 6px); background: var(--scrim); color: var(--on-art); }
+
+.media-list { display: flex; flex-direction: column; }
+.media-row { position: relative; display: flex; align-items: center; gap: var(--space-1); min-height: 60px; padding-right: var(--space-1); border-radius: var(--radius-group); }
+@media (hover: hover) { .media-row:hover { background: var(--surface-2); } }
+.media-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: var(--space-1) var(--space-2);
+  background: none; border-radius: var(--radius-group); text-align: left; justify-content: flex-start; white-space: normal; font-weight: 400; line-height: var(--lh-subhead); }
+@media (hover: hover) { .media-row-main:hover { background: none; } }
+.media-row-main:active { transform: none; }
+.media-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.media-text .row-title { font-weight: 600; }
+.media-text .row-sub { white-space: nowrap; }
+.media-num, .media-meta { flex: none; color: var(--label-2); font-size: var(--fs-footnote); font-variant-numeric: tabular-nums; }
+.media-num { width: 24px; text-align: center; }
+.media-meta { padding: 0 var(--space-1); }
+.media-row > .icon-btn { flex: none; }
+.media-row[aria-current="true"] :is(.row-title, .media-num) { color: var(--tint-text); }
+/* something that can't be used right now (offline, removed, not on this device): dimmed, still listed, with a .badge that says why */
+.media-row[data-unavailable], .media-tile[data-unavailable] { opacity: .55; }
+@media (max-width: 760px) {
+  .media-scroller { --tile-w: 138px; gap: var(--space-2); margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4) var(--space-1); scroll-padding: var(--space-4); }
+  .media-grid { --tile-min: 140px; gap: var(--space-2); }
+  .media-tile-main { padding: var(--space-1); }
+  .media-meta.wide { display: none; }
+}
+
+/* ---------- hero banner coloured from art, eyebrow text, pill search ---------- */
+.art-hero { display: flex; align-items: flex-end; gap: var(--space-5); padding: var(--space-5); margin-bottom: var(--space-4); border-radius: var(--radius-sheet);
+  background: var(--surface); background-image: linear-gradient(160deg, rgb(var(--art) / .5), rgb(var(--art) / .12) 60%, transparent); }
+.art-hero .media-art { --size: clamp(120px, 18vw, 220px); box-shadow: var(--shadow-float); }
+.art-hero h1 { font-size: clamp(32px, 6vw, 64px); line-height: 1; letter-spacing: -.04em; margin: var(--space-1) 0 var(--space-2); }
+.eyebrow { margin: 0; color: var(--tint-text); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+input[type="search"].pill { min-height: 48px; padding-left: 44px; border-radius: var(--radius-pill); background-position: 16px 50%; background-size: 18px; font-size: var(--fs-headline); }
+.chips.large > button { min-height: 36px; padding: 0 var(--space-4); font-size: var(--fs-subhead); }
+@media (max-width: 760px) {
+  .art-hero { flex-direction: column; align-items: flex-start; padding: var(--space-4); }
+  .chips.bleed { margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4); scroll-padding: var(--space-4); }
+}
+
+/* ---------- now bar: what is happening now, docked at the bottom ----------
+   Desktop: a full-width bar in three parts (.now-lead, .now-center, .now-trail).
+   Phone: a floating mini bar above the tab bar with a thin progress line; only .now-lead and the
+   controls marked [data-mini] stay. Set [data-now-bar] on <sol-app-shell> while it shows. */
+.now-bar {
+  position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; height: calc(var(--now-bar-h) + var(--safe-bottom)); padding: 0 var(--space-4) var(--safe-bottom);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 1.4fr) minmax(0, 1fr); align-items: center; gap: var(--space-4);
+  background: var(--glass); background-image: linear-gradient(90deg, rgb(var(--art) / .3), transparent 45%);
+  backdrop-filter: var(--glass-filter); -webkit-backdrop-filter: var(--glass-filter); box-shadow: 0 calc(-1 * var(--hairline)) 0 var(--separator);
+  transition: background var(--dur-sheet) var(--ease);
+}
+.now-lead { display: flex; align-items: center; gap: var(--space-3); min-width: 0; touch-action: pan-y; }
+.now-lead .media-art { --size: 56px; box-shadow: var(--shadow-1); }
+.now-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.now-text .row-title { font-weight: 600; }
+.now-text .row-sub, .now-text .row-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-center { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.now-seek { display: flex; align-items: center; gap: var(--space-2); width: 100%; max-width: 620px; }
+.now-time { min-width: 36px; text-align: center; color: var(--label-2); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.now-trail { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); }
+.now-trail > button, .now-lead > button:not(.media-art) { width: 40px; height: 40px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; }
+.now-progress { display: none; }
+sol-app-shell[data-now-bar] > main { bottom: var(--now-bar-h); }
+sol-app-shell[data-now-bar] > [slot="nav"], sol-app-shell[data-now-bar] > [slot="aside"] { bottom: calc(var(--now-bar-h) + var(--safe-bottom)); }
+@media (max-width: 760px) {
+  .now-bar {
+    left: var(--space-2); right: var(--space-2); bottom: calc(var(--tab-h) + var(--safe-bottom) + 6px); height: var(--mini-bar-h); padding: 0 var(--space-1) 0 7px;
+    display: flex; gap: 2px; overflow: hidden; border-radius: var(--radius-sheet); color: var(--on-art);
+    background: rgb(var(--art-deep)); background-image: linear-gradient(90deg, rgb(var(--art) / .6), rgb(var(--art-deep) / .97));
+    box-shadow: var(--shadow-float);
+  }
+  sol-app-shell[data-nonav] .now-bar, body > .now-bar.no-tabs { bottom: calc(var(--safe-bottom) + var(--space-2)); }
+  .now-lead { flex: 1; height: 100%; gap: var(--space-2); }
+  .now-lead .media-art { --size: 44px; }
+  .now-text .row-sub { color: var(--on-art-2); }
+  .now-center { flex: none; }
+  .now-center .transport > :not([data-mini]), .now-seek, .now-trail > :not([data-mini]) { display: none; }
+  .now-bar button { color: var(--on-art); }
+  .now-bar .transport > .transport-main { background: none; color: var(--on-art); }
+  .now-bar .icon-toggle[aria-pressed="true"] { color: var(--on-art); }
+  .now-progress { display: block; position: absolute; left: var(--space-2); right: var(--space-2); bottom: 0; height: 2px; border-radius: 1px; overflow: hidden; background: var(--on-art-fill); }
+  .now-progress > span { display: block; height: 100%; width: var(--progress, 0%); background: var(--on-art); }
+  sol-app-shell[data-now-bar] > main { bottom: 0; padding-bottom: calc(var(--tab-h) + var(--safe-bottom) + var(--mini-bar-h) + var(--space-6)); }
+  sol-app-shell[data-now-bar] > [slot="nav"] { bottom: 0; }
+}
+
+/* ---------- immersive view: one thing, full screen, coloured from its art ----------
+   A <dialog class="immersive"> (showModal). Art first; on wide screens the art sits left and the
+   controls right. .immersive-panel swaps in for the art (lyrics, Up next, details). */
+dialog.immersive { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden;
+  color: var(--on-art); background: rgb(var(--art-deep));
+  background-image: radial-gradient(120% 80% at 50% 0%, rgb(var(--art) / .9), rgb(var(--art-deep)) 58%, rgb(var(--art-deep) / .6) 100%); }
+dialog.immersive::backdrop { background: rgb(var(--art-deep)); }
+dialog.immersive[open] { animation: sol-immersive-in var(--dur-sheet) var(--ease-spring); }
+@keyframes sol-immersive-in { from { translate: 0 40px; opacity: 0; } }
+.immersive-inner { height: 100%; display: flex; flex-direction: column;
+  padding: max(var(--space-2), var(--safe-top)) clamp(18px, 4vw, 48px) max(var(--space-4), var(--safe-bottom)); }
+.immersive-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); touch-action: none; }
+.immersive button { color: var(--on-art); }
+.immersive-head > button, .immersive-meta > button { width: 44px; height: 44px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; background: none; }
+.immersive-head sol-icon { --size: 24px; }
+@media (hover: hover) { .immersive-head > button:hover, .immersive-meta > button:hover, .immersive .transport > button:not(.transport-main):hover { background: var(--on-art-fill); } }
+.immersive-caption { min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.immersive-caption small { color: var(--on-art-2); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.immersive-caption span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: var(--fs-subhead); }
+.immersive-main { flex: 1; min-height: 0; width: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; justify-content: center; gap: var(--space-4); }
+.immersive-stage { flex: 1; min-height: 0; display: grid; place-items: center; touch-action: pan-y; }
+.immersive-art.media-art { --size: auto; width: min(100%, 52vh, 520px); height: auto; aspect-ratio: 1; border-radius: var(--radius-sheet); background: var(--on-art-fill); color: var(--on-art-3);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .5); }
+.immersive-panel { align-self: stretch; width: 100%; height: 100%; overflow: auto; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sheet); background: rgba(0, 0, 0, .25); }
+.immersive-panel :is(.muted, small, .row-sub) { color: var(--on-art-2); }
+.immersive-meta { display: flex; align-items: center; gap: var(--space-3); }
+.immersive-titles { flex: 1; min-width: 0; }
+.immersive-titles h2 { margin: 0; font-size: clamp(22px, 3vw, 28px); line-height: 1.2; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.immersive-titles p, .immersive-titles .plain { margin: 2px 0 0; padding: 0; min-height: 0; color: var(--on-art-2); font-size: var(--fs-headline); font-weight: 400; background: none; }
+.immersive-meta sol-icon { --size: 26px; }
+.immersive input[type="range"].slider { --slider-fill: var(--on-art); --slider-track: var(--on-art-3); --slider-thumb: var(--on-art); }
+.immersive-times { display: flex; justify-content: space-between; margin-top: 2px; color: var(--on-art-2); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.immersive .transport { justify-content: space-between; }
+.immersive .transport > button { --b: 52px; color: var(--on-art); }
+.immersive .transport > button sol-icon { --size: 28px; }
+.immersive .transport > .icon-toggle { color: var(--on-art-2); }
+.immersive .transport > .icon-toggle[aria-pressed="true"] { color: var(--on-art); }
+.immersive .transport > .transport-main { --b: 76px; background: var(--on-art); color: rgb(var(--art-deep)); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.immersive .transport > .transport-main sol-icon { --size: 34px; }
+.immersive .tool-tile { background: var(--on-art-fill); color: var(--on-art); }
+.immersive .tool-tile[aria-pressed="true"], .immersive .tool-tile[data-active] { background: var(--on-art); color: rgb(var(--art-deep)); }
+@media (min-width: 1000px) {
+  .immersive-main { max-width: 1100px; display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: 1fr auto auto auto auto 1fr; column-gap: 56px; row-gap: var(--space-4); }
+  .immersive-stage { grid-column: 1; grid-row: 1 / -1; }
+  .immersive-main > :not(.immersive-stage) { grid-column: 2; }
+  .immersive-meta { grid-row: 2; } .immersive-seek { grid-row: 3; } .immersive .transport { grid-row: 4; } .immersive .tool-tiles { grid-row: 5; }
+  .immersive-art.media-art { width: min(100%, 68vh); }
+  .immersive-panel { max-height: 74vh; }
+}
+@media (max-width: 760px) { .tool-tile { font-size: 11px; } }
+
+/* ---------- aside: a right-hand panel in <sol-app-shell> on wide screens ----------
+   <aside slot="aside"> with an .aside-head (a .segmented and a close button) and a body. Set
+   [data-aside] on the shell to show it. Phones don't show it: use an immersive view or a sheet. */
+sol-app-shell > [slot="aside"] { display: none; }
+@media (min-width: 761px) {
+  sol-app-shell[data-aside] > [slot="aside"] {
+    position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; width: var(--aside-w); overflow-y: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; padding: 0 var(--space-3) var(--space-4); background: var(--glass);
+    backdrop-filter: var(--glass-filter); -webkit-backdrop-filter: var(--glass-filter); box-shadow: inset var(--hairline) 0 0 var(--separator);
+  }
+  sol-app-shell[data-aside] > main, sol-app-shell[data-aside] > .shell-bar { right: var(--aside-w); }
+}
+.aside-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-2); margin: 0 calc(-1 * var(--space-3)) var(--space-2);
+  padding: var(--space-3); background: var(--glass); }
+.aside-head > .segmented { flex: 1; }
+.immersive :focus-visible { outline-color: var(--on-art); }

@@ -213,6 +213,23 @@
   }
 }
 
+/* ---- media and player patterns (TOKENS.md, PATTERNS.md) ----
+   --art and --art-deep are space-separated RGB triplets, used as rgb(var(--art) / .5). kit.js
+   setArtColor() sets them from a picture; the defaults are a quiet slate so nothing looks broken
+   before a picture loads. --on-art* colour text and fills on art-coloured surfaces (the immersive
+   view, the phone mini bar), which are always dark enough for white. */
+:root {
+  --art: 72 72 92;
+  --art-deep: 26 26 38;
+  --on-art: #ffffff;
+  --on-art-2: rgba(255, 255, 255, .72);
+  --on-art-3: rgba(255, 255, 255, .42);
+  --on-art-fill: rgba(255, 255, 255, .12);
+  --now-bar-h: 84px;        /* desktop now bar (player, upload, call, timer) */
+  --mini-bar-h: 60px;       /* phone mini bar, floating above the tab bar */
+  --aside-w: 340px;         /* desktop right-hand panel in <sol-app-shell> */
+}
+
 /* ---- settings (data-attributes on <html>; the Sol app sets them, see TOKENS.md) ---- */
 :root[data-density="compact"] { --control-h: 24px; --row-h: 26px; --row-pad: 10px; --space-3: 10px; --space-4: 12px; --bar-h: 44px; }
 @media (max-width: 760px) {
