@@ -3,6 +3,12 @@
    --wp-* variables on [data-wallpaper="name"]; the page and the Settings tiles share them. Dusk is
    morning in light mode (blue sky, warm horizon) and night in dark mode (deep blue, gold horizon). */
 
+:root:not([data-wallpaper]) {
+  --wp-ink: var(--label);
+  --wp-ink-2: var(--label-2);
+  --wp-shadow: transparent;
+}
+
 [data-wallpaper="dusk"] {
   --wp-1: #4f86cf; --wp-2: #86b2e6; --wp-3: #f3d3b3; --wp-4: #f0a56c;
   --wp-sun-core: #fff6d2; --wp-sun-halo: rgba(255, 214, 120, .6); --wp-sun-y: 74%;

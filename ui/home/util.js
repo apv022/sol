@@ -118,6 +118,11 @@ export function wallpaperOf(setting, customs = null) {
   return { name: BUILTIN_WALLPAPERS.includes(setting) ? setting : 'dusk', id: '' };
 }
 
+/** The dashboard waits for its theme; the independent picker catalog is not a gate. */
+export function dashboardWallpaper(theme) {
+  return theme?.settings ? wallpaperOf(theme.settings.wallpaper) : null;
+}
+
 /** Why a file cannot be a wallpaper, or '' when it can. */
 export function wallpaperFileError(file) {
   if (!file || !WALLPAPER_TYPES.includes(file.type)) return 'Choose a PNG, JPEG or WebP image';

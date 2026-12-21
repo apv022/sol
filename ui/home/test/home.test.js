@@ -1,7 +1,7 @@
 // Tests for the Sol app's pure helpers and the admin client's request shapes (stub fetch).
 import { test, assert } from '../../kit/testing.js';
 import { createAdmin, AdminError, followAdmin } from '../admin.js';
-import { greeting, greetingFor, clockText, msToNextMinute, relTime, minutesLeft, bytes, appIconSpec, parseRoute, toMs, hueOf, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, agentScopes, agentCommand, AGENT_NAME_RE, callText, REDACTED, solnetCommands, SOLNET_PROXY_PORT } from '../util.js';
+import { greeting, greetingFor, clockText, msToNextMinute, relTime, minutesLeft, bytes, appIconSpec, parseRoute, toMs, hueOf, wallpaperOf, dashboardWallpaper, wallpaperFileError, accentChoice, storageView, isAndroidApp, agentScopes, agentCommand, AGENT_NAME_RE, callText, REDACTED, solnetCommands, SOLNET_PROXY_PORT } from '../util.js';
 
 const at = (h, m = 0) => new Date(2026, 10, 19, h, m, 0, 0);
 
@@ -217,6 +217,14 @@ test('network changes rearm one event stream and terminal failure cannot revive 
 // ---- wallpapers, accent, storage, agents ----
 
 const ID = '0123456789abcdef';
+
+test('dashboard wallpaper waits for the theme, not the image catalog', () => {
+  assert.equal(dashboardWallpaper(null), null);
+  assert.equal(dashboardWallpaper({}), null);
+  assert.deepEqual(dashboardWallpaper({ settings: {} }), { name: 'dusk', id: '' });
+  assert.deepEqual(dashboardWallpaper({ settings: { wallpaper: 'custom:' + ID } }), { name: 'custom', id: ID });
+  assert.deepEqual(dashboardWallpaper({ settings: { wallpaper: 'ember' } }), { name: 'ember', id: '' });
+});
 
 test('wallpaperOf: built-ins, custom images and fallbacks', () => {
   assert.deepEqual(wallpaperOf('ember'), { name: 'ember', id: '' });

@@ -11,7 +11,7 @@ import { createAdmin, followAdmin } from '/admin.js';
 import { instances, instanceControls, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
 import { websiteLinks, servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
-import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
+import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, dashboardWallpaper, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
 // The UI root forbids inline styles (CSP style-src 'self'): markup uses classes and data-var-*
@@ -25,6 +25,9 @@ const phoneQ = matchMedia('(max-width: 760px)');
 const KEYS = ['status', 'people', 'devices', 'apps', 'services', 'onions', 'tunnels', 'inbox', 'theme', 'themes', 'backup', 'agents', 'wallpapers', 'notifications'];
 const state = Object.fromEntries(KEYS.map((k) => [k, null]));
 let locked = false;
+// A cached theme can belong to an earlier setting (or a different origin's session).
+// The dashboard waits for this origin's authenticated theme reply before showing art.
+let wallpaperReady = false;
 let route = parseRoute(location.hash);
 
 // Local data first: paint the last snapshot at once, then refresh.
@@ -32,7 +35,7 @@ const CACHE = 'sol-home-cache';
 try { Object.assign(state, JSON.parse(localStorage.getItem(CACHE) || '{}')); } catch { /* optional */ }
 const saveCache = () => { try { localStorage.setItem(CACHE, JSON.stringify(Object.fromEntries(KEYS.filter((k) => k !== 'backup').map((k) => [k, state[k]])))); } catch { /* optional */ } };
 
-const admin = createAdmin({ onUnauthorized: () => { locked = true; draw(); } });
+const admin = createAdmin({ onUnauthorized: () => { locked = true; applyTheme(); draw(); } });
 const fetchers = {
   status: () => admin.status(), people: () => admin.people(), devices: () => admin.devices(), apps: () => admin.apps(),
   services: () => admin.services(), onions: () => admin.onions(), tunnels: () => admin.tunnels(), inbox: () => admin.inbox(), theme: () => admin.theme(),
@@ -49,7 +52,7 @@ async function load(key) {
     const v = await fetchers[key]();
     if (n !== loadSeq[key]) return; // a newer load of this key is on its way
     state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
-    if (key === 'theme' || key === 'wallpapers') applyTheme();
+    if (key === 'theme') { wallpaperReady = !!v?.settings; applyTheme(); }
     if (key === 'status') refreshSites(v?.solnet);
     if (key === 'devices') for (const d of list(state.devices)) refreshPairedLauncher(d);
     saveCache(); draw();
@@ -80,13 +83,15 @@ function applyTheme() {
   const s = settings();
   applySettings({ ...(FORCED_SCHEME ? {} : { scheme: s.scheme || 'auto' }), accent: s.accent || '', density: s.density, radius: s.radius, glass: s.glass, font: s.font });
   syncFavicon();
-  const wp = wallpaperOf(s.wallpaper, state.wallpapers);
+  const wp = dashboardWallpaper(!locked && wallpaperReady ? state.theme : null);
   const el = $('wallpaper');
-  document.documentElement.setAttribute('data-wallpaper', wp.name);
-  el.setAttribute('data-wallpaper', wp.name);
+  el.hidden = !wp;
+  for (const target of [document.documentElement, el]) {
+    if (wp) target.setAttribute('data-wallpaper', wp.name);
+    else target.removeAttribute('data-wallpaper');
+  }
   // The image goes in through the CSSOM: the UI root's CSP forbids style attributes.
-  if (wp.id) el.style.setProperty('--wp-image', `url(/wallpapers/${wp.id})`); else el.style.removeProperty('--wp-image');
-  try { localStorage.setItem('sol-wallpaper', wp.name === 'custom' ? 'dusk' : wp.name); } catch { /* optional */ }
+  if (wp?.id) el.style.setProperty('--wp-image', `url(/wallpapers/${wp.id})`); else el.style.removeProperty('--wp-image');
 }
 
 /**
@@ -106,7 +111,6 @@ function swapThemeCss() {
   next.addEventListener('error', () => next.remove());
   (old || document.head.lastElementChild).after(next);
 }
-try { const w = localStorage.getItem('sol-wallpaper'); if (w) document.documentElement.setAttribute('data-wallpaper', w); } catch { /* optional */ }
 
 // ---------- dialogs ----------
 
@@ -911,7 +915,6 @@ function paint() {
   $('locked').hidden = !locked;
   $('signin').hidden = isAndroidApp(); // the Android app signs in through its own flow
   $('shell').hidden = locked;
-  $('wallpaper').hidden = false;
   const shell = $('shell'), main = $('main');
   shell.dataset.route = route.name;
   const top = main.scrollTop;
@@ -958,7 +961,7 @@ const ACTIONS = {
   'close-tunnel': (el) => act(() => admin.closeTunnel(el.dataset.id), 'Closed'),
   'revoke-agent': (el) => confirmDialog({ title: `Revoke ${el.dataset.id}?`, text: 'Its key stops working right away.', action: 'Revoke', run: async () => { await admin.revokeAgent(el.dataset.id); await load('agents'); toast('Revoked'); } }),
   'revoke-session': (el) => act(async () => { await admin.revokeSession(el.dataset.id); await load('status'); }, 'Revoked'),
-  logout: () => act(async () => { await admin.logout(); locked = true; draw(); }),
+  logout: () => act(async () => { await admin.logout(); locked = true; applyTheme(); draw(); }),
   reset: () => resetDialog(),
   network: () => act(() => admin.networkChanged(), 'Checking the network'),
   'new-agent': newAgentDialog,

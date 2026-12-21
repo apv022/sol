@@ -27,6 +27,7 @@
 - [ ] On Pixel test paired VPN consent, LAN access, Wi-Fi to mobile handoff, loss, recovery and Off. Check Photos WebView scrolling, swipe, Back, dates and video. The Android upgrade drill does not test these paths.
 
 ## Local browser origins
+- [x] Start Home on a neutral canvas and use the selected theme instead of the independent wallpaper catalog, so a cold browser origin does not display the default sky on the way to a custom image.
 - [x] During the deliberate Gitbox disconnect, retry only an unavailable discovery read within the existing deadline. Keep the exact download count, health and rollback assertions.
 - [x] Exercise installed Gitbox and independent HTTP registrations on isolated HTTPS origins. Use distinct artifact bytes in the mirror test and wait for a replacement session after disconnect.
 - [ ] Verify registered service and native launcher origins, cookie isolation, alias retirement and direct-port and hashed fallbacks on the release candidate.
