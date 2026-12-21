@@ -342,6 +342,7 @@ type Daemon struct {
 	shutdown     chan struct{} // closed by POST /admin/v1/shutdown (sol stop)
 	resetToken   string        // set by POST /admin/v1/reset; guarded by mu
 	shutdownOnce sync.Once
+	installReply <-chan struct{} // guarded by mu, set before launching the self-update worker
 
 	Keyring  *identity.Keyring
 	Cache    *identity.Cache
@@ -982,6 +983,19 @@ func (d *Daemon) tap(kind, id string) {
 
 // Close stops everything, in reverse order, and waits for it.
 func (d *Daemon) Close() error {
+	// The detached restart worker can reach /shutdown before the old
+	// daemon has logged the install and flushed its reply. Keep the API
+	// and store alive for that reply only, never for an unbounded client.
+	d.mu.Lock()
+	reply := d.installReply
+	d.mu.Unlock()
+	if reply != nil {
+		select {
+		case <-reply:
+		case <-time.After(2 * time.Second):
+			d.log.Warn("timed out waiting for self-update reply")
+		}
+	}
 	// Serialize cancellation with job admission before waiting on workers.
 	d.hostedJobs.Lock()
 	d.cancel()

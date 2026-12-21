@@ -121,6 +121,11 @@ func versionOrder(v string) ([4]int64, error) {
 	return n, nil
 }
 
+type restartReply struct {
+	row  updateRow
+	done chan struct{}
+}
+
 type updateRow struct {
 	ID        string
 	Installed string
@@ -341,16 +346,21 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 			return nil, err
 		}
 		defer lock.Close()
+		done := make(chan struct{})
+		d.mu.Lock()
+		d.installReply = done
+		d.mu.Unlock()
 		if err = replaceSol(path, cs.blobs.Path(a.Hash()), a, d.dir); err != nil {
+			close(done)
 			return nil, err
 		}
 		row.Status = "restarting"
-	} else {
-		if _, err := cs.applyManual(ctx, r, a, installed); err != nil {
-			return nil, err
-		}
-		row.Status = "installed"
+		return restartReply{row, done}, nil
 	}
+	if _, err := cs.applyManual(ctx, r, a, installed); err != nil {
+		return nil, err
+	}
+	row.Status = "installed"
 	return row, nil
 }
 

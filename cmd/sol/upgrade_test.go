@@ -23,12 +23,18 @@ import (
 )
 
 // TestSignedSelfUpdate builds both real executables. The Go overlay substitutes
-// only the publisher fingerprint and HTTPS fixture origin in the first build.
+// the publisher fingerprint and HTTPS origin in the first build. The second
+// case additionally forces shutdown to race with the install reply.
 // No runtime switch exists for changing either in a release.
 func TestSignedSelfUpdate(t *testing.T) {
 	if testing.Short() || runtime.GOOS != "linux" {
 		t.Skip("Linux binary integration")
 	}
+	t.Run("normal", func(t *testing.T) { signedSelfUpdate(t, false) })
+	t.Run("shutdown_before_reply", func(t *testing.T) { signedSelfUpdate(t, true) })
+}
+
+func signedSelfUpdate(t *testing.T, workerFirst bool) {
 	root := t.TempDir()
 	must := func(err error) {
 		t.Helper()
@@ -66,6 +72,21 @@ func TestSignedSelfUpdate(t *testing.T) {
 	must(err)
 	patched := strings.ReplaceAll(string(read(src)), "https://github.com/apv022/", server.URL+"/")
 	patched = regexp.MustCompile(`"sol":\s*"[a-z2-7]{52}"`).ReplaceAllString(patched, `"sol":"`+identity.ID(key.Ref())+`"`)
+	if workerFirst {
+		// Make the real restart worker request shutdown before the successful
+		// handler can reply. Fail rather than hanging if the worker never starts.
+		const marker = `row.Status = "restarting"`
+		if strings.Count(patched, marker) != 1 {
+			t.Fatal("missing self-update restart point")
+		}
+		patched = strings.Replace(patched, marker, marker+`
+		select {
+		case <-d.ShutdownRequested():
+		case <-time.After(5 * time.Second):
+			return nil, errors.New("worker did not request shutdown")
+		}
+		time.Sleep(100 * time.Millisecond)`, 1)
+	}
 	override := filepath.Join(root, "latest.go")
 	put(override, []byte(patched))
 	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{src: override}})
@@ -113,13 +134,17 @@ func TestSignedSelfUpdate(t *testing.T) {
 	if len(rows) != 1 || rows[0].Offer == "" {
 		t.Fatalf("no offer: %+v", rows)
 	}
-	install := func() error { return c.Do(ctx, "POST", "/admin/v1/updates/install", rows[0], nil) }
+	var result struct{ ID, Status string }
+	install := func(out any) error { return c.Do(ctx, "POST", "/admin/v1/updates/install", rows[0], out) }
 	corrupt.Store(true)
-	if install() == nil {
+	if install(nil) == nil {
 		t.Fatal("corrupt bytes accepted")
 	}
 	corrupt.Store(false)
-	must(install())
+	must(install(&result))
+	if result.ID != "sol" || result.Status != "restarting" {
+		t.Fatalf("wrong install response: %+v", result)
+	}
 	deadline := time.Now().Add(25 * time.Second)
 	for time.Now().Before(deadline) {
 		after, e := daemon.Running(dir)

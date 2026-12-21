@@ -1,4 +1,7 @@
 # TASKS.md
+## Signed update after 0.3.26
+- [x] Keep the daemon alive to flush the successful self-update response when the detached restart worker wins the race. Test normal and worker-first ordering with corrupt downloads, continuity and peer reconnection.
+
 ## Routing after 0.3.26
 - [x] Verify Android system DNS questions in the tunnel, the upstream question sequence through failure and recovery, worker loss and restoration of the original default, routes and DNS.
 - [x] Handle default-drop ip/ip6 filter FORWARD chains while preserving existing denies. Check iptables-nft management, crash recovery, explicit Off and host policy restoration in disposable guests.

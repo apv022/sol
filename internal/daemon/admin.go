@@ -313,6 +313,22 @@ func (d *Daemon) adminHandler() http.Handler {
 			if out == nil {
 				out = struct{}{}
 			}
+			if reply, ok := out.(restartReply); ok {
+				defer close(reply.done)
+				// Flush a complete, length-delimited response. A chunked
+				// response still needs a final chunk after the handler returns.
+				data, err := json.Marshal(reply.row)
+				if err != nil {
+					sol.WriteError(w, err)
+					return
+				}
+				data = append(data, '\n')
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+				_, _ = w.Write(data)
+				_ = http.NewResponseController(w).Flush()
+				return
+			}
 			sol.WriteJSON(w, http.StatusOK, out)
 		})
 	}
