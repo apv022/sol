@@ -1,7 +1,7 @@
 github.com/apv022/sol-calendar v0.0.0-20261220014257-84a55a0dd184 h1:53xa2P9xsYBD27yHtQQ6ITS5APDO9Zdjv6fiIYlWop8=
 github.com/apv022/sol-calendar v0.0.0-20261220014257-84a55a0dd184/go.mod h1:p5oLpa+PnQojdTMDHyjdedDaIg/PaYon24od5geki1Y=
-github.com/apv022/sol-files v0.0.0-20261222234015-6cb6bd030d44 h1:5Bn0CqV+EryWRpBhuKDTLsmqCuBYgDXb/bA2rHa7wa0=
-github.com/apv022/sol-files v0.0.0-20261222234015-6cb6bd030d44/go.mod h1:Bo6b/CzOicDaTLgAtnPhChh/F/xQVFU8m+sCZ3n/8wc=
+github.com/apv022/sol-files v0.0.0-20261222235025-7115a6fdf7f1 h1:xWAYaE47CpbHE0kmQEprLt5JFoDgliPgUpRAyuKbQ8c=
+github.com/apv022/sol-files v0.0.0-20261222235025-7115a6fdf7f1/go.mod h1:b2lngkXCmT+K0+CoraVzCNRCaeUo8xFLoXLwmrW1lE0=
 github.com/apv022/sol-notes v0.0.0-20261219221900-6ade43612eac h1:zmEdbB2IlhBsrT2ekjePFZs9zHAsTOa53Z2w0R2xhqk=
 github.com/apv022/sol-notes v0.0.0-20261219221900-6ade43612eac/go.mod h1:iKC9sQekFJMps8MyR6Q2xhW4lgxB15rJTU5jl+yRl9w=
 github.com/apv022/sol-photos v0.0.0-20261220071323-16a020fadb6c h1:SkPyVualjcSN7obvlke1AHTtpK8KAmVxspU6VSufNVg=
