@@ -274,8 +274,8 @@ func (h *Host) Validate(m *sol.Manifest, dir string) error {
 			return fmt.Errorf("app.json: unknown builtin %q", name)
 		}
 	} else if isExternal(m.Exec) {
-		if m.UI != "" || len(m.Folders) > 0 {
-			return errors.New("app.json: an external app has no ui or folders")
+		if m.UI != "" {
+			return errors.New("app.json: an external app has no ui")
 		}
 	} else {
 		if filepath.IsAbs(m.Exec) || !filepath.IsLocal(m.Exec) {

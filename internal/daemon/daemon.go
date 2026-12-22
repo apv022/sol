@@ -512,7 +512,8 @@ func Start(o Options) (_ *Daemon, err error) {
 		return nil, err
 	}
 	if d.Blobnet, err = blobnet.New(blobnet.Config{Blobs: d.Blobs, Feeds: d.Store, Refs: d.Refs, Pins: d.Pins,
-		Sessions: d.blobSessions, Anchor: d.anchor, Log: d.log}); err != nil {
+		Sessions: d.blobSessions, Anchor: d.anchor, Self: d.DeviceID(), Mine: d.isMyDevice, Free: d.blobSpace,
+		RefuseHolds: refuseHolds(), Log: d.log}); err != nil {
 		return nil, err
 	}
 	peerMux := http.NewServeMux()
@@ -847,6 +848,7 @@ func (d *Daemon) onSession(s *session.Session) {
 	d.emitStatus()
 	if p.Relation == session.Self {
 		d.emit(EvDevice, d.device(did))
+		d.API.MeChanged() // apps that wait for one of my devices hear that it is here
 	}
 	go d.ports.push(s)
 	d.solnetSessionUp(s)

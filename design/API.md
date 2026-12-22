@@ -40,8 +40,10 @@ A program Sol does not start, such as a separate Android APK, can be a Sol app t
 `{"id", "token", "api"}`, admin token only (never a browser session).
 
 - The manifest is validated like any (§9); `exec` is set by the daemon to `external` or
-  `external:android:<package>`; `ui` and `folders` are refused (Sol serves no UI for it and it
-  cannot reach the synced folder's path: use blobs). The id of a Sol app (even one removed) or of
+  `external:android:<package>`; `ui` is refused (Sol serves no UI for it). `folders` gives it no
+  path on disk (use blobs): it names the folders whose files the app may manage through other
+  apps' actions (§6 "Actions inside a folder the app was given"), each by name, never `*`, and the
+  person sees them when they connect the app. The id of a Sol app (even one removed) or of
   an installed app is refused.
 - The **token** is long-lived and shown only in that answer. Sol keeps only its SHA-256, so it
   survives restarts. Registering again with the same binding (re-approval) issues a new token
@@ -104,6 +106,8 @@ Every request the daemon forwards to an app (UI, action call, stream) has:
 | `Sol-Device` | verified device ID |
 | `Sol-Agent` | present when the caller is an agent key: its ID. Absent for humans |
 | `Sol-Self` | `1` when the caller is one of your own devices or your own agent |
+| `Sol-App` | on an action call from another app on this device: that app's ID |
+| `Sol-Requested` | on an action call that runs because the person approved it: when it was asked for (RFC 3339). An action whose meaning ages can refuse an old one |
 
 Apps decide by these headers, never by anything in the request body.
 
@@ -129,8 +133,8 @@ person's profile (IDENTITY.md §Profile), in `GET /v1/people` and in `GET /v1/wh
 `person`: the name they chose and their picture's hash (`sha256:…`, absent until this device
 holds the picture). `GET /v1/avatars/{hash}` (people scope) serves a picture this device holds,
 mine or a contact's, with its real type. The Go SDK's `DisplayName()` shows a petname I gave,
-else `profile_name`, else `name`. A change of my own profile arrives as a `person` event whose
-id is mine.
+else `profile_name`, else `name`. A change of my own profile, or one of my own devices coming
+online, arrives as a `person` event whose id is mine.
 
 ## 3. Feeds: synced, signed logs
 
@@ -212,6 +216,74 @@ again within it are kept). A release only says what the app no longer needs: con
 addressed by hash, so the app must check that nothing else it keeps in that feed holds the same
 bytes. The SDK has `sol.Release`, `sol.BlobRefs` and `sol.BlobIndex` for this.
 
+### Offloading: free this device's copy once another device has one
+
+Scope `offload`. Freeing space must never lose anything, so a copy goes only after another
+device of mine has the bytes on its own disk, has read them back and compared their hash, and has
+promised to keep them. Files uses this for "Offload"; apps that work with files in the synced
+folder call Files instead (below) and need no `offload` scope.
+
+| Call | Does |
+|---|---|
+| `GET /v1/offload/targets` | my other devices, anchors first: `[{"id","name","anchor","online","ok","free","reason","message"}]`. Each connected one is asked now. `ok` false comes with a reason |
+| `POST /v1/blobs/offload` `{"device","hashes"}` | has `device` get each blob, read it back and promise to keep it, then frees the copy here |
+| `POST /v1/blobs/restore` `{"hashes"}` | brings blobs back, then tells the device that kept them that it need not any more |
+| `POST /v1/blobs/check` `{"device"?, "hashes"}` | has the device (the one that keeps each blob when left out) read them back from its disk now; changes nothing |
+
+The three POSTs answer with one JSON object per line (`application/x-ndjson`): progress
+(`"state": "waiting" | "copying" | "checking"` with `have` of `size`), and exactly one result per
+blob: `offloaded` (with `freed`), `restored`, `confirmed`, or `kept` with a `reason` and a
+`message` for a person. Closing the request cancels what is not finished; what was reported
+stands. Reasons:
+
+| Reason | Meaning |
+|---|---|
+| `offline` | the device is not connected, or went away meanwhile |
+| `full` | it has not enough free space |
+| `old_version` | its Sol is too old to confirm |
+| `refused` | it keeps nothing for others (a phone) |
+| `stalled` | it made no progress for a while |
+| `damaged` | what it read back was not the same bytes |
+| `missing` | no connected device has the blob |
+| `relied_on` | another device of mine relies on this device's copy |
+| `crossing` | the other device is offloading the same blob to this one right now |
+| `cancelled`, `failed` | |
+
+What holds afterwards:
+
+- An offloaded blob is still one of mine: `GET /v1/blobs/{hash}` streams it, with ranges, from any
+  device that has it. What is read is cached here and trimmed again (the same way: only when
+  the other device confirms again).
+- The device that promised does not lose the blob to garbage collection, unpinning, its own
+  offloading (`relied_on`) or its cache. Only two things end the promise: this device releases it
+  (`restore`, or an offload to another device that was confirmed), or the content is deleted for
+  good (a released blob, above). A device removed from my devices no longer counts.
+- An offload to a second device moves the promise: the first is released only after the second
+  confirmed.
+- Two devices offloading the same blob to each other at the same time never both free it: one of
+  them gets `crossing` or `relied_on`.
+
+**For apps with files in the synced folder.** The Files app does this for paths, in the
+background and across restarts: actions `files.offload_devices`, `files.offload`,
+`files.bring_back`, `files.offload_status`, `files.offload_cancel` and `files.offload_check`
+(design/apps/FILES.md "Offload"). The Go SDK has them as functions:
+
+```go
+devices, err := sol.OffloadDevices(ctx, api)                                  // choose one; anchors first
+job, err := sol.OffloadFiles(ctx, api, devices[0].ID, "Music/Artist/Album")   // returns at once
+for err == nil && !job.Finished() {
+	show(job)                                                             // job.Done of job.Files, job.Message while paused
+	job, err = sol.OffloadStatus(ctx, api, job.ID, job.Rev)               // returns when something changed
+}
+// job.Kept files stayed on this device; job.Items says which and why.
+job, err = sol.BringBackFiles(ctx, api, "Music/Artist/Album")                 // "Download"
+```
+
+An app that has the folder in its manifest with mode `write` needs no approval for this (§6).
+Without it, the call fails with `*sol.ApprovalNeeded` and the person decides in the Inbox. An
+app that finds no such action (`not_found`) talks to a Sol that is too old and must leave the
+files where they are.
+
 ## 5. Sharing
 
 ### `POST /v1/shares`
@@ -292,6 +364,17 @@ An app may call any app's `read` actions. An action of another app that changes 
 (`write`, `destructive`) is filed as an approval for the person, whatever its own policy: the
 calling app is not the person, and without this any app with the `actions` scope could delete my
 files as me.
+
+#### Actions inside a folder the app was given
+There is one exception. An action entry may say `"within": "<input property>"`: that property
+holds a path of the synced folder, or a list of paths. Another app may call the action without an
+approval when every path is in a folder the calling app's manifest has with mode `write`, which the
+person agreed to when they installed or connected it. Paths are compared as they are: one
+with an empty, `.` or `..` element, and a call that gives the property twice or in other letter
+case, is not covered and becomes an approval. Only a `write` action may have `within`
+(`destructive` is refused in the manifest), and only one that does no more than an app that may
+write the folder can do anyway: Files has it on `files.offload`, `files.bring_back` and
+`files.offload_cancel`. An agent still follows the action's own policy.
 
 ### The same actions everywhere
 - **CLI:** `sol do files.upload --path /notes.txt --blob sha256:… [--json] [--dry-run]` and
@@ -412,10 +495,11 @@ the whole "plug and play" contract.
 | `ui` | path the app serves its UI on; omit for headless apps |
 | `scopes` | API areas the app may use; the person sees them when installing |
 | `runs_on` | `any`, or `anchor` for apps that only run on always-on devices (e.g. a music indexer) |
-| `folders` | lens apps: subfolders of the synced folder the app may use on disk, with mode, e.g. `[{"path": "Music", "mode": "read"}]` or `[{"path": "*", "mode": "write"}]`. The daemon passes the folder root as `SOL_FILES` |
+| `folders` | lens apps: subfolders of the synced folder the app may use on disk, with mode, e.g. `[{"path": "Music", "mode": "read"}]` or `[{"path": "*", "mode": "write"}]`. The daemon passes the folder root as `SOL_FILES`. Mode `write` also covers other apps' actions on paths inside it (§6) |
 | `reads` | other apps whose feeds this app may read, e.g. `["files"]` (Music reads the Files tree to stream peers' music by blob hash) |
 | `effect` | `read`, `write` or `destructive` |
 | `approval` | `never` (default for read), `agents` (agents need approval), `always` |
+| `within` | on an action: the input property that holds paths of the synced folder (§6 "Actions inside a folder the app was given") |
 | `secret` | on a property of an action's `input` (at any depth, in `properties` or `items`, never on the input itself): its value is a secret (a password, a seed, a key). A call waiting for approval holds it in memory only and every view shows `"••••"` (section 8). Apps get the real value |
 | `output_secret` | on an action: its output is a secret. When an approval runs it, the output goes only to the waiting requester, once, from memory; never to disk, the activity log or the approver's reply (section 8) |
 

@@ -1,6 +1,7 @@
 package memsol
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -52,6 +53,36 @@ func NewServer(n *Network) *Server {
 	})
 	r("POST /v1/blobs/pin", s.hashes(func(c *Client, q *http.Request, h []string) error { return c.Pin(q.Context(), h) }))
 	r("POST /v1/blobs/unpin", s.hashes(func(c *Client, q *http.Request, h []string) error { return c.Unpin(q.Context(), h) }))
+	offload := func(f func(*Client, context.Context, sol.OffloadRequest, func(sol.OffloadUpdate)) ([]sol.OffloadUpdate, error)) handler {
+		return func(c *Client, w http.ResponseWriter, q *http.Request) (any, error) {
+			var b sol.OffloadRequest
+			if err := decode(q, &b); err != nil {
+				return nil, err
+			}
+			rc, enc, wrote := http.NewResponseController(w), json.NewEncoder(w), false
+			if _, err := f(c, q.Context(), b, func(u sol.OffloadUpdate) {
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				wrote = true
+				_ = enc.Encode(u)
+				_ = rc.Flush()
+			}); err != nil {
+				return nil, err
+			}
+			if !wrote {
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				w.WriteHeader(http.StatusOK)
+			}
+			return nil, nil
+		}
+	}
+	r("POST /v1/blobs/offload", offload((*Client).OffloadBlobs))
+	r("POST /v1/blobs/check", offload((*Client).CheckBlobs))
+	r("POST /v1/blobs/restore", offload(func(c *Client, ctx context.Context, b sol.OffloadRequest, rep func(sol.OffloadUpdate)) ([]sol.OffloadUpdate, error) {
+		return c.RestoreBlobs(ctx, b.Hashes, rep)
+	}))
+	r("GET /v1/offload/targets", func(c *Client, w http.ResponseWriter, q *http.Request) (any, error) {
+		return c.OffloadTargets(q.Context())
+	})
 	r("PUT /v1/blobs", func(c *Client, w http.ResponseWriter, q *http.Request) (any, error) {
 		return c.PutBlob(q.Context(), q.Body, q.Header.Get("Sol-Name"))
 	})

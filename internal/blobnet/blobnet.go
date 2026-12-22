@@ -1,8 +1,9 @@
 // Package blobnet moves blobs between devices over sessions
 // (design/PROTOCOL.md §Blobs on the wire, design/API.md §4): it serves
 // GET|HEAD /p/blobs/{hash} to verified peers, fetches missing blobs from
-// whichever devices are online, keeps pinned blobs on my anchors, and
-// collects garbage on request.
+// whichever devices are online, keeps pinned blobs on my anchors, frees this
+// device's copy of a blob once another device of mine confirmed that it keeps
+// one (offload.go), and collects garbage on request.
 //
 // Wire format (settled in C5):
 //
@@ -21,6 +22,9 @@
 //	       held (yet), has several parts, or no Range was sent for a blob
 //	       that is not complete
 //
+// The offload requests (GET /p/blobs/hold, POST /p/blobs/{hash}/hold and
+// /unhold) are in offload.go.
+//
 // Invariants:
 //
 //   - Permission (API.md §4) is checked first, on every request: my own
@@ -36,6 +40,8 @@
 //     new sessions.
 //   - One fetch per blob at a time: readers, Fetch calls and the anchor
 //     copier share it.
+//   - A blob this device keeps for another one of mine (offload.go) is deleted only when that
+//     device says so, or when its content was released (deleted for good) by a feed of mine.
 //   - Released blobs are collected without asking: when an entry of a feed of
 //     mine releases blobs (feeds.ReleaseField, API.md §4), here or replicated
 //     from another device of mine, each is removed once ReleaseGrace has
@@ -60,6 +66,7 @@ import (
 	"github.com/apv022/sol/internal/blob"
 	"github.com/apv022/sol/internal/events"
 	"github.com/apv022/sol/internal/feeds"
+	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/internal/session"
 )
 
@@ -113,7 +120,15 @@ type Config struct {
 	// FlagAnchor bit of its entry in my device list). Anchors copy every
 	// pinned blob. nil means never.
 	Anchor func() bool
-	Log    *slog.Logger
+	// Self is this device's ID.
+	Self string
+	// Mine reports whether an ID is (still) one of my devices; nil means every one is.
+	Mine func(device string) bool
+	// Free returns the bytes free where the blobs are; nil or false means unknown.
+	Free func() (int64, bool)
+	// RefuseHolds, when set, is why this device keeps no blobs for my other devices.
+	RefuseHolds string
+	Log         *slog.Logger
 }
 
 // Service serves, fetches, pins and collects blobs. Safe for concurrent
@@ -133,6 +148,8 @@ type Service struct {
 	released map[string]time.Time // released blobs waiting to be collected, by hash: when
 	relTimer *time.Timer          // set to the earliest of them
 	closed   bool
+
+	off offloads // offload.go
 }
 
 // New returns a Service and starts its anchor copier.
@@ -146,6 +163,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{cfg: cfg, log: cfg.Log, wake: make(chan struct{}, 1), jobs: map[string]*job{},
 		released: map[string]time.Time{}}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
+	s.loadOffloads()
 	sub := cfg.Feeds.Bus().Subscribe(64)
 	s.wg.Add(1)
 	go s.copier(sub)
@@ -172,8 +190,17 @@ func (s *Service) Close() {
 }
 
 // SessionUp tells the Service a session came up, so pinned blobs still
-// missing on an anchor are tried again. It returns at once.
-func (s *Service) SessionUp(*session.Session) { s.ring() }
+// missing on an anchor are tried again, and a device of mine that was away
+// learns which blobs it need not keep any more. It returns at once.
+func (s *Service) SessionUp(sess *session.Session) {
+	s.ring()
+	if sess == nil {
+		return
+	}
+	if p := sess.Peer(); p.Relation == session.Self {
+		go s.releaseTo(identity.ID(p.Device))
+	}
+}
 
 func (s *Service) ring() {
 	select {
@@ -268,7 +295,7 @@ func (s *Service) copyPinned() {
 		return
 	}
 	for _, h := range s.cfg.Pins.List() {
-		if s.cfg.Blobs.Has(h) {
+		if s.cfg.Blobs.Has(h) || s.isAway(h) { // offloaded on purpose: not copied back
 			continue
 		}
 		if _, err := s.job(h, "", true); err != nil {
@@ -296,7 +323,9 @@ func (s *Service) GC() ([]string, error) {
 		if s.jobs[h] != nil || s.cfg.Pins.Pinned(h) || s.cfg.Refs.Mine(h) || s.cfg.Blobs.Labelled(h) {
 			continue
 		}
-		if err := s.cfg.Blobs.Remove(h); err != nil {
+		if err := s.cfg.Blobs.Remove(h); errors.Is(err, blob.ErrHeld) {
+			continue // another device relies on this copy
+		} else if err != nil {
 			errs = append(errs, fmt.Errorf("blobnet: collecting %s: %w", short(h), err))
 			continue
 		}
@@ -373,6 +402,8 @@ func (s *Service) collectReleased() {
 				continue
 			}
 		}
+		// Deleted for good, on purpose, everywhere: nobody relies on it any more.
+		s.forgetOffload(h)
 		if !s.cfg.Blobs.Has(h) && !slices.Contains(s.cfg.Blobs.PartialHashes(), h) {
 			continue // never held here, or already gone
 		}

@@ -515,7 +515,7 @@ func (s *Server) Answer(ctx context.Context, id string, approve bool) (json.RawM
 		return nil, nil
 	}
 	who := s.localCaller()
-	who.agent = it.Agent
+	who.agent, who.requested = it.Agent, it.Time
 	var out json.RawMessage
 	if me, _ := s.me(); it.Action.Person != "" && it.Action.Person != me {
 		out, err = s.callRemote(ctx, *it.Action, who.agent)

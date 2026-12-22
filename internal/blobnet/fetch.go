@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apv022/sol/internal/blob"
@@ -116,6 +118,9 @@ func (j *job) run() {
 	s.mu.Lock()
 	delete(s.jobs, j.hash)
 	s.mu.Unlock()
+	if err == nil {
+		s.used(j.hash, true)
+	}
 	j.mu.Lock()
 	j.err = err
 	j.mu.Unlock()
@@ -248,6 +253,9 @@ func (j *job) fetch(ctx context.Context) error {
 		return nil
 	}
 	if err := j.schedule(ctx, p, srcs); err != nil {
+		if errors.Is(err, ErrFull) {
+			_ = p.Discard() // give back the space it took
+		}
 		return err
 	}
 	if err := p.Finish(); err != nil {
@@ -328,6 +336,9 @@ func (j *job) schedule(ctx context.Context, p *blob.Partial, srcs []*source) err
 			if err == nil {
 				if err = p.WriteChunk(r.i, r.data, r.src.id); errors.Is(err, blob.ErrDiscarded) {
 					return err
+				}
+				if noSpace(err) {
+					return fmt.Errorf("%w: %w", ErrFull, err) // no other source helps
 				}
 			}
 			if err != nil {
@@ -466,7 +477,8 @@ func (s *Service) Get(ctx context.Context, ref, hint string) (*Reader, error) {
 	}
 	r := &Reader{s: s, ctx: ctx, hash: hash, hint: hint}
 	if p, err := s.cfg.Blobs.Partial(hash, -1); err == nil && p.Complete() {
-		r.p = p
+		r.p.Store(p)
+		s.used(hash, false)
 		return r, nil
 	}
 	j, err := s.job(hash, hint, false)
@@ -477,11 +489,11 @@ func (s *Service) Get(ctx context.Context, ref, hint string) (*Reader, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-j.ready:
-		r.p = j.partial()
+		r.p.Store(j.partial())
 		return r, nil
 	case <-j.done:
 		if p := j.partial(); p != nil && j.err == nil {
-			r.p = p
+			r.p.Store(p)
 			return r, nil
 		}
 		return nil, j.err
@@ -496,17 +508,17 @@ type Reader struct {
 	ctx  context.Context
 	hash string
 	hint string
-	p    *blob.Partial
+	p    atomic.Pointer[blob.Partial] // replaced when the local copy is offloaded under a read
 
 	mu  sync.Mutex
 	off int64
 }
 
 // Size returns the blob's size in bytes.
-func (r *Reader) Size() int64 { return r.p.Size() }
+func (r *Reader) Size() int64 { return r.p.Load().Size() }
 
 // Complete reports whether the blob is now whole and verified locally.
-func (r *Reader) Complete() bool { return r.p.Complete() }
+func (r *Reader) Complete() bool { return r.p.Load().Complete() }
 
 // Read reads from the current offset, returning as soon as some bytes are
 // there.
@@ -531,7 +543,7 @@ func (r *Reader) Seek(offset int64, whence int) (int64, error) {
 	case io.SeekCurrent:
 		offset += r.off
 	case io.SeekEnd:
-		offset += r.p.Size()
+		offset += r.p.Load().Size()
 	default:
 		return 0, errors.New("blobnet: bad whence")
 	}
@@ -548,15 +560,29 @@ func (r *Reader) Close() error { return nil }
 
 // read is Read (full false) and ReadAt (full true).
 func (r *Reader) read(b []byte, off int64, full bool) (int, error) {
-	total := 0
+	total, moved := 0, 0
 	var j *job
 	for {
-		changed := r.p.Changed() // before the read, so no arrival is missed
-		n, err := r.p.ReadAt(b[total:], off+int64(total))
+		p := r.p.Load()
+		changed := p.Changed() // before the read, so no arrival is missed
+		n, err := p.ReadAt(b[total:], off+int64(total))
 		total += n
 		switch {
 		case err == nil || err == io.EOF:
 			return total, err
+		case errors.Is(err, os.ErrNotExist) && p.Complete() && moved < 3:
+			// The local copy was offloaded while it was being read: go on from another device.
+			moved++
+			next, gerr := r.s.Get(r.ctx, r.hash, r.hint)
+			if gerr != nil {
+				return total, gerr
+			}
+			if next.Size() != p.Size() {
+				return total, blob.ErrDiscarded
+			}
+			r.p.CompareAndSwap(p, next.p.Load())
+			j = nil
+			continue
 		case errors.Is(err, blob.ErrDiscarded):
 			if j != nil && j.result() != nil {
 				return total, j.err
@@ -577,10 +603,10 @@ func (r *Reader) read(b []byte, off int64, full bool) (int, error) {
 			}
 		}
 		// Ask for the ranges still needed, first one first.
-		from, to := off+int64(total), min(off+int64(len(b)), r.p.Size())
+		from, to := off+int64(total), min(off+int64(len(b)), p.Size())
 		var wants []int
 		for i := int(from / blob.ChunkSize); int64(i)*blob.ChunkSize < to; i++ {
-			if !r.p.Has(i) {
+			if !p.Has(i) {
 				wants = append(wants, i)
 			}
 		}
@@ -588,7 +614,7 @@ func (r *Reader) read(b []byte, off int64, full bool) (int, error) {
 		if j, jerr = r.s.job(r.hash, r.hint, true, wants...); jerr != nil {
 			return total, jerr
 		}
-		if j.partial() != nil && j.partial() != r.p {
+		if j.partial() != nil && j.partial() != p {
 			return total, blob.ErrDiscarded // the fetch started over
 		}
 		select {

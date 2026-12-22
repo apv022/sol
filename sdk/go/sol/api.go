@@ -43,6 +43,18 @@ type API interface {
 	Pin(ctx context.Context, hashes []string) error
 	Unpin(ctx context.Context, hashes []string) error
 
+	// OffloadBlobs frees this device's copies of blobs once req.Device, another of my devices,
+	// confirmed that it keeps each one (scope "offload"; offload.go). It returns the final update
+	// of every blob; report, if set, also gets the progress, from one goroutine at a time.
+	OffloadBlobs(ctx context.Context, req OffloadRequest, report func(OffloadUpdate)) ([]OffloadUpdate, error)
+	// RestoreBlobs brings blobs back and then releases the device that kept them.
+	RestoreBlobs(ctx context.Context, hashes []string, report func(OffloadUpdate)) ([]OffloadUpdate, error)
+	// CheckBlobs has req.Device ("" means the one each blob was offloaded to) read the blobs back
+	// from its disk now. It changes nothing.
+	CheckBlobs(ctx context.Context, req OffloadRequest, report func(OffloadUpdate)) ([]OffloadUpdate, error)
+	// OffloadTargets lists my other devices and whether each can take offloaded blobs now.
+	OffloadTargets(ctx context.Context) ([]OffloadDevice, error)
+
 	Share(ctx context.Context, req ShareRequest) error
 	Unshare(ctx context.Context, req ShareRequest) error
 	// Shares lists who one of my feeds is shared with.

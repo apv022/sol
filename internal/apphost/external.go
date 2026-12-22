@@ -24,7 +24,7 @@ import (
 // "external:android:<package>") and external.json (who it is bound to and the SHA-256 of its
 // one long-lived token). The token itself is shown once, to the registering caller, and never
 // stored: at every start the host grants its hash again (Tokens.Grant). An external app has no
-// UI and no folders (it cannot reach the synced folder's path) and is never started or
+// UI and is never started or
 // supervised; removing it revokes the token.
 //
 // An external app may also have icon.png beside its binding: its launcher icon as the Android
@@ -88,8 +88,9 @@ func isExternal(exec string) bool { return exec == "external" || strings.HasPref
 // RegisterExternal registers (or, for the same binding, re-registers) an external app from its
 // manifest and returns the manifest as stored and a new token, the only time the token exists
 // outside the caller. pkg and cert bind it to an Android package and signing certificate
-// (both, or neither for a non-Android program). Exec, UI and folders of m are ignored or
-// refused: exec is set to "external[:android:<pkg>]", a UI or folders are an error. icon is
+// (both, or neither for a non-Android program). Exec of m is set to
+// "external[:android:<pkg>]" and a UI is an error. Its folders give it no path on disk; they
+// are the folders whose files it may manage through other apps' actions (sol.ActionSpec.Within). icon is
 // the app's launcher icon as a PNG (ValidateIconPNG) or nil; it replaces the stored one, and
 // nil removes it.
 //
@@ -123,8 +124,10 @@ func (h *Host) RegisterExternal(m *sol.Manifest, pkg, cert string, icon []byte) 
 	if m.UI != "" {
 		return nil, "", sol.Errorf("bad_request", "an external app has no UI served by Sol")
 	}
-	if len(m.Folders) > 0 {
-		return nil, "", sol.Errorf("bad_request", "folders are not available to external apps (use blobs)")
+	for _, f := range m.Folders {
+		if f.Path == "*" {
+			return nil, "", sol.Errorf("bad_request", "an external app names the folders it works in")
+		}
 	}
 	if err := m.Validate(); err != nil {
 		return nil, "", sol.Errorf("bad_request", err.Error())

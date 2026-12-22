@@ -240,6 +240,73 @@ func (c *Client) Unpin(ctx context.Context, hashes []string) error {
 	return c.do(ctx, "POST", "/v1/blobs/unpin", map[string]any{"hashes": hashes}, nil)
 }
 
+// OffloadBlobs implements API.
+func (c *Client) OffloadBlobs(ctx context.Context, req OffloadRequest, report func(OffloadUpdate)) ([]OffloadUpdate, error) {
+	return c.offload(ctx, "/v1/blobs/offload", req, report)
+}
+
+// RestoreBlobs implements API.
+func (c *Client) RestoreBlobs(ctx context.Context, hashes []string, report func(OffloadUpdate)) ([]OffloadUpdate, error) {
+	return c.offload(ctx, "/v1/blobs/restore", OffloadRequest{Hashes: hashes}, report)
+}
+
+// CheckBlobs implements API.
+func (c *Client) CheckBlobs(ctx context.Context, req OffloadRequest, report func(OffloadUpdate)) ([]OffloadUpdate, error) {
+	return c.offload(ctx, "/v1/blobs/check", req, report)
+}
+
+// OffloadTargets implements API.
+func (c *Client) OffloadTargets(ctx context.Context) (d []OffloadDevice, err error) {
+	err = c.do(ctx, "GET", "/v1/offload/targets", nil, &d)
+	return
+}
+
+// offload reads the answer of an offload call: one JSON update per line, until every blob has
+// its final one. A stream that ends early is an error; what was reported by then holds.
+func (c *Client) offload(ctx context.Context, path string, in OffloadRequest, report func(OffloadUpdate)) ([]OffloadUpdate, error) {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	r, err := c.req(ctx, "POST", path, bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("Content-Type", "application/json")
+	resp, err := c.hc.Do(r)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return nil, decodeErr(resp)
+	}
+	want := map[string]bool{}
+	for _, h := range in.Hashes {
+		want[h] = true
+	}
+	var out []OffloadUpdate
+	for dec := json.NewDecoder(resp.Body); ; {
+		var u OffloadUpdate
+		if err := dec.Decode(&u); err == io.EOF {
+			break
+		} else if err != nil {
+			return out, err
+		}
+		if u.Final() {
+			out = append(out, u)
+			delete(want, u.Hash)
+		}
+		if report != nil {
+			report(u)
+		}
+	}
+	if len(want) > 0 {
+		return out, Errorf("unavailable", "Sol stopped before every file was done")
+	}
+	return out, nil
+}
+
 // Share implements API.
 func (c *Client) Share(ctx context.Context, req ShareRequest) error {
 	return c.do(ctx, "POST", "/v1/shares", req, nil)

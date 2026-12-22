@@ -1,9 +1,11 @@
 package sol
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -32,6 +34,11 @@ type ActionSpec struct {
 	// approval runs it, the daemon hands the output only to the waiting requester, from memory,
 	// never to disk, the activity log or the approver's reply (API.md sections 8 and 9).
 	OutputSecret bool `json:"output_secret,omitempty"`
+	// Within names an input property holding a path of the synced folder, or a list of them. An
+	// app whose manifest gives it a folder with mode "write" may then call this action for paths
+	// inside that folder without an approval (API.md section 6). Only for actions that do no more
+	// than an app that may write the folder can do anyway.
+	Within string `json:"within,omitempty"`
 }
 
 // SecretArgs reports whether the action's input marks any property secret.
@@ -58,6 +65,68 @@ type Manifest struct {
 	Actions []ActionSpec `json:"actions,omitempty"`
 }
 
+// Writes reports whether the manifest gives the app path (in the synced folder) with mode
+// "write". A path with an empty, "." or ".." element, a leading or trailing "/", or a
+// backslash is refused, so what is checked here is what the called app sees.
+func (m *Manifest) Writes(path string) bool {
+	if path == "" || strings.Contains(path, "\\") {
+		return false
+	}
+	for e := range strings.SplitSeq(path, "/") {
+		if e == "" || e == "." || e == ".." {
+			return false
+		}
+	}
+	return slices.ContainsFunc(m.Folders, func(f FolderAccess) bool {
+		return f.Mode == ModeWrite && (f.Path == "*" || path == f.Path || strings.HasPrefix(path, f.Path+"/"))
+	})
+}
+
+// Covers reports whether caller, another app, may run the action with args without an
+// approval because every path in the action's Within property is in a folder caller may write.
+func (a ActionSpec) Covers(caller *Manifest, args json.RawMessage) bool {
+	if a.Within == "" || caller == nil || a.Effect == EffectDestructive {
+		return false
+	}
+	// The called app reads the same bytes with a parser of its own: a property given twice, or
+	// once more in other letter case (which Go's decoder takes for the same one), could mean
+	// something else there than here.
+	var value json.RawMessage
+	seen := 0
+	dec := json.NewDecoder(bytes.NewReader(args))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		key, _ := t.(string)
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return false
+		}
+		if strings.EqualFold(key, a.Within) {
+			seen++
+			if value = v; key != a.Within {
+				return false
+			}
+		}
+	}
+	if seen != 1 || !json.Valid(args) {
+		return false
+	}
+	var paths []string
+	var one string
+	switch {
+	case json.Unmarshal(value, &paths) == nil:
+	case json.Unmarshal(value, &one) == nil:
+		paths = []string{one}
+	}
+	return len(paths) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !caller.Writes(p) })
+}
+
 // FolderAccess is one entry of a manifest's folders list: a subfolder ("*" for all) and its mode
 // ("read" or "write").
 type FolderAccess struct {
@@ -65,7 +134,7 @@ type FolderAccess struct {
 	Mode string `json:"mode"`
 }
 
-var knownScopes = map[string]bool{"feeds": true, "blobs": true, "people": true, "dial": true, "actions": true, "inbox": true, "raypass-v1": true}
+var knownScopes = map[string]bool{"feeds": true, "blobs": true, "people": true, "dial": true, "actions": true, "inbox": true, "offload": true, "raypass-v1": true}
 
 // ParseManifest decodes and validates an app.json document.
 func ParseManifest(data []byte) (*Manifest, error) {
@@ -139,6 +208,12 @@ func (m *Manifest) Validate() error {
 		}
 		if a.Input != nil && a.Input.Secret {
 			return fmt.Errorf("app.json: action %q: mark the secret properties of the input, not the input itself", a.Name)
+		}
+		if a.Within != "" && (a.Input == nil || a.Input.Properties[a.Within] == nil) {
+			return fmt.Errorf("app.json: action %q: within names %q, which is not a property of its input", a.Name, a.Within)
+		}
+		if a.Within != "" && a.Effect == EffectDestructive {
+			return fmt.Errorf("app.json: action %q: a destructive action always asks another app's person, so it has no within", a.Name)
 		}
 		switch a.Approval {
 		case "":

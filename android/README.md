@@ -410,8 +410,9 @@ Intent i = new Intent("app.sol.action.CONNECT")
         .putExtra("app_id", "music")                       // [a-z][a-z0-9-]{1,31}
         .putExtra("name", "Music")
         .putExtra("description", "Plays the music in your Sol.")
-        .putExtra("scopes", new String[]{"feeds", "blobs", "people"});
-// or .putExtra("manifest", "{\"id\":\"music\",...}")   a whole app.json (no exec, ui or folders)
+        .putExtra("scopes", new String[]{"feeds", "blobs", "people", "actions"})
+        .putExtra("folders", new String[]{"Music"});       // optional: see "Your folders" below
+// or .putExtra("manifest", "{\"id\":\"music\",...}")   a whole app.json (no exec or ui)
 startActivityForResult(i, CONNECT);                         // not startActivity: Sol must see who you are
 
 @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -440,7 +441,12 @@ Your app needs `INTERNET` and cleartext HTTP to `127.0.0.1` (a network security 
 - **Connecting again** shows the approval again and gives you a new token; the old one stops
   working. A `401` means the person removed you (Settings > Connected apps, or
   `sol app remove <id>`): connect again.
-- **Not available to you:** `folders` (use blobs), a UI served by Sol, and being called: actions
+- **Your folders:** `folders` names SolDrive folders, never all of it. It gives you no path on
+  disk (read files as blobs). It lets you call the Files actions that manage a folder's copies,
+  `files.offload`, `files.bring_back` and `files.offload_cancel`, for paths inside it without an
+  approval each time (design/API.md §6; needs the scope `actions`). The approval screen names
+  each folder. An app that is connected already connects again to add one.
+- **Not available to you:** a UI served by Sol, and being called: actions
   in your manifest answer `not_implemented`, because Sol cannot reach into your app.
 - **Inside Sol** (`ConnectActivity`): the approval runs `libsol.so app connect` with the request
   (`{manifest, package, cert, icon_png}`, the icon base64) on stdin (`NodeService.cli2In`), never

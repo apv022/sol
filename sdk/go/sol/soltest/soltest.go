@@ -27,7 +27,7 @@ import (
 )
 
 // Manifest is the app.json of the docs app every person of a World runs.
-const Manifest = `{"id":"docs","version":"1","exec":"docs","scopes":["feeds","blobs","people","dial","actions","inbox"],
+const Manifest = `{"id":"docs","version":"1","exec":"docs","scopes":["feeds","blobs","people","dial","actions","inbox","offload"],
  "actions":[
   {"name":"docs.count","effect":"read","input":{"type":"object","properties":{"n":{"type":"integer"}}}},
   {"name":"docs.rename","effect":"write","input":{"type":"object","required":["title"],"properties":{"title":{"type":"string"}}}},
@@ -116,6 +116,7 @@ func Run(t *testing.T, f Factory) {
 		{"BodyLimitAndNames", BodyLimitAndNames},
 		{"BlobPermissions", BlobPermissions},
 		{"BlobRelease", BlobRelease},
+		{"Offload", Offload},
 		{"WriteShareCoAuthors", WriteShareCoAuthors},
 		{"Actions", ActionsScenario},
 		{"InboxNotice", InboxNotice},
@@ -415,6 +416,143 @@ func BlobRelease(t *testing.T, w *World) {
 		_, err := w.B.StatBlob(ctx, gone, sol.BlobOptions{})
 		return err == nil
 	})
+}
+
+// Offload: API.md §4 "Offloading". A copy goes only when the other device has the bytes, the
+// blob still reads from there, and the last copy never goes.
+func Offload(t *testing.T, w *World) {
+	who := func(api sol.API) string {
+		me, err := api.WhoAmI(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return me.Device.ID
+	}
+	a, a2 := who(w.A), who(w.A2)
+	put := func(s string) string {
+		info, err := w.A.PutBlob(ctx, strings.NewReader(s), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.A.Append(ctx, "lib", map[string]string{"blob": info.Hash}); err != nil {
+			t.Fatal(err)
+		}
+		return info.Hash
+	}
+	song, other := put("a song to offload"), put("another song")
+	eventually(t, "the other device to be a target", func() bool {
+		ds, err := w.A.OffloadTargets(ctx)
+		return err == nil && len(ds) == 1 && ds[0].ID == a2 && ds[0].Online && ds[0].OK
+	})
+	// one runs a call about one blob and returns its result.
+	one := func(call func(func(sol.OffloadUpdate)) ([]sol.OffloadUpdate, error)) sol.OffloadUpdate {
+		t.Helper()
+		finals := 0
+		us, err := call(func(u sol.OffloadUpdate) {
+			if u.Final() {
+				finals++
+			}
+		})
+		if err != nil || len(us) != 1 || finals != 1 {
+			t.Fatalf("%+v %v (%d results reported)", us, err, finals)
+		}
+		return us[0]
+	}
+	offload := func(api sol.API, to, hash string) sol.OffloadUpdate {
+		t.Helper()
+		return one(func(rep func(sol.OffloadUpdate)) ([]sol.OffloadUpdate, error) {
+			return api.OffloadBlobs(ctx, sol.OffloadRequest{Device: to, Hashes: []string{hash, hash}}, rep)
+		})
+	}
+	restore := func(api sol.API, hash string) sol.OffloadUpdate {
+		t.Helper()
+		return one(func(rep func(sol.OffloadUpdate)) ([]sol.OffloadUpdate, error) {
+			return api.RestoreBlobs(ctx, []string{hash}, rep)
+		})
+	}
+	check := func(hash string) sol.OffloadUpdate {
+		t.Helper()
+		return one(func(rep func(sol.OffloadUpdate)) ([]sol.OffloadUpdate, error) {
+			return w.A.CheckBlobs(ctx, sol.OffloadRequest{Hashes: []string{hash}}, rep)
+		})
+	}
+	local := func(api sol.API, hash string) bool {
+		st, err := api.StatBlob(ctx, hash, sol.BlobOptions{})
+		return err == nil && st.Local
+	}
+
+	if u := check(song); u.State != sol.OffloadKept || u.Reason != sol.OffloadMissing {
+		t.Fatalf("check before: %+v", u)
+	}
+	if u := offload(w.A, a2, song); u.State != sol.OffloadDone || u.Size != 17 || u.Freed != 17 {
+		t.Fatalf("offload: %+v", u)
+	}
+	if local(w.A, song) || !local(w.A2, song) || !local(w.A, other) {
+		t.Fatal("the wrong copies are left")
+	}
+	if u := check(song); u.State != sol.OffloadConfirmed {
+		t.Fatalf("check: %+v", u)
+	}
+	// The device that keeps it may not free it in turn.
+	if u := offload(w.A2, a, song); u.State != sol.OffloadKept || u.Reason != sol.OffloadReliedOn {
+		t.Fatalf("offloading the last copy: %+v", u)
+	}
+	if !local(w.A2, song) {
+		t.Fatal("the last copy went")
+	}
+	// It reads like any blob, in ranges.
+	r, err := w.A.GetBlob(ctx, song, sol.BlobOptions{Offset: 2, Length: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r)
+	r.Close()
+	if string(b) != "song" {
+		t.Fatalf("range: %q", b)
+	}
+	// Brought back, the other device is free to let go of it.
+	if u := restore(w.A, song); u.State != sol.OffloadRestored || u.Size != 17 {
+		t.Fatalf("restore: %+v", u)
+	}
+	if !local(w.A, song) {
+		t.Fatal("not back")
+	}
+	eventually(t, "the promise to be returned", func() bool {
+		return offload(w.A2, a, song).State == sol.OffloadDone
+	})
+	if local(w.A2, song) || !local(w.A, song) {
+		t.Fatal("the wrong copy went")
+	}
+	if u := restore(w.A2, song); u.State != sol.OffloadRestored {
+		t.Fatalf("restore there: %+v", u)
+	}
+
+	// Who and what can be named.
+	for _, req := range []sol.OffloadRequest{
+		{Device: a, Hashes: []string{other}}, {Device: "nobody", Hashes: []string{other}},
+		{Device: who(w.B), Hashes: []string{other}}, {Device: a2, Hashes: []string{"sha256:zz"}},
+	} {
+		if us, err := w.A.OffloadBlobs(ctx, req, nil); err == nil {
+			t.Errorf("offload to %q accepted: %+v", req.Device, us)
+		}
+	}
+	if !local(w.A, other) {
+		t.Fatal("a refused call freed a blob")
+	}
+	if w.SetDeviceOnline == nil {
+		return
+	}
+	// Not connected: nothing goes.
+	w.SetDeviceOnline(w.A2, false)
+	eventually(t, "the device to be away", func() bool {
+		ds, err := w.A.OffloadTargets(ctx)
+		return err == nil && len(ds) == 1 && !ds[0].OK && ds[0].Reason == sol.OffloadOffline
+	})
+	if u := offload(w.A, a2, other); u.State != sol.OffloadKept || u.Reason != sol.OffloadOffline || !local(w.A, other) {
+		t.Fatalf("offload while away: %+v", u)
+	}
+	w.SetDeviceOnline(w.A2, true)
+	eventually(t, "the device to be back", func() bool { return offload(w.A, a2, other).State == sol.OffloadDone })
 }
 
 // BlobPermissions: the API.md §4 rule, ranges, caching and pins.

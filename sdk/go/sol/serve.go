@@ -19,6 +19,13 @@ type Caller struct {
 	Agent string
 	// Self is true for my own devices and agents.
 	Self bool
+	// App is the other app that called the action ("" when it is the person, an agent or the
+	// app itself).
+	App string
+	// Requested is when the call was filed for approval, when it ran because the person approved
+	// it (zero otherwise). An action that would be wrong to run long after it was asked for
+	// checks it.
+	Requested time.Time
 }
 
 // IsAgent reports whether the caller is an agent key.
@@ -26,11 +33,13 @@ func (c Caller) IsAgent() bool { return c.Agent != "" }
 
 // callerOf parses the caller headers of r.
 func callerOf(r *http.Request) Caller {
+	at, _ := time.Parse(time.RFC3339, r.Header.Get("Sol-Requested"))
 	return Caller{
 		Person: r.Header.Get("Sol-Person"),
 		Device: r.Header.Get("Sol-Device"),
 		Agent:  r.Header.Get("Sol-Agent"),
 		Self:   r.Header.Get("Sol-Self") == "1",
+		App:    r.Header.Get("Sol-App"), Requested: at,
 	}
 }
 
@@ -88,7 +97,8 @@ func ServeListener(ctx context.Context, ln net.Listener, api API, h http.Handler
 	return err
 }
 
-// CallerOf parses the caller headers of r: Sol-Person, Sol-Device, Sol-Agent, Sol-Self.
+// CallerOf parses the caller headers of r: Sol-Person, Sol-Device, Sol-Agent, Sol-Self,
+// Sol-App, Sol-Requested.
 func CallerOf(r *http.Request) Caller { return callerOf(r) }
 
 // AcceptStream answers a dialed stream (API.md §7). The daemon hands a peer's Dial to the app as

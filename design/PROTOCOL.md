@@ -388,6 +388,45 @@ complete blob; 416 (`Content-Range: bytes */size`) for a range out of bounds, no
 multi-part; 403 is decided before looking the blob up, so it reveals nothing about what I hold.
 Anchors pull pinned blobs themselves when the replicated `sol/pins` feed changes.
 
+### Offloading blobs
+
+A device frees its copy of a blob after another device of the same person confirmed that it keeps
+one (API.md §4 "Offloading"; `internal/blobnet/offload.go`, `internal/blob/holds.go`). Only
+sessions between devices of one person may use these requests; anyone else gets 403.
+
+- `GET /p/blobs/hold` → `{"ok", "free", "reason", "message"}`: whether the device keeps blobs for
+  others, and how many bytes fit (its free space less 256 MiB it keeps for itself).
+- `POST /p/blobs/{hash}/hold` with `{"id": "<16 to 64 characters, new for every offload>"}`: the
+  device fetches the blob if it does not have it, writes it to disk, reads its own file back,
+  compares the SHA-256, records the **hold** (asking device, id) durably and only then says so.
+  The answer is JSON lines: progress at least once a second (`{"stage": "waiting" | "copying" |
+  "checking", "have", "size"}`), then one last line, `{"held": true, "id", "size"}` or
+  `{"reason", "message"}`. With `{"check": true}` it only reads back what it has and answers
+  `{"ok": true, "size"}`; nothing is fetched or recorded.
+- `POST /p/blobs/{hash}/unhold` with `{"id"}` → 204: the asking device needs the hold with that id
+  no more. A release of an older hold does not touch a newer one.
+
+A Sol without this answers 404 or 405, which means "too old to confirm": the asking device keeps
+its copy. So does a lost connection, an answer that never ends (no progress for 2 minutes) or
+anything else that is not `held` with the right id and size.
+
+**The asking device** writes to disk, in this order: that it is about to ask (so that a hold
+nobody heard back about can be released later), the confirmation, and only then deletes its copy.
+A crash at any point leaves a copy too many or a hold too many, never a copy too few. Holds that
+are not needed any more are released at once or when the devices next meet.
+
+**The holding device** does not delete a held blob for garbage collection, unpinning or its own
+offloading. Recording a hold (only while the checked file is still there) and evicting (only while
+nobody holds) happen under one lock, so two devices that offload the same blob to each other at
+the same time cannot both delete it: each finds the other's hold. Where both ask at once, the
+device with the lower ID wins and the other is told `crossing`. A hold ends when its device
+releases it, when that device is no longer on the person's device list, or when the content is
+released by the feed that referenced it (deleted for good, API.md §4).
+
+An anchor does not copy a pinned blob back that it offloaded itself. A blob read again after it was
+offloaded is cached; when these copies pass 512 MiB the least recently used go, each only
+after the holding device confirmed again.
+
 ## Liveness and healing
 
 Built in C3b (`internal/session/paths.go`, `push.go`, `internal/netwatch`), ported from the PoC's

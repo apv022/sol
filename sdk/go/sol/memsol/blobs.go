@@ -25,6 +25,10 @@ func (c *Client) PutBlob(_ context.Context, r io.Reader, _ string) (sol.BlobInfo
 		c.n.holders[h] = map[string]bool{}
 	}
 	c.n.holders[h][c.person.ID] = true
+	if old := c.person.device(c.device.away[h]); old != nil {
+		delete(old.holds[h], c.device.ID)
+	}
+	delete(c.device.away, h)
 	return sol.BlobInfo{Hash: h, Size: int64(len(data))}, nil
 }
 
@@ -37,7 +41,13 @@ func (c *Client) locate(hash, from string) (data []byte, local bool, err error) 
 	}
 	me := c.person.ID
 	if n.holders[hash][me] {
-		return data, true, nil
+		switch src := c.source(hash); {
+		case src == c.device:
+			return data, true, nil
+		case src != nil:
+			return data, false, nil
+		}
+		return nil, false, sol.Errorf("unavailable", "the device that keeps it is not connected")
 	}
 	sawOffline := false
 	for _, h := range n.order {

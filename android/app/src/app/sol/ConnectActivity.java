@@ -154,6 +154,22 @@ public class ConnectActivity extends Activity {
             String[] scopes = in.getStringArrayExtra("scopes");
             if (scopes != null) for (String s : scopes) sc.put(s);
             m.put("scopes", sc);
+            String[] folders = in.getStringArrayExtra("folders");
+            if (folders != null) {
+                JSONArray fs = new JSONArray();
+                for (String f : folders) fs.put(new JSONObject().put("path", f).put("mode", "write"));
+                m.put("folders", fs);
+            }
+        }
+        JSONArray fs = m.optJSONArray("folders");
+        for (int i = 0; fs != null && i < fs.length(); i++) {
+            // The person reads these names on the approval screen: one line each, as they are.
+            String f = fs.getJSONObject(i).getString("path");
+            for (int k = 0; k < f.length(); k++) {
+                int type = Character.getType(f.charAt(k));
+                if (Character.isISOControl(f.charAt(k)) || type == Character.FORMAT || type == Character.LINE_SEPARATOR
+                        || type == Character.PARAGRAPH_SEPARATOR) throw new JSONException("a folder name has characters that do not show");
+            }
         }
         String id = m.optString("id", "");
         if (id.isEmpty()) throw new JSONException("app_id is required");
@@ -171,6 +187,7 @@ public class ConnectActivity extends Activity {
             case "feeds": return getString(R.string.scope_feeds);
             case "blobs": return getString(R.string.scope_blobs);
             case "actions": return getString(R.string.scope_actions);
+            case "offload": return getString(R.string.scope_offload);
             case "inbox": return getString(R.string.scope_inbox);
             case "dial": return getString(R.string.scope_dial);
             default: return s;
@@ -214,6 +231,11 @@ public class ConnectActivity extends Activity {
             if (androidFeatures != null) lines.add("Android features requested: " + androidFeatures);
             JSONArray sc = manifest.optJSONArray("scopes");
             for (int i = 0; sc != null && i < sc.length(); i++) lines.add(scopeWords(sc.optString(i)));
+            JSONArray folders = manifest.optJSONArray("folders");
+            for (int i = 0; folders != null && i < folders.length(); i++) {
+                JSONObject f = folders.optJSONObject(i);
+                if (f != null) lines.add(getString("write".equals(f.optString("mode")) ? R.string.folder_write : R.string.folder_read, f.optString("path")));
+            }
             JSONArray reads = manifest.optJSONArray("reads");
             for (int i = 0; reads != null && i < reads.length(); i++) lines.add(getString(R.string.scope_reads, reads.optString(i)));
             if (lines.isEmpty()) lines.add(getString(R.string.scope_none));

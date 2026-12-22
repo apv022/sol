@@ -236,7 +236,8 @@ func (s *Store) Labelled(hash string) bool {
 }
 
 // Remove deletes a blob, complete or partial, and its labels. Readers of a
-// partial blob see ErrDiscarded.
+// partial blob see ErrDiscarded. A blob another device relies on (Hold) stays:
+// ErrHeld.
 func (s *Store) Remove(hash string) error {
 	if !ValidHash(hash) {
 		return ErrNotFound
@@ -246,6 +247,11 @@ func (s *Store) Remove(hash string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if m, err := s.readHoldsLocked(hash); err != nil {
+		return err
+	} else if len(m) > 0 {
+		return ErrHeld
+	}
 	all := s.readMeta()
 	if _, ok := all[hash]; !ok {
 		err := os.Remove(filepath.Join(s.Dir, hash))

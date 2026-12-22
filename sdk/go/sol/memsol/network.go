@@ -62,6 +62,12 @@ type Device struct {
 	ID     string
 	Name   string
 	Anchor bool
+
+	offline bool
+	refuse  [2]string                  // RefuseOffload: reason and message
+	before  func(hash string)          // BeforeOffload
+	away    map[string]string          // blobs offloaded from here -> the device that keeps them
+	holds   map[string]map[string]bool // blob -> devices that rely on this one's copy
 }
 
 // Network is the whole simulated world. Safe for concurrent use.
@@ -145,7 +151,8 @@ func (p *Person) AddDevice(name string, anchor bool) *Device {
 }
 
 func (p *Person) addDeviceLocked(name string, anchor bool) *Device {
-	d := &Device{p: p, ID: newID("device", p.Name+"/"+name), Name: name, Anchor: anchor}
+	d := &Device{p: p, ID: newID("device", p.Name+"/"+name), Name: name, Anchor: anchor,
+		away: map[string]string{}, holds: map[string]map[string]bool{}}
 	p.Devices = append(p.Devices, d)
 	return d
 }
@@ -221,7 +228,7 @@ func (p *Person) contactView(of *Person, viewer *Person) sol.Contact {
 	for _, d := range of.Devices {
 		dev := sol.Device{ID: d.ID, Anchor: d.Anchor}
 		if of.ShowDevices {
-			dev.Name, dev.Online = d.Name, of.online
+			dev.Name, dev.Online = d.Name, d.up()
 		}
 		c.Devices = append(c.Devices, dev)
 	}

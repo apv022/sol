@@ -70,7 +70,7 @@ func (p *Person) Answer(id string, approve bool) error {
 	var err error
 	if approve && it.action != nil {
 		var res sol.ActionResult
-		res, err = it.requests.invoke(*it.action, true)
+		res, err = it.requests.invoke(*it.action, true, it.Time)
 		n.mu.Lock()
 		it.Result, it.Outcome = res.Output, "ok"
 		if err != nil {
@@ -211,11 +211,12 @@ func (c *Client) Actions(_ context.Context, app string) ([]sol.ActionSpec, error
 
 // CallAction implements sol.API.
 func (c *Client) CallAction(_ context.Context, req sol.ActionCall) (sol.ActionResult, error) {
-	return c.invoke(req, false)
+	return c.invoke(req, false, time.Time{})
 }
 
-// invoke runs an action. approved skips the approval policy (used when a person approved it).
-func (c *Client) invoke(req sol.ActionCall, approved bool) (sol.ActionResult, error) {
+// invoke runs an action. approved skips the approval policy (used when a person approved the
+// call filed at the time filed).
+func (c *Client) invoke(req sol.ActionCall, approved bool, filed time.Time) (sol.ActionResult, error) {
 	app, verb, ok := strings.Cut(req.Action, ".")
 	if !ok || !sol.ValidAppID(app) || verb == "" {
 		return sol.ActionResult{}, sol.Errorf("bad_request", "action must be <app>.<verb>")
@@ -250,6 +251,9 @@ func (c *Client) invoke(req sol.ActionCall, approved bool) (sol.ActionResult, er
 	}
 	// Another app's action that changes something needs the person's approval (API.md §6).
 	crossApp := target == c.person && c.app != "" && app != c.app && spec.Effect != sol.EffectRead
+	if caller := c.person.apps[c.app]; crossApp && caller != nil && spec.Covers(caller.manifest, req.Args) {
+		crossApp = false
+	}
 	if !approved && !req.DryRun && (crossApp || spec.Approval == sol.ApprovalAlways || (spec.Approval == sol.ApprovalAgents && c.agent != "")) {
 		r := c.postLocked(c.person, "approval", "Approve "+req.Action+"?", "", &sol.ActionCall{Action: req.Action, Args: req.Args, Person: req.Person})
 		n.mu.Unlock()
@@ -266,6 +270,12 @@ func (c *Client) invoke(req sol.ActionCall, approved bool) (sol.ActionResult, er
 	}
 	if target == c.person {
 		hr.Header.Set("Sol-Self", "1")
+	}
+	if target == c.person && c.app != app {
+		hr.Header.Set("Sol-App", c.app)
+	}
+	if approved && !filed.IsZero() {
+		hr.Header.Set("Sol-Requested", filed.UTC().Format(time.RFC3339))
 	}
 	if req.DryRun {
 		hr.Header.Set("Sol-Dry-Run", "1")

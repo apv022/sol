@@ -163,6 +163,10 @@ func (s *Store) store(r io.Reader, max int64, label func(all map[string]meta, ha
 // unlabelled, and an unlabelled blob counts as the owner's shared file.
 func (s *Store) commitLocked(all map[string]meta, drop []string) error {
 	for _, h := range drop {
+		if m, err := s.readHoldsLocked(h); err != nil || len(m) > 0 {
+			delete(all, h) // the label goes; the bytes stay for the device that relies on them
+			continue
+		}
 		if err := os.Remove(filepath.Join(s.Dir, h)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

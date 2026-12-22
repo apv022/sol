@@ -83,7 +83,7 @@ func (c *Client) Devices(context.Context) ([]sol.Device, error) {
 	defer c.n.mu.Unlock()
 	out := []sol.Device{}
 	for _, d := range c.person.Devices {
-		out = append(out, sol.Device{ID: d.ID, Name: d.Name, Online: c.person.online, Anchor: d.Anchor})
+		out = append(out, sol.Device{ID: d.ID, Name: d.Name, Online: d.up(), Anchor: d.Anchor})
 	}
 	return out, nil
 }

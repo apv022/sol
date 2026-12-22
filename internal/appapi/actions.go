@@ -31,6 +31,8 @@ const maxOutput = 16 << 20
 type caller struct {
 	person, device, agent string
 	self                  bool
+	app                   string    // the other app that asked ("" for the person, an agent or the app itself)
+	requested             time.Time // when an approved call was filed
 }
 
 func (c caller) set(h http.Header) {
@@ -41,6 +43,12 @@ func (c caller) set(h http.Header) {
 	}
 	if c.self {
 		h.Set("Sol-Self", "1")
+	}
+	if c.app != "" {
+		h.Set("Sol-App", c.app)
+	}
+	if !c.requested.IsZero() {
+		h.Set("Sol-Requested", c.requested.UTC().Format(time.RFC3339))
 	}
 }
 
@@ -179,7 +187,15 @@ func (s *Server) run(ctx context.Context, requester string, c sol.ActionCall, wh
 	// An app calling another app's action that changes something is not the person acting:
 	// it needs the person's approval, whatever the action's policy (security review F4).
 	// Otherwise any app with the actions scope could delete my files as me.
+	// The exception is an action the called app declares to be about paths (Within), for paths in
+	// a folder the person already lets the calling app write.
 	crossApp := requester != appID && spec.Effect != sol.EffectRead
+	if requester != appID {
+		who.app = requester
+		if by, ok := s.cfg.Apps.App(requester); ok && crossApp && spec.Covers(by.Manifest, c.Args) {
+			crossApp = false
+		}
+	}
 	if !approved && !c.DryRun && (needsApproval(spec, who.agent) || crossApp) {
 		return s.fileApproval(requester, sol.ActionCall{Action: c.Action, Args: c.Args}, who.agent)
 	}
