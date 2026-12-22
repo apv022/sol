@@ -35,6 +35,21 @@ var publisher = map[string]string{
 	"solcrypt":   "jomidbuxucdsuiiajcjndfat3zi5fxs6rx3yf6b76dqn62ogt5nq",
 }
 
+// androidPackage names the Android package of a pinned app whose package is not the
+// default "app.<id>". Ares shipped as io.solarae.ares before that convention, and a package
+// name cannot change without reinstalling, so its pinned updates match that package instead.
+var androidPackage = map[string]string{
+	"ares": "io.solarae.ares",
+}
+
+// expectedPackage is the Android package a pinned (manifest-less) update target must have.
+func expectedPackage(id string) string {
+	if p := androidPackage[id]; p != "" {
+		return p
+	}
+	return "app." + id
+}
+
 // A drill build points the update check at an isolated test channel instead of GitHub's Latest
 // release, so the whole path (check, offer, download, Android's confirmation) can be practised
 // on a phone without publishing anything. Both are set only with -ldflags -X by a drill build
@@ -212,7 +227,7 @@ func (d *Daemon) updateTargets() map[string]string {
 		if AndroidShell() {
 			binding, ok := d.Host.External(a.ID)
 			pkg, found := packages[a.Package]
-			if !ok || !found || a.Package == "app.sol" || (m.Updates == nil && a.Package != "app."+a.ID) || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
+			if !ok || !found || a.Package == "app.sol" || (m.Updates == nil && a.Package != expectedPackage(a.ID)) || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
 				continue
 			}
 			installed[a.ID] = pkg.Version
