@@ -2,6 +2,9 @@
 ## Offloading to another device
 - [x] Free this device's copy of files only after a chosen device read its own back, compared the hash and promised to keep it. Daemon, SDK (`sol.OffloadFiles` and friends), Files actions and UI. Specs: design/API.md §4 and §6, design/PROTOCOL.md §Offloading blobs, design/apps/FILES.md "Offload".
 - [x] Test on real daemons: killed at every step and at random, a disk that fills up mid-copy, slow and stalled links, damaged copies, an older Sol and going back to one, two devices offloading to each other, three at random.
+- [x] A device or Sol that stops in the middle is away, not a refusal: the job goes on when it is back.
+- [x] Let a drill build update an app that is not pinned yet, and try Ares's whole update (check, offer, download, install, roll back, refused fakes) with a throwaway key on Linux and through the Android receipt.
+- [ ] Pin Ares's channel in `internal/daemon/latest.go` when its public fingerprint exists.
 - [ ] Warn before removing or resetting a device that keeps offloaded files for another one, with the number of files, and offer to bring them back first.
 - [ ] Let a device that others rely on hand its promises to a third one.
 - [ ] Try the approval screen for an app's folders and offloading from a phone on a physical Pixel.

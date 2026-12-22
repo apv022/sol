@@ -221,7 +221,7 @@ func (d *Daemon) updateTargets() map[string]string {
 			if !AndroidShell() || !a.External || m.Updates.Format != identity.KindAPK {
 				continue
 			}
-		} else if publisher[a.ID] == "" {
+		} else if pinFor(a.ID) == "" {
 			continue
 		} // historical, pinned GitHub Latest clients
 		if AndroidShell() {

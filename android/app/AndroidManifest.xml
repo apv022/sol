@@ -55,6 +55,7 @@
         <package android:name="app.raygent" />
         <package android:name="app.raychat" />
         <package android:name="app.solcrypt" />
+        <package android:name="io.solarae.ares" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
