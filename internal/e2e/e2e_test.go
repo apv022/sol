@@ -29,6 +29,7 @@ import (
 
 func TestMain(m *testing.M) {
 	faultnet.MaybeRunFakeTor() // the tor tests run this binary as their tor
+	maybeRunNode()             // the kill tests run it as devices
 	session.RedialMin = 20 * time.Millisecond
 	session.RedialMax = 200 * time.Millisecond
 	replicate.RetryMin = 20 * time.Millisecond
