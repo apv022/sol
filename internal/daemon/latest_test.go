@@ -112,3 +112,11 @@ func TestCLITrustPins(t *testing.T) {
 		t.Fatal("CLI and daemon publisher trust diverged")
 	}
 }
+
+func TestExpectedPackage(t *testing.T) {
+	for id, want := range map[string]string{"raychat": "app.raychat", "ares": "io.solarae.ares"} {
+		if got := expectedPackage(id); got != want {
+			t.Errorf("%s: %s, want %s", id, got, want)
+		}
+	}
+}
