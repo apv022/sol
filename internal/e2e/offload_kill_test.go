@@ -100,6 +100,16 @@ func (n *procNode) kill() {
 	<-n.done
 }
 
+// stop asks the node to stop and waits until it has.
+func (n *procNode) stop() {
+	_ = n.cmd.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-n.done:
+	case <-time.After(10 * time.Second):
+		n.kill()
+	}
+}
+
 // do runs an action on the node; an error is one of the call or of a node that is down.
 func (n *procNode) do(action string, args any) (map[string]any, error) {
 	c, err := sold.Connect(n.dir)
@@ -330,11 +340,23 @@ func TestOffloadKilledAtRandom(t *testing.T) {
 		for range 1 + r.IntN(3) {
 			time.Sleep(time.Duration(r.IntN(250)) * time.Millisecond)
 			victim := []*procNode{laptop, server}[r.IntN(2)]
-			victim.kill()
+			if r.IntN(3) == 0 {
+				victim.stop() // an orderly stop, as for an update
+			} else {
+				victim.kill()
+			}
 			time.Sleep(time.Duration(r.IntN(100)) * time.Millisecond)
 			victim.start(t, "")
 		}
 		eventually(t, fmt.Sprintf("round %d to finish", round), jobsDone(laptop))
+		want := 0
+		if round%2 == 1 {
+			want = len(library)
+		}
+		if got := len(laptop.library()); got != want {
+			out, _ := laptop.do("files.offload_status", map[string]any{"all": true})
+			t.Fatalf("round %d ended with %d files on the laptop, want %d: %v", round, got, want, out)
+		}
 		allThere(t, laptop, server, library)
 	}
 	bringAllBack(t, laptop, library)

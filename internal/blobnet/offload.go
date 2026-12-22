@@ -31,6 +31,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -317,27 +318,31 @@ func (s *Service) Offload(ctx context.Context, device string, refs []string, rep
 	return nil
 }
 
-func kept(hash string, size int64, err error) OffloadUpdate {
+func (s *Service) kept(ctx context.Context, hash string, size int64, err error) OffloadUpdate {
 	r := asRefusal(err)
+	if r.reason == ReasonCancelled && ctx.Err() == nil {
+		// Not the caller: Sol itself is stopping. The caller may ask again when it is back.
+		r = &refusal{ReasonOffline, "Sol is stopping"}
+	}
 	return OffloadUpdate{Hash: blob.Ref(hash), State: StateKept, Size: size, Reason: r.reason, Message: r.message}
 }
 
 func (s *Service) offloadOne(ctx context.Context, device, hash string, report func(OffloadUpdate)) OffloadUpdate {
 	size, local := s.localSize(hash)
 	if err := ctx.Err(); err != nil {
-		return kept(hash, size, err)
+		return s.kept(ctx, hash, size, err)
 	}
 	unlock, err := s.lock(ctx, hash)
 	if err != nil {
-		return kept(hash, size, err)
+		return s.kept(ctx, hash, size, err)
 	}
 	defer unlock()
 	if err := s.reliedOn(hash); err != nil {
-		return kept(hash, size, err)
+		return s.kept(ctx, hash, size, err)
 	}
 	sess := s.sessionWith(device)
 	if sess == nil {
-		return kept(hash, size, refuse(ReasonOffline, "the device is not connected"))
+		return s.kept(ctx, hash, size, refuse(ReasonOffline, "the device is not connected"))
 	}
 
 	old := s.record(hash)
@@ -350,14 +355,14 @@ func (s *Service) offloadOne(ctx context.Context, device, hash string, report fu
 		asked := old
 		asked.Release = append(slices.Clone(old.Release), blob.HoldRef{Device: device, ID: id})
 		if err := s.setRecord(hash, asked); err != nil {
-			return kept(hash, size, err)
+			return s.kept(ctx, hash, size, err)
 		}
 	}
 	giveUp := func(err error) OffloadUpdate {
 		if !renew {
 			go s.releaseTo(device)
 		}
-		return kept(hash, size, err)
+		return s.kept(ctx, hash, size, err)
 	}
 
 	s.off.mu.Lock()
@@ -416,7 +421,7 @@ func (s *Service) offloadOne(ctx context.Context, device, hash string, report fu
 		if errors.Is(err, blob.ErrHeld) {
 			err = errReliedOn
 		}
-		return kept(hash, size, err)
+		return s.kept(ctx, hash, size, err)
 	}
 	s.off.mu.Lock()
 	delete(s.off.cached, hash)
@@ -429,17 +434,23 @@ func (s *Service) offloadOne(ctx context.Context, device, hash string, report fu
 }
 
 // testStage, set only by tests, runs at the named moments of an offload.
-var testStage func(name string)
+var testStage atomic.Pointer[func(string)]
 
 func stage(name string) {
-	if testStage != nil {
-		testStage(name)
+	if fn := testStage.Load(); fn != nil {
+		(*fn)(name)
 	}
 }
 
 // SetTestStage installs a hook that runs at the named moments of an offload ("held" on the
 // device that keeps the blob; "recorded" and "evicted" on the one that frees it). Tests only.
-func SetTestStage(fn func(string)) { testStage = fn }
+func SetTestStage(fn func(string)) {
+	if fn == nil {
+		testStage.Store(nil)
+		return
+	}
+	testStage.Store(&fn)
+}
 
 var errReliedOn = refuse(ReasonReliedOn, "another of your devices relies on this device's copy")
 
@@ -549,7 +560,7 @@ func (s *Service) Check(ctx context.Context, device string, refs []string, repor
 			line, err = s.ask(ctx, sess, h, holdRequest{Check: true}, rep)
 		}
 		if err != nil {
-			rep(kept(h, size, err))
+			rep(s.kept(ctx, h, size, err))
 			return
 		}
 		rep(OffloadUpdate{Hash: blob.Ref(h), State: StateConfirmed, Size: line.Size})
@@ -573,7 +584,7 @@ func (s *Service) Restore(ctx context.Context, refs []string, report func(Offloa
 func (s *Service) restoreOne(ctx context.Context, hash string, report func(OffloadUpdate)) OffloadUpdate {
 	unlock, err := s.lock(ctx, hash)
 	if err != nil {
-		return kept(hash, 0, err)
+		return s.kept(ctx, hash, 0, err)
 	}
 	defer unlock()
 	st, err := s.obtain(ctx, hash, func(stage string, have, size int64) {
@@ -582,7 +593,7 @@ func (s *Service) restoreOne(ctx context.Context, hash string, report func(Offlo
 		}
 	})
 	if err != nil {
-		return kept(hash, 0, err)
+		return s.kept(ctx, hash, 0, err)
 	}
 	o := s.record(hash)
 	if o.Device != "" {
@@ -590,7 +601,7 @@ func (s *Service) restoreOne(ctx context.Context, hash string, report func(Offlo
 		o.Release = append(o.Release, blob.HoldRef{Device: dev, ID: o.ID})
 		o.Device, o.ID, o.Confirmed = "", "", time.Time{}
 		if err := s.setRecord(hash, o); err != nil {
-			return kept(hash, st.Size(), err)
+			return s.kept(ctx, hash, st.Size(), err)
 		}
 		go s.releaseTo(dev)
 	}
@@ -768,6 +779,10 @@ func (s *Service) serveHold(w http.ResponseWriter, r *http.Request, hash, device
 	progress := func(stage string, have, size int64) { send(holdLine{Stage: stage, Have: have, Size: size}) }
 	fail := func(err error) {
 		ref := asRefusal(err)
+		if ref.reason == ReasonCancelled {
+			// If the other device had cancelled, nobody would read this: this device is stopping.
+			ref = &refusal{ReasonOffline, "the device is stopping"}
+		}
 		if ref.reason == ReasonFailed {
 			s.log.Warn("could not hold a blob", "blob", short(hash), "err", err)
 			ref.message = "the device could not read or store the file"
