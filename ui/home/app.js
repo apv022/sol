@@ -211,8 +211,17 @@ function deviceDialog(dev) {
     d.querySelectorAll('input[data-k]').forEach((i) => { i.onchange = () => act(async () => { try { await admin.updateDevice(dev.id, { [i.dataset.k]: i.checked }); } catch (e) { i.checked = !i.checked; throw e; } }, i.dataset.k === 'admin' ? (i.checked ? `${dev.name} can manage Sol` : `${dev.name} gives up its key when it next syncs; if it is lost or stolen, rotate your key with your backup words`) : null); });
     d.querySelector('[data-ok]').onclick = close;
     d.querySelector('[data-rename]').onclick = () => { close(); renameDialog('Rename device', dev.name, (name) => admin.updateDevice(dev.id, { name })); };
-    d.querySelector('[data-rm]').onclick = () => { close(); confirmDialog({ title: `Remove ${dev.name}?`, text: 'It leaves your device list. You can add it again later.', action: 'Remove', run: async () => { await admin.removeDevice(dev.id); toast('Removed'); } }); };
+    d.querySelector('[data-rm]').onclick = () => { close(); confirmDialog({ title: `Remove ${dev.name}?`, text: 'It leaves your device list. You can add it again later.', action: 'Remove', run: () => removeDevice(dev) }); };
   });
+}
+
+/** Removes a device; one that still keeps files of this one asks a second time. */
+async function removeDevice(dev, force) {
+  try { await admin.removeDevice(dev.id, force); } catch (e) {
+    if (force || e.code !== 'conflict') throw e;
+    return confirmDialog({ title: `${dev.name} keeps your files`, text: e.message, action: 'Remove anyway', run: () => removeDevice(dev, true) });
+  }
+  toast('Removed');
 }
 
 function serviceDialog(target) {

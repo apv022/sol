@@ -5,7 +5,8 @@
 - [x] A device or Sol that stops in the middle is away, not a refusal: the job goes on when it is back.
 - [x] Let a drill build update an app that is not pinned yet, and try Ares's whole update (check, offer, download, install, roll back, refused fakes) with a throwaway key on Linux and through the Android receipt.
 - [ ] Pin Ares's channel in `internal/daemon/latest.go` when its public fingerprint exists.
-- [ ] Warn before removing or resetting a device that keeps offloaded files for another one, with the number of files, and offer to bring them back first.
+- [x] Warn before removing a device that keeps files offloaded from this one, with the number of files.
+- [ ] Warn on the device that keeps the files too, before Sol is removed from it (its copies move aside with the old identity, nothing is deleted).
 - [ ] Let a device that others rely on hand its promises to a third one.
 - [ ] Try the approval screen for an app's folders and offloading from a phone on a physical Pixel.
 

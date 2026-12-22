@@ -480,7 +480,11 @@ func (d *Daemon) adminHandler() http.Handler {
 		return d.UpdateDevice(r.Context(), r.PathValue("id"), p)
 	})
 	j("DELETE /admin/v1/devices/{id}", "devices.remove", func(r *http.Request) (any, error) {
-		return nil, d.RemoveDevice(r.PathValue("id"))
+		id := r.PathValue("id")
+		if n := d.Blobnet.KeptBy(id); n > 0 && r.URL.Query().Get("force") != "1" {
+			return nil, sol.Errorf("conflict", keptThere(n))
+		}
+		return nil, d.RemoveDevice(id)
 	})
 	j("POST /admin/v1/invite", "invite", func(r *http.Request) (any, error) {
 		var b struct {

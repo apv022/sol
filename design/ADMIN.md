@@ -77,7 +77,7 @@ other users on the same computer can reach loopback. So the browser needs a sess
 | `DELETE people/{id}` | unpair (both sides drop the contact; their copies of shared data stay with them) |
 | `GET devices` | my devices: id, name, online, admin, anchor, last seen, this one |
 | `PATCH devices/{id}` `{name, anchor, admin}` | change (admin devices only; admin needs P) |
-| `DELETE devices/{id}` | remove from my device list (admin devices only) |
+| `DELETE devices/{id}` | remove from my device list (admin devices only); `conflict` while it keeps blobs offloaded from this device that this device has no copy of (PROTOCOL.md §Offloading blobs), unless `?force=1` |
 | `POST invite` `{join, anonymous}` | a one-time link `{link, expires}` (pair a person, or join a device of mine); `anonymous` makes a pair link with only the onion, whose redeemer becomes an anonymous contact (an error while there is no onion yet; never with `join`) |
 | `POST pair` `{link}` | redeem a link |
 | `GET apps` | installed apps: id, name, version, running, url, icon, description, scopes; an external app (API.md "Apps Sol does not run") also `external`, `package`, and `icon` `/app-icons/<id>?v=…` when it connected with one |

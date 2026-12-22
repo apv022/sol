@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/apv022/sol/internal/identity"
@@ -13,6 +14,15 @@ func refuseHolds() string {
 		return "a phone does not keep files for other devices"
 	}
 	return ""
+}
+
+// keptThere is why a device should not leave my device list yet: files of this device are only
+// there.
+func keptThere(n int) string {
+	if n == 1 {
+		return "It keeps 1 file that is no longer on this device. Bring it back in Files first, or you lose access to it here."
+	}
+	return fmt.Sprintf("It keeps %d files that are no longer on this device. Bring them back in Files first, or you lose access to them here.", n)
 }
 
 // blobSpace returns the bytes free where the blobs are.

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,9 +19,11 @@ import (
 
 	"github.com/apv022/sol/internal/blob"
 	"github.com/apv022/sol/internal/blobnet"
+	sold "github.com/apv022/sol/internal/daemon"
 	"github.com/apv022/sol/internal/feeds"
 	"github.com/apv022/sol/internal/identity"
 	"github.com/apv022/sol/internal/pairing"
+	"github.com/apv022/sol/sdk/go/sol"
 )
 
 // reach connects d to other again after a restart forgot its peers.
@@ -818,5 +821,45 @@ func TestOffloadALargeLibraryOfBlobs(t *testing.T) {
 		if a1.bn.HeldBy(h) != a2.id() {
 			t.Fatal(fmt.Sprint("forgotten: ", h))
 		}
+	}
+}
+
+// TestRemoveDeviceThatKeepsFiles: a device is not dropped from the list by accident while it
+// has the only copies of files offloaded from here.
+func TestRemoveDeviceThatKeepsFiles(t *testing.T) {
+	laptop := startNode(t, sold.InitOptions{Name: "Alice", Device: "laptop"}, nil)
+	server := joinNode(t, laptop, nil)
+	waitSession(t, laptop, server)
+	do := admin(t, laptop)
+	var hashes []string
+	for i := range 3 {
+		data, h := randomBlob(5000, uint64(40+i))
+		if _, err := laptop.Blobs.Put(bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+		hashes = append(hashes, h)
+	}
+	if err := laptop.Blobnet.Offload(t.Context(), server.DeviceID(), hashes[:2], func(u blobnet.OffloadUpdate) {
+		if u.State == blobnet.StateKept {
+			t.Errorf("kept: %+v", u)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() bool {
+		return slices.ContainsFunc(laptop.Devices(), func(d sold.DeviceInfo) bool { return d.ID == server.DeviceID() })
+	}
+	err := do("DELETE", "/admin/v1/devices/"+server.DeviceID(), nil, nil)
+	if !errors.Is(err, sol.ErrConflict) || !strings.Contains(err.Error(), "2 files") || !listed() {
+		t.Fatalf("removed a device that keeps files: %v", err)
+	}
+	if err := laptop.Blobnet.Restore(t.Context(), hashes[:1], func(blobnet.OffloadUpdate) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err = do("DELETE", "/admin/v1/devices/"+server.DeviceID(), nil, nil); !errors.Is(err, sol.ErrConflict) || !strings.Contains(err.Error(), "1 file ") {
+		t.Fatalf("after bringing one back: %v", err)
+	}
+	if err = do("DELETE", "/admin/v1/devices/"+server.DeviceID()+"?force=1", nil, nil); err != nil || listed() {
+		t.Fatalf("remove anyway: %v", err)
 	}
 }

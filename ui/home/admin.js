@@ -58,7 +58,8 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     unpair: (id) => req('DELETE', `people/${enc(id)}`),
     devices: () => get('devices'),
     updateDevice: (id, patch) => req('PATCH', `devices/${enc(id)}`, patch),
-    removeDevice: (id) => req('DELETE', `devices/${enc(id)}`),
+    /** Removes a device. While it keeps files of this one it fails with `conflict`, unless force. */
+    removeDevice: (id, force) => req('DELETE', `devices/${enc(id)}${force ? '?force=1' : ''}`),
     invite: (join = false, anonymous = false) => post('invite', { join, anonymous }),
     pair: (link) => post('pair', { link }),
     apps: () => get('apps'),

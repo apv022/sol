@@ -185,6 +185,25 @@ func (s *Service) loadOffloads() {
 	}
 }
 
+// KeptBy counts the blobs device keeps for this one that this one has no copy of now.
+func (s *Service) KeptBy(device string) int {
+	s.off.mu.Lock()
+	var hashes []string
+	for h, o := range s.off.away {
+		if o.Device == device && o.Away() {
+			hashes = append(hashes, h)
+		}
+	}
+	s.off.mu.Unlock()
+	n := 0
+	for _, h := range hashes {
+		if _, local := s.localSize(h); !local {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *Service) localSize(hash string) (int64, bool) {
 	f, err := s.cfg.Blobs.Open(hash)
 	if err != nil {
