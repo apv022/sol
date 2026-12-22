@@ -55,6 +55,43 @@ Each top-level folder (and any shared folder) is either **kept** (files on disk,
 folders kept on desktop, online only on Android except ones I pin and `Notes/` (Notes reads its
 files from disk); folders shared with me online only. Music and Movies stream online-only files by blob hash without writing them to disk.
 
+## Offload
+
+Files, folders or a selection can be offloaded to one of my other devices (my anchor first): they
+become online only here, after that device confirmed that it keeps them. It is never a deletion:
+nothing is published, the files stay listed on every device, open and stream from the device that
+has them, and come back with "Keep on this device".
+
+- **The check.** Files hands the contents to the daemon (API.md §4 "Offloading"), which answers
+  "offloaded" for one only after the other device has read it back from its own disk, compared
+  its hash and promised to keep it. Only then does the copy in the folder go, and right before
+  that Files reads it once more: a file that was edited, replaced or removed since it was asked
+  for stays, and so does one that is in conflict. Files that appear in the folder meanwhile are
+  not part of it.
+- **What stays says why** (`kept`, with a reason: the device is full, its Sol is too old, the file
+  changed, another device relies on this copy). The rest goes on.
+- **A job** (`offload.json`) goes on in the background and after a restart. While the device is
+  not connected it waits, without polling, and goes on when it is; after 7 days it gives up on
+  what is left. A newer request for the same files takes them out of an older one, so "Keep on
+  this device" ends an offload that was still waiting.
+- **Crashes.** That a file is meant to be gone is on disk (synced) before the file is: a crash in
+  between leaves a copy too many, never a missing file that the next scan would publish as deleted.
+  The same holds for `files.keep {keep: false}`.
+- **Afterwards** an offloaded file that another device renames stays online only here, and an edit
+  made elsewhere does not download it again. New files in the folder download as before, unless
+  the person also chose "download only when opened" (`files.ondemand`).
+- **Other apps** may offload, bring back and cancel inside a folder their manifest has with mode
+  `write`, without an approval each time (API.md §6 `within`). Otherwise the person approves in the
+  Inbox; an approval given more than 10 minutes after the question frees nothing, because the
+  folder may hold other files by then.
+- Notes, `.sol/`, `.solignore` and folders shared with me are not offloaded. `files.keep {keep:
+  false}` still makes a folder online only at once, without asking another device: the daemon
+  keeps its own copy of those contents, so nothing depends on another device, and less space is
+  freed.
+- **Limits.** The promise is between devices: removing or resetting a device that keeps offloaded
+  files loses them if no other device has a copy. Bring them back first (`files.offload_check`
+  asks the device to read them all again).
+
 ## Sharing
 
 - Sharing a subfolder with a person, read or write, creates a feed `share.<id>` holding only that
@@ -170,6 +207,9 @@ if kept), `files.write {path, blob | text}`, `files.mkdir {path}`, `files.move {
 `files.sent`, `files.received`, `files.receive {send, accept}` (see Send), `files.trash_list`,
 `files.trash_restore {ids, to?}`, `files.trash_purge {ids}` and `files.trash_empty` (destructive,
 approval for agents), `files.trash_settings {days?, versions?}` (no arguments shows them),
+`files.offload_devices`, `files.offload {paths, device?, wait?}`, `files.bring_back {paths, wait?}`,
+`files.offload_status {id?, after?, all?}` (with `after` it answers when the job changed),
+`files.offload_cancel {paths | id}`, `files.offload_check {paths, device?}` (see Offload),
 `files.versions {path}`, `files.version_restore {path, id}`, `files.version_delete {path, ids}`
 (destructive, approval for agents) (see Trash and versions). `files.delete` answers the `trash` ids
 of what it deleted. `files.list Shared` always
@@ -185,7 +225,7 @@ with an Undo toast (it restores from Trash, folders too; folders ask first), a T
 original folder, when, from which device, size, when it is gone; Restore, Delete forever, Empty
 trash), Versions in the file menu and the viewer (each earlier content with Download, Restore and
 Delete), a share sheet with people,
-a "Shared" section (which also carries incoming sends with Save / Decline and a short "Sent" list), "Send to…" in the file menu, selection bar and viewer (contact picker with online state, optional note), keep on device / online only per folder, sync status with "Sync now", and
+a "Shared" section (which also carries incoming sends with Save / Decline and a short "Sent" list), "Send to…" in the file menu, selection bar and viewer (contact picker with online state, optional note), "Offload to a device…" (a device picker with room and state, then a card with progress, Stop, and what stayed and why) and "Keep on this device" in the same menus and per folder, sync status with "Sync now", and
 conflicts listed with "keep this / keep that / keep both". Phone layout first-class. Uses `ui/kit`
 and `sol.js` only.
 
@@ -220,8 +260,8 @@ clock); settings set on one device hold on the other; versions come from an over
 another device, a merge and a conflict choice, restore and delete everywhere and honour the cap;
 dry runs change nothing; purge, empty, version delete and the cap free the bytes (never ones a
 live file, Trash item or version shares), share feeds release them too, and a crossing release
-is answered with a keep (`release_test.go`; e2e: a purged file's blob leaves both of my devices'
+is answered with a keep (`release_test.go`; offloading: `offload_test.go`, with edits during the check, crashes at every step and two devices offloading at random; internal/e2e/offload_test.go and offload_kill_test.go do the same with real daemons, killed at every step; e2e: a purged file's blob leaves both of my devices'
 disks and the contact can no longer fetch it). The viewer's
 step, swipe and slide rules, the send rules (`ui/send.js`) and the Trash wording and expiry timer
-(`ui/trash.js`) run in a browser:
+(`ui/trash.js`) and the offload rules (`ui/offload.js`) run in a browser:
 `apps/files/test/index.html` (`make browser-test`).

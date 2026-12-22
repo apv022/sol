@@ -413,23 +413,26 @@ type Daemon struct {
 	snRouter SolnetRouter  // installs the system-mode interface (nil: the OS's, on first use)
 }
 
-// appsRef lets the API server reach the host, which is built after it.
-type appsRef struct{ h *apphost.Host }
+// appsRef lets the API server reach the host, which is built after it (and after the first
+// request may have come in).
+type appsRef struct{ h atomic.Pointer[apphost.Host] }
 
 // App implements appapi.Apps.
 func (a *appsRef) App(id string) (appapi.App, bool) {
-	if a.h == nil {
+	h := a.h.Load()
+	if h == nil {
 		return appapi.App{}, false
 	}
-	return a.h.App(id)
+	return h.App(id)
 }
 
 // List implements appapi.Apps.
 func (a *appsRef) List() []appapi.App {
-	if a.h == nil {
+	h := a.h.Load()
+	if h == nil {
 		return nil
 	}
-	return a.h.List()
+	return h.List()
 }
 
 // Start brings a device up from its data directory.
@@ -605,7 +608,7 @@ func Start(o Options) (_ *Daemon, err error) {
 		OnChange: d.appChanged, Log: d.log}); err != nil {
 		return nil, err
 	}
-	apps.h = d.Host
+	apps.h.Store(d.Host)
 	if err := d.startUI(); err != nil {
 		return nil, err
 	}

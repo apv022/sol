@@ -376,6 +376,10 @@ func (s *Service) offloadOne(ctx context.Context, device, hash string, report fu
 	if err == nil {
 		err = ctx.Err()
 	}
+	if err != nil && local && !renew && asRefusal(err).reason == ReasonMissing {
+		// This device has it, so what failed is getting it across.
+		err = refuse(ReasonStalled, "copying the file to the device did not get through")
+	}
 	if err != nil {
 		if r := asRefusal(err); renew && local && (r.reason == ReasonMissing || r.reason == ReasonDamaged) {
 			// It lost what it promised to keep, and this device still has the bytes: they are the
@@ -652,6 +656,7 @@ func (s *Service) pull(ctx context.Context, hash string, progress func(string, i
 	}
 	tick := time.NewTicker(HoldHeartbeat)
 	defer tick.Stop()
+	var have int64
 	for {
 		select {
 		case <-ctx.Done():
@@ -660,7 +665,10 @@ func (s *Service) pull(ctx context.Context, hash string, progress func(string, i
 			return j.err
 		case <-tick.C:
 			if p := j.partial(); p != nil {
-				progress(StateCopying, present(p), p.Size())
+				// Never backwards: a range that completes is counted twice or not at all for an
+				// instant.
+				have = max(have, min(present(p)+j.arriving.Load(), p.Size()))
+				progress(StateCopying, have, p.Size())
 			}
 		}
 	}

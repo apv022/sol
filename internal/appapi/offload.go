@@ -3,6 +3,7 @@ package appapi
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 
@@ -11,9 +12,23 @@ import (
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
-// The offload endpoints (API.md §4 "Offloading"), for apps with the "offload" scope. The three
+// The offload endpoints (API.md §4 "Offloading"), for apps that may write the whole synced
+// folder (Files). There is no scope of its own for this: an older Sol skips an app whose manifest
+// names a scope it does not know, so going back to one would have left the person without Files.
+// The three
 // POSTs answer with one JSON update per line as things happen, the last one for every blob
 // final; closing the request cancels what is not finished.
+
+// wholeFolder lets an app through whose manifest gives it the whole synced folder with mode
+// "write": what these calls do to any blob is less than what it may do anyway.
+func wholeFolder(h handler) handler {
+	return func(q req, w http.ResponseWriter, r *http.Request) (any, error) {
+		if !slices.Contains(q.m.Folders, sol.FolderAccess{Path: "*", Mode: sol.ModeWrite}) {
+			return nil, sol.Errorf("forbidden", "only an app that manages the whole synced folder may do this: call the Files actions instead")
+		}
+		return h(q, w, r)
+	}
+}
 
 // updates streams what run reports.
 func (s *Server) updates(w http.ResponseWriter, run func(report func(blobnet.OffloadUpdate)) error) (any, error) {

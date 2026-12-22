@@ -1,4 +1,11 @@
 # TASKS.md
+## Offloading to another device
+- [x] Free this device's copy of files only after a chosen device read its own back, compared the hash and promised to keep it. Daemon, SDK (`sol.OffloadFiles` and friends), Files actions and UI. Specs: design/API.md §4 and §6, design/PROTOCOL.md §Offloading blobs, design/apps/FILES.md "Offload".
+- [x] Test on real daemons: killed at every step and at random, a disk that fills up mid-copy, slow and stalled links, damaged copies, an older Sol and going back to one, two devices offloading to each other, three at random.
+- [ ] Warn before removing or resetting a device that keeps offloaded files for another one, with the number of files, and offer to bring them back first.
+- [ ] Let a device that others rely on hand its promises to a third one.
+- [ ] Try the approval screen for an app's folders and offloading from a phone on a physical Pixel.
+
 ## Signed update after 0.3.26
 - [x] Keep the daemon alive to flush the successful self-update response when the detached restart worker wins the race. Test normal and worker-first ordering with corrupt downloads, continuity and peer reconnection.
 

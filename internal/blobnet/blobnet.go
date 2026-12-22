@@ -86,7 +86,8 @@ var (
 	MaxInFlight = 4
 	// HeadTimeout bounds asking one source what it holds.
 	HeadTimeout = 15 * time.Second
-	// RangeTimeout bounds fetching one 4 MiB range from one source.
+	// RangeTimeout gives up on a source that sent less than rangeFloor of a 4 MiB range in this
+	// time. A slow link (Tor) is waited for as long as it moves.
 	RangeTimeout = 2 * time.Minute
 	// IdleTimeout ends a fetch opened by Get that nobody reads from.
 	IdleTimeout = time.Minute

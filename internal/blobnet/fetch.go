@@ -53,6 +53,8 @@ type job struct {
 	done  chan struct{} // closed when the job ends; err is then set
 	kick  chan struct{} // wakes the scheduler (a new want or demand)
 
+	arriving atomic.Int64 // bytes received of ranges that are not complete yet
+
 	mu     sync.Mutex
 	p      *blob.Partial
 	demand bool  // fetch everything (set by Fetch, the copier, any read)
@@ -312,7 +314,7 @@ func (j *job) schedule(ctx context.Context, p *blob.Partial, srcs []*source) err
 			inflight[i] = src
 			src.load++
 			go func() {
-				data, err := fetchRange(ctx, src.sess, j.hash, i, p.Size())
+				data, err := j.fetchRange(ctx, src.sess, i, p.Size())
 				results <- rangeResult{i, src, data, err}
 			}()
 		}
@@ -407,12 +409,20 @@ type statusError int
 
 func (e statusError) Error() string { return "blobnet: source answered " + http.StatusText(int(e)) }
 
+// rangeFloor is what a source has to send in RangeTimeout to be waited for further.
+const rangeFloor = 64 << 10
+
+// errSlow is why a range from a source that hardly sends anything was given up.
+var errSlow = errors.New("blobnet: the source sent too little for too long")
+
 // fetchRange gets range i of the blob from one device.
-func fetchRange(ctx context.Context, sess *session.Session, hash string, i int, size int64) ([]byte, error) {
+func (j *job) fetchRange(ctx context.Context, sess *session.Session, i int, size int64) ([]byte, error) {
 	off, n := blob.ChunkRange(i, size)
-	ctx, cancel := context.WithTimeout(ctx, RangeTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://peer"+Path+blob.Ref(hash), nil)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(RangeTimeout, func() { cancel(errSlow) })
+	defer timer.Stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://peer"+Path+blob.Ref(j.hash), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -430,8 +440,22 @@ func fetchRange(ctx context.Context, sess *session.Session, hash string, i int, 
 		return nil, fmt.Errorf("blobnet: source sent range %q, want %q", resp.Header.Get("Content-Range"), want)
 	}
 	data := make([]byte, n)
-	if _, err := io.ReadFull(resp.Body, data); err != nil {
-		return nil, err
+	got, counted := 0, 0
+	defer func() { j.arriving.Add(-int64(got)) }() // from here on the range counts as present
+	for got < len(data) {
+		k, err := resp.Body.Read(data[got:])
+		got += k
+		j.arriving.Add(int64(k))
+		if got-counted >= rangeFloor {
+			counted = got
+			timer.Reset(RangeTimeout)
+		}
+		if err != nil && got < len(data) {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
 	}
 	return data, nil
 }

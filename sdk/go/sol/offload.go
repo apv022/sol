@@ -15,7 +15,7 @@ import (
 // in the background and survives restarts.
 //
 // The blob level (API.OffloadBlobs and friends) is what Files itself is built on. It needs the
-// "offload" scope.
+// scope "blobs" and the whole synced folder with mode "write".
 
 // States of an OffloadUpdate and of a FileOffload.
 const (

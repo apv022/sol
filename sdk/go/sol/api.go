@@ -44,7 +44,7 @@ type API interface {
 	Unpin(ctx context.Context, hashes []string) error
 
 	// OffloadBlobs frees this device's copies of blobs once req.Device, another of my devices,
-	// confirmed that it keeps each one (scope "offload"; offload.go). It returns the final update
+	// confirmed that it keeps each one (only for an app that may write the whole synced folder; offload.go). It returns the final update
 	// of every blob; report, if set, also gets the progress, from one goroutine at a time.
 	OffloadBlobs(ctx context.Context, req OffloadRequest, report func(OffloadUpdate)) ([]OffloadUpdate, error)
 	// RestoreBlobs brings blobs back and then releases the device that kept them.

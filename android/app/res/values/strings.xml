@@ -28,7 +28,6 @@
     <string name="scope_actions">Use the actions of your other Sol apps (changes need your approval)</string>
     <string name="scope_inbox">Send you notices and approval requests</string>
     <string name="scope_dial">Open live connections to your contacts’ apps</string>
-    <string name="scope_offload">Free up space on this device by moving stored files to your other devices</string>
     <string name="folder_write">Manage your SolDrive folder “%1$s” without asking each time, such as offloading its files to another device of yours and downloading them again</string>
     <string name="folder_read">Know that it works with your SolDrive folder “%1$s”</string>
     <string name="scope_reads">Read the data of your %1$s app</string>

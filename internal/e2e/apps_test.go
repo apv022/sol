@@ -175,6 +175,12 @@ func TestCrossAppActionNeedsApproval(t *testing.T) {
 		`{"action":"files.list","args":{"path":"/"}}`, nil); code != 200 || strings.Contains(body, "approval") {
 		t.Fatalf("cross-app read: %d %s", code, body)
 	}
+	// Nor may it free blobs itself, whatever their folder.
+	for _, p := range []string{"blobs/offload", "blobs/restore", "blobs/check"} {
+		if code, body := ui(t, d, "notes", "POST", "/_sol/v1/"+p, origin(d, "notes"), `{"hashes":[]}`, nil); code != http.StatusForbidden {
+			t.Fatalf("%s from Notes: %d %s", p, code, body)
+		}
+	}
 	if code, body := call(t, d, "files.mkdir", `{"path":"/Mine"}`); code != 200 || strings.Contains(body, "approval") {
 		t.Fatalf("own write: %d %s", code, body)
 	}

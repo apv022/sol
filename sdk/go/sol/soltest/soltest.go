@@ -27,7 +27,7 @@ import (
 )
 
 // Manifest is the app.json of the docs app every person of a World runs.
-const Manifest = `{"id":"docs","version":"1","exec":"docs","scopes":["feeds","blobs","people","dial","actions","inbox","offload"],
+const Manifest = `{"id":"docs","version":"1","exec":"docs","scopes":["feeds","blobs","people","dial","actions","inbox"],"folders":[{"path":"*","mode":"write"}],
  "actions":[
   {"name":"docs.count","effect":"read","input":{"type":"object","properties":{"n":{"type":"integer"}}}},
   {"name":"docs.rename","effect":"write","input":{"type":"object","required":["title"],"properties":{"title":{"type":"string"}}}},

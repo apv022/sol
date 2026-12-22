@@ -218,10 +218,11 @@ bytes. The SDK has `sol.Release`, `sol.BlobRefs` and `sol.BlobIndex` for this.
 
 ### Offloading: free this device's copy once another device has one
 
-Scope `offload`. Freeing space must never lose anything, so a copy goes only after another
+Scope `blobs`, and only for an app whose manifest has the whole synced folder with mode `write`
+(`{"path": "*", "mode": "write"}`: Files); others get `forbidden`. Freeing space must never lose anything, so a copy goes only after another
 device of mine has the bytes on its own disk, has read them back and compared their hash, and has
 promised to keep them. Files uses this for "Offload"; apps that work with files in the synced
-folder call Files instead (below) and need no `offload` scope.
+folder call Files instead (below) and need only the scope `actions`.
 
 | Call | Does |
 |---|---|

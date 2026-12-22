@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -76,6 +77,14 @@ type daemon struct {
 	// blobGate, when set, runs before every /p/blobs/ request is served;
 	// false drops the request unanswered.
 	blobGate atomic.Pointer[func(*http.Request) bool]
+	// slow, when set, paces what this device sends of blobs: bytes per 20 ms and request.
+	slow atomic.Pointer[atomic.Int64]
+	// oldBlobs answers the offload requests as a Sol from before them does.
+	oldBlobs atomic.Bool
+	// free, when set, is the free disk space the blob service sees.
+	free atomic.Pointer[int64]
+	// notMine lists device IDs taken off the person's list (tests of offloading).
+	notMine sync.Map
 }
 
 func whoami(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +148,14 @@ func (d *daemon) startNet(listen string) {
 	}
 	bn, err := blobnet.New(blobnet.Config{Blobs: d.blobs, Feeds: d.store, Refs: d.refs, Pins: d.pins,
 		Sessions: func() []*session.Session { return m.Sessions() }, Anchor: d.anchor,
+		Self: identity.ID(d.dev()),
+		Mine: func(id string) bool { _, gone := d.notMine.Load(id); return !gone },
+		Free: func() (int64, bool) {
+			if f := d.free.Load(); f != nil {
+				return *f, true
+			}
+			return 0, false
+		},
 		Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +165,19 @@ func (d *daemon) startNet(listen string) {
 	mx.HandleFunc(blobnet.Path, func(w http.ResponseWriter, r *http.Request) {
 		if g := d.blobGate.Load(); g != nil && !(*g)(r) {
 			return
+		}
+		if d.oldBlobs.Load() {
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			if r.URL.Path == blobnet.Path+"hold" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+		}
+		if p := d.slow.Load(); p != nil && r.Method == http.MethodGet {
+			w = &slowWriter{w, p}
 		}
 		bn.ServeHTTP(w, r)
 	})
@@ -167,6 +197,24 @@ func (d *daemon) startNet(listen string) {
 	}
 	d.m, d.rep, d.bn = m, rep, bn
 	go d.m.Serve(ln)
+}
+
+type slowWriter struct {
+	http.ResponseWriter
+	pace *atomic.Int64
+}
+
+func (w *slowWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *slowWriter) Write(b []byte) (n int, err error) {
+	for n < len(b) && err == nil {
+		var k int
+		k, err = w.ResponseWriter.Write(b[n:min(len(b), n+int(w.pace.Load()))])
+		n += k
+		_ = http.NewResponseController(w.ResponseWriter).Flush()
+		time.Sleep(20 * time.Millisecond)
+	}
+	return n, err
 }
 
 // anchor reports whether this device is an anchor in my device list.

@@ -134,7 +134,7 @@ type FolderAccess struct {
 	Mode string `json:"mode"`
 }
 
-var knownScopes = map[string]bool{"feeds": true, "blobs": true, "people": true, "dial": true, "actions": true, "inbox": true, "offload": true, "raypass-v1": true}
+var knownScopes = map[string]bool{"feeds": true, "blobs": true, "people": true, "dial": true, "actions": true, "inbox": true, "raypass-v1": true}
 
 // ParseManifest decodes and validates an app.json document.
 func ParseManifest(data []byte) (*Manifest, error) {

@@ -187,7 +187,6 @@ public class ConnectActivity extends Activity {
             case "feeds": return getString(R.string.scope_feeds);
             case "blobs": return getString(R.string.scope_blobs);
             case "actions": return getString(R.string.scope_actions);
-            case "offload": return getString(R.string.scope_offload);
             case "inbox": return getString(R.string.scope_inbox);
             case "dial": return getString(R.string.scope_dial);
             default: return s;

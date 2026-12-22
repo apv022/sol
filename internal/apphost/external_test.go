@@ -62,14 +62,16 @@ func TestExternalRegisterBindAndReload(t *testing.T) {
 	if b, ok := h.External("music"); !ok || b.Cert != certA || b.Package != "org.example.music" {
 		t.Fatalf("binding %+v", b)
 	}
-	// Refusals: a UI, folders, an unknown scope, the reserved id, a builtin's id, another
+	// Refusals: a UI, the whole synced folder, an unknown scope, the reserved id, a builtin's id, another
 	// package or cert for the id, the same package under another cert.
 	for _, c := range []struct {
 		m         sol.Manifest
 		pkg, cert string
 	}{
 		{sol.Manifest{ID: "x", UI: "/"}, "org.x.y", certA},
-		{sol.Manifest{ID: "x", Folders: []sol.FolderAccess{{Path: "Music", Mode: "read"}}}, "org.x.y", certA},
+		{sol.Manifest{ID: "player", Folders: []sol.FolderAccess{{Path: "*", Mode: "write"}}}, "org.x.y", certA},
+		{sol.Manifest{ID: "player", Folders: []sol.FolderAccess{{Path: "../etc", Mode: "write"}}}, "org.x.y", certA},
+		{sol.Manifest{ID: "player", Folders: []sol.FolderAccess{{Path: "Music", Mode: "all"}}}, "org.x.y", certA},
 		{sol.Manifest{ID: "x", Scopes: []string{"root"}}, "org.x.y", certA},
 		{sol.Manifest{ID: "sol"}, "org.x.y", certA},
 		{sol.Manifest{ID: "echo"}, "org.x.y", certA},
@@ -86,6 +88,13 @@ func TestExternalRegisterBindAndReload(t *testing.T) {
 	}
 	if err := h.Restart("music"); err == nil {
 		t.Error("restart of an external app")
+	}
+	// Named folders are kept with the app: what it may manage through Files (API.md §6).
+	if _, _, err := h.RegisterExternal(&sol.Manifest{ID: "player", Folders: []sol.FolderAccess{{Path: "Music", Mode: "write"}}}, "org.x.y", certA, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := h.App("player"); !ok || !a.Manifest.Writes("Music/a.mp3") || a.Manifest.Writes("Notes/a") {
+		t.Fatalf("folders: %+v", a.Manifest)
 	}
 	// Re-approval of the same binding: a new token, the old one revoked.
 	_, token2, err := h.RegisterExternal(&sol.Manifest{ID: "music", Name: "Music"}, "org.example.music", certA, nil)
