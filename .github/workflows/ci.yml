@@ -41,6 +41,7 @@ jobs:
           go test $RACE -v ./... github.com/apv022/sol-files/... github.com/apv022/sol-notes/... github.com/apv022/sol-photos/... github.com/apv022/sol-tasks/... github.com/apv022/sol-calendar/... > test.log 2>&1
           rc=$?
           grep -E '^(--- FAIL|FAIL|ok |panic:)|_test\.go:[0-9]+:' test.log
+          grep -A40 -m3 -E '^(panic:|fatal error:|WARNING: DATA RACE)' test.log
           exit $rc
       - name: test log
         if: always()

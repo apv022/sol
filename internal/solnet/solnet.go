@@ -612,7 +612,12 @@ func (l *listener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		ap, err := netip.ParseAddrPort(c.RemoteAddr().String())
+		ra := c.RemoteAddr()
+		if ra == nil { // reset by the other side before it was accepted
+			c.Close()
+			continue
+		}
+		ap, err := netip.ParseAddrPort(ra.String())
 		if err != nil {
 			c.Close()
 			continue
@@ -631,7 +636,11 @@ func (s *Stack) track(c net.Conn, remote netip.Addr) (net.Conn, error) {
 		c.Close()
 		return nil, ErrClosed
 	}
-	tc := &conn{Conn: c, s: s, remote: remote}
+	tc := &conn{Conn: c, s: s, remote: remote, la: c.LocalAddr(), ra: c.RemoteAddr()}
+	if tc.la == nil || tc.ra == nil { // it ended meanwhile
+		c.Close()
+		return nil, net.ErrClosed
+	}
 	if s.conns[remote] == nil {
 		s.conns[remote] = map[net.Conn]struct{}{}
 	}
@@ -644,8 +653,14 @@ type conn struct {
 	net.Conn
 	s      *Stack
 	remote netip.Addr
+	la, ra net.Addr
 	once   sync.Once
 }
+
+// LocalAddr and RemoteAddr are the ends the connection had when it opened. The stack forgets
+// them once the other side resets it and answers nil, which callers of net.Conn don't expect.
+func (c *conn) LocalAddr() net.Addr  { return c.la }
+func (c *conn) RemoteAddr() net.Addr { return c.ra }
 
 // Close closes the connection and forgets it.
 func (c *conn) Close() error {

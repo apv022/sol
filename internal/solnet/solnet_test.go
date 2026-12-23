@@ -217,6 +217,46 @@ func TestStacks(t *testing.T) {
 	}
 }
 
+// resetConn is what the stack hands out for a connection the other side has reset already.
+type resetConn struct {
+	net.Conn
+	local  net.Addr
+	remote net.Addr
+}
+
+func (c resetConn) LocalAddr() net.Addr  { return c.local }
+func (c resetConn) RemoteAddr() net.Addr { return c.remote }
+
+type connList struct{ cs []net.Conn }
+
+func (l *connList) Accept() (net.Conn, error) {
+	if len(l.cs) == 0 {
+		return nil, net.ErrClosed
+	}
+	c := l.cs[0]
+	l.cs = l.cs[1:]
+	return c, nil
+}
+func (l *connList) Close() error   { return nil }
+func (l *connList) Addr() net.Addr { return &net.TCPAddr{} }
+
+// TestAcceptReset: a connection reset before it was accepted has no addresses. It is dropped,
+// and the listener goes on; it used to bring all of Sol down.
+func TestAcceptReset(t *testing.T) {
+	p := newPair(t)
+	end := func() net.Conn { a, b := net.Pipe(); t.Cleanup(func() { b.Close() }); return a }
+	at := &net.TCPAddr{IP: addrA.AsSlice(), Port: 9}
+	ln := &listener{s: p.b, Listener: &connList{cs: []net.Conn{resetConn{Conn: end()}, resetConn{Conn: end(), remote: at}, resetConn{Conn: end(), local: at, remote: at}}}}
+	c, err := ln.Accept()
+	if err != nil || c.RemoteAddr() != at || c.LocalAddr() != at {
+		t.Fatalf("the good connection after two reset ones: %v", err)
+	}
+	c.Close()
+	if _, err := ln.Accept(); err == nil {
+		t.Fatal("accepted past the end")
+	}
+}
+
 // syn builds a TCP SYN from src:1234 to dst:port with a valid checksum.
 func syn(src, dst netip.Addr, port uint16) []byte {
 	p := packet(src, dst, 20)
