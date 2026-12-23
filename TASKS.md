@@ -14,6 +14,8 @@ Ares never connects, so it was missing there too. Reproduced in `TestAresAndroid
   stand-in for Ares through Android's own confirmation.
 - [ ] Release it: a push to main publishes, and APV says when. Then Sol itself has to be updated on the phone first.
 - [ ] Try it on APV's Pixel with the real Ares.
+- [ ] Not from this change: `TestMaxPeerStreams` in `internal/mux` fails now and then, on main too. A write just after the
+  peer's reset arrives says "use of closed network connection" instead of `ErrReset`. A re-run of the failed job passes.
 
 ## Security pass (2026-12-23, shipped in v0.3.31)
 
