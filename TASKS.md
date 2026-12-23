@@ -7,7 +7,7 @@
 - [x] Files never takes a tree it could not read in full for deletions: a start cut short (Sol stopping, or not answering) left the folder empty until the next start. Older than offloading; found by its random stop test.
 - [x] Use Solnet's network stack for WireGuard paths too: a late packet could crash Sol while the tunnel closed.
 - [x] Cancel means what it says: nothing more is freed once it is answered, and the job never calls a file kept whose copy is gone. Cancelled at every step, at random and before a power cut.
-- [ ] Pin Ares's channel when its public fingerprint exists. Exact steps below, "The one step left".
+- [x] Trust Ares's own channel key (made by APV, public fingerprint in `internal/daemon/latest.go`), so Settings, `sol update` and the phone offer its signed releases.
 - [x] Warn before removing a device that keeps files offloaded from this one, with the number of files.
 - [ ] Warn on the device that keeps the files too, before Sol is removed from it (its copies move aside with the old identity, nothing is deleted).
 - [ ] Let a device that others rely on hand its promises to a third one.
@@ -46,18 +46,10 @@ keeps offloaded files; updates know Ares's Android package. The first two of tho
 - Not tried on a physical phone or on APV's own devices.
 - 0.3.28 and older could publish the emptied folder as deleted. Those files are in Files' Trash, 30 days by default.
 
-**The one step left: let Sol offer Ares's updates.** No branch holds it; make it on main once APV has made Ares's
-channel key and the public fingerprint (52 characters, a-z and 2-7) is known. Never commit the private key, and never
-pin a test key.
-1. `internal/daemon/latest.go`: add `"ares": "<fingerprint>",` to the `publisher` map. `androidPackage` has Ares already.
-   The list in `sdk/go/cliupdate/update.go` (`TestCLITrustPins`) is only for `sol update` and `raygent update`: leave it.
-2. `cmd/sol/bulk_update_test.go`: add `"ares"` to the ids whose pins are patched, and `"ares": "1.0.1"` to the releases it
-   serves. Expect `ares 1.0.0: available 1.0.1`, then `updated 1.0.1`, then `ares 1.0.1: up to date`, and 2 downloads
-   in place of 1.
-3. `README.md`, "Explicit updates from a local shell": Ares now updates like Raychat.
-4. `go test ./cmd/sol ./internal/daemon`, then push main. This changes shipped code, so it publishes the next release.
-5. The Ares repo signs its record in `android-release.yml` when the secret `ARES_CHANNEL_KEY_B64` is set. Check with
-   `sol update --app ares --check` after its next release.
+**Ares's updates.** Pinned in `publisher` in `internal/daemon/latest.go`; `cmd/sol/bulk_update_test.go` covers it. APV holds
+the private key, which is the secret `ARES_CHANNEL_KEY_B64` in the Ares repo; never commit it or pin a test key. Ares's
+`android-release.yml` signs `sol-channel.bin` from 0.1.41 on. A release without that file is not offered. Check with
+`sol update --app ares --check`. The list in `sdk/go/cliupdate/update.go` is only for `sol update` and `raygent update`.
 
 **Releasing:** a push to main publishes a signed release, except when only docs, `TASKS.md` or tests changed
 (`paths-ignore` in `.github/workflows/latest.yml`). It waits for that push's CI. When the macOS job is cancelled for lack

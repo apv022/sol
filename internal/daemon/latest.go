@@ -33,6 +33,7 @@ var publisher = map[string]string{
 	"raygent":    "f4mejrgcmxktd4i4bui35wdjwrwnt566ilmsrtk73dxmtkpazyza",
 	"raychat":    "bja6x4jgzws63iiuez76niakqnlhqcryyhtb5vbtxkbrw2r3k3tq",
 	"solcrypt":   "jomidbuxucdsuiiajcjndfat3zi5fxs6rx3yf6b76dqn62ogt5nq",
+	"ares":       "xh3kpowx4fkjkpq7uji4i4veedtopexmkx6vv5yqukp6f2bpkksa",
 }
 
 // androidPackage names the Android package of a pinned app whose package is not the

@@ -105,9 +105,9 @@ changes separately. A rollback holds the rejected sequence. Built-ins are
 informational. Skips and failures leave a nonzero exit after the other apps
 have been processed. An available update alone is a successful check.
 
-Gitbox needs an existing signed channel installation. Ares 0.1.5 and RayTube
-0.1.1 GitHub bundle attestations do not provide the signed Sol channel record.
-Use the verified installer for those local bundles. Managed RayTube Studio
+Gitbox needs an existing signed channel installation. The RayTube 0.1.1 GitHub
+bundle attestation does not provide the signed Sol channel record, so use its
+verified installer. Ares updates here from its first signed release, 0.1.41. Managed RayTube Studio
 is skipped to protect its custom data directory and paired-device allowlist.
 
 | Installed component | Local update path |
@@ -116,7 +116,7 @@ is skipped to protect its custom data directory and paired-device allowlist.
 | Files, Notes, Calendar, Tasks | Ship with Sol. Use `sol update` and restart. |
 | Standalone Raygent | `raygent update --check`, then `raygent update`. This checks the raw binary against the signed checksum list. |
 | Standalone Ares or RayTube | `ares update` or `raytube update` with optional `--check`. These require a current GitHub CLI with access to the official attestation and matching release commit. RayTube is Linux-only. |
-| Installed Sol bundles for Raygent, Raychat, SolCrypt | `sol update --app raygent --check`, then `sol update --app raygent`. Substitute `raychat` or `solcrypt`. Uses the running local daemon and the same signed offer as Settings. Does not update separately unpacked launchers, browser extensions or native messaging hosts. |
+| Installed Sol bundles for Raygent, Raychat, SolCrypt, Ares | `sol update --app raygent --check`, then `sol update --app raygent`. Substitute `raychat`, `solcrypt` or `ares`. Uses the running local daemon and the same signed offer as Settings. Does not update separately unpacked launchers, browser extensions or native messaging hosts. |
 | Other followed packages, including Gitbox (app ID git) when channel-installed | `sol do sol.apps.updates` then `sol do sol.apps.update --id git` only for a listed offer. For local bundles without a channel use their original verified bundle installer. Ares and RayTube standalone updates leave the Sol bundles alone. |
 | Sol Mobile and other APKs | Use the existing signed Android update and OS confirmation. No desktop replacement. |
 | Raycut, NoiseMachine and Coin source builds | Rebuild through their own Go projects. No pinned signed stable CLI feed identified. |

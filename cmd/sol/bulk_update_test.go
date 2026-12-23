@@ -62,7 +62,7 @@ func TestBulkUpdateAnchor(t *testing.T) {
 	src, e := filepath.Abs("../../internal/daemon/latest.go")
 	must(e)
 	patched := strings.ReplaceAll(string(read(src)), "https://github.com/apv022/", srv.URL+"/")
-	for _, id := range []string{"raygent", "raychat", "solcrypt"} {
+	for _, id := range []string{"raygent", "raychat", "solcrypt", "ares"} {
 		patched = regexp.MustCompile(`"`+id+`":\s*"[a-z2-7]{52}"`).ReplaceAllString(patched, `"`+id+`":"`+identity.ID(key.Ref())+`"`)
 	}
 	write(path("latest.go"), []byte(patched))
@@ -114,7 +114,7 @@ func TestBulkUpdateAnchor(t *testing.T) {
 		digest := sha256.Sum256(blob)
 		return identity.Release{App: id, Version: v, Seq: seq, Time: 1700000000 + seq, Artifacts: []identity.Artifact{{Platform: daemon.ThisPlatform, Kind: identity.KindSolApp, Size: uint64(len(blob)), SHA256: digest[:], Mirrors: []string{srv.URL + "/blob/" + id}}}}
 	}
-	for id, v := range map[string]string{"raygent": "1.0.1", "raychat": "0.9.0", "solcrypt": "1.0.1"} {
+	for id, v := range map[string]string{"raygent": "1.0.1", "raychat": "0.9.0", "solcrypt": "1.0.1", "ares": "1.0.1"} {
 		blob := bundle(id, v)
 		r := release(id, v, 2, blob)
 		must(r.Sign(key))
@@ -162,14 +162,14 @@ func TestBulkUpdateAnchor(t *testing.T) {
 	runPartial("update", "--apps", "--peer", "other")
 	runPartial("update", "--apps=false")
 	check := runPartial("update", "--apps", "--check")
-	contains(check, "git 1.0.0: available 1.0.1", "raygent 1.0.0: available 1.0.1", "solcrypt 1.0.0: failed", "raychat 1.0.0: skipped: older", "ares 1.0.0: skipped: no trusted offer, use a signed channel", "raytube 1.0.0: skipped: managed")
+	contains(check, "git 1.0.0: available 1.0.1", "raygent 1.0.0: available 1.0.1", "solcrypt 1.0.0: failed", "raychat 1.0.0: skipped: older", "ares 1.0.0: available 1.0.1", "raytube 1.0.0: skipped: managed")
 	if downloads.Load() != 0 || strings.Contains(check, "removed 1.") {
 		t.Fatal(check)
 	}
 	apply := runPartial("update", "--apps")
-	contains(apply, "git 1.0.0: updated 1.0.1", "raygent 1.0.0: updated 1.0.1", "solcrypt 1.0.0: failed")
+	contains(apply, "ares 1.0.0: updated 1.0.1", "git 1.0.0: updated 1.0.1", "raygent 1.0.0: updated 1.0.1", "solcrypt 1.0.0: failed")
 	runOK("restart")
-	contains(runPartial("update", "--apps"), "git 1.0.1: up to date", "raygent 1.0.1: up to date")
+	contains(runPartial("update", "--apps"), "ares 1.0.1: up to date", "git 1.0.1: up to date", "raygent 1.0.1: up to date")
 	runOK("do", "sol.apps.rollback", "--id", "git")
 	contains(runPartial("update", "--apps"), "git 1.0.0: skipped: release held")
 	runOK("do", "sol.apps.unfollow", "--channel", ch.ID())
@@ -177,7 +177,7 @@ func TestBulkUpdateAnchor(t *testing.T) {
 	if _, err := os.Stat(path("node", "apps", "removed")); !os.IsNotExist(err) {
 		t.Fatal("reinstalled removed app")
 	}
-	if !bytes.Equal(settings, read(path("node", "apps", "raytube", "studio-config.json"))) || !bytes.Equal(cfg, read(path("node", "config.json"))) || string(read(path("node", "appdata", "git", "state"))) != "untouched" || downloads.Load() != 1 || unexpected.Load() != 0 {
+	if !bytes.Equal(settings, read(path("node", "apps", "raytube", "studio-config.json"))) || !bytes.Equal(cfg, read(path("node", "config.json"))) || string(read(path("node", "appdata", "git", "state"))) != "untouched" || downloads.Load() != 2 || unexpected.Load() != 0 {
 		t.Fatal("unexpected change or network request", downloads.Load(), unexpected.Load())
 	}
 	for _, id := range []string{"raytube", "ares", "git", "solcrypt", "raychat"} {
