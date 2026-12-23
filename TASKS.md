@@ -6,6 +6,7 @@
 - [x] Let a drill build update an app that is not pinned yet, and try Ares's whole update (check, offer, download, install, roll back, refused fakes) with a throwaway key on Linux and through the Android receipt.
 - [x] Files never takes a tree it could not read in full for deletions: a start cut short (Sol stopping, or not answering) left the folder empty until the next start. Older than offloading; found by its random stop test.
 - [x] Use Solnet's network stack for WireGuard paths too: a late packet could crash Sol while the tunnel closed.
+- [x] Cancel means what it says: nothing more is freed once it is answered, and the job never calls a file kept whose copy is gone. Cancelled at every step, at random and before a power cut.
 - [ ] Pin Ares's channel in `internal/daemon/latest.go` when its public fingerprint exists.
 - [x] Warn before removing a device that keeps files offloaded from this one, with the number of files.
 - [ ] Warn on the device that keeps the files too, before Sol is removed from it (its copies move aside with the old identity, nothing is deleted).

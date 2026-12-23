@@ -74,6 +74,9 @@ has them, and come back with "Keep on this device".
   not connected it waits, without polling, and goes on when it is; after 7 days it gives up on
   what is left. A newer request for the same files takes them out of an older one, so "Keep on
   this device" ends an offload that was still waiting.
+- **Cancelling.** Once a cancel is answered nothing more is freed. A file whose copy was already on
+  its way out ends as offloaded, and the cancel waits for that, so what the job says of a file is
+  always what the folder shows. For the rest the promise is given back.
 - **Crashes.** That a file is meant to be gone is on disk (synced) before the file is: a crash in
   between leaves a copy too many, never a missing file that the next scan would publish as deleted.
   The same holds for `files.keep {keep: false}`.
