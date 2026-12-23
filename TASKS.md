@@ -1,4 +1,29 @@
 # TASKS.md
+## Security pass (2026-12-23, branch `validation/security-fixes`)
+
+Written so that anyone can carry on from here. What changed is described where it belongs:
+design/API.md, design/PROTOCOL.md, design/CHANNELS.md, android/README.md. SolCrypt has its own half on
+`security-fixes` in the solcrypt repo; the two can be released in either order.
+
+- [x] Approvals: a dry run, an answer that holds a secret, an action on behalf of another app, and an agent's changes to
+  people, devices and routes all go through the person. Secrets are masked whatever case their name has.
+- [x] Peers: addresses, sizes, streams and windows that another device sends are checked and bounded.
+- [x] A removed contact's shares, certificate and addresses are forgotten on every device.
+- [x] App updates that ask for more access wait in the Inbox (one updated by hand in Settings goes ahead with a notice).
+- [x] Android: `PagePolicy.java` says what each page may ask of the shell; join links are filled in and wait for a tap.
+- [x] Wi-Fi Direct's advertisement has a new format (version 2). **Two phones link over Wi-Fi Direct only when both have
+  it**; every other route works between old and new versions.
+- [ ] Try on a physical phone: a join link, sharing a file to Sol, opening an app from a notice, removing Sol while its
+  VPN is on, and a Wi-Fi Direct link between two updated phones.
+- [ ] Next protocol version: put the ids inside the encrypted part of the handshake.
+- [ ] DNS over TCP on an Android exit, for answers too large for UDP (a plain bug).
+
+Also tried: 0.3.28 and 0.3.30 with this branch, both ways (pairing, files, a contact, a restart), and Ares, Raychat, Gitbox,
+Raygent and SolCrypt running on it.
+
+Checks: `make check`, `go test -race ./internal/e2e`, `bash android/test/run.sh`, `scripts/bundle-browser.sh`, and the UI suites
+in a browser. The APK builds and upgrades on an emulator when `HEAD` is pushed to `validation/android-<name>`.
+
 ## Offloading to another device
 - [x] Free this device's copy of files only after a chosen device read its own back, compared the hash and promised to keep it. Daemon, SDK (`sol.OffloadFiles` and friends), Files actions and UI. Specs: design/API.md §4 and §6, design/PROTOCOL.md §Offloading blobs, design/apps/FILES.md "Offload".
 - [x] Test on real daemons: killed at every step and at random, a disk that fills up mid-copy, slow and stalled links, damaged copies, an older Sol and going back to one, two devices offloading to each other, three at random.

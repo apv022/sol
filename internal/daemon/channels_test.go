@@ -1,11 +1,12 @@
 package daemon
 
 import (
-	"github.com/apv022/sol/sdk/go/sol"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/apv022/sol/sdk/go/sol"
 )
 
 func TestElectHolder(t *testing.T) {

@@ -233,7 +233,9 @@ also the built-in actions `sol.apps.follow --link`, `sol.apps.unfollow --channel
 `sol.apps.channels`, `sol.apps.available`, `sol.apps.install --id [--channel]`,
 `sol.apps.updates`, `sol.apps.update --id`, `sol.apps.auto --id --policy auto|ask|off` and
 `sol.apps.rollback --id`; follow, install, update, auto and rollback need the person's approval
-when an agent asks. The endpoints below run the same code.
+when an agent asks. An update that asks for more access than the installed version waits for the
+person too, unless its call says `accept_access` (design/CHANNELS.md). The endpoints below run the
+same code.
 
 - `GET /admin/v1/channels` lists the followed channels: `channel`, `onion`, `link`, `apps`, and
   `stream` ("live", "connecting", "retrying: …", "via my other devices", "tor is off").

@@ -47,7 +47,7 @@ func TestNearbyCmd(t *testing.T) {
 	t.Setenv("SOL_ANDROID_SHELL", "1")
 	out, err := run("nearby ad", "")
 	var ad daemon.WifiDirectAd
-	if err != nil || json.Unmarshal([]byte(out), &ad) != nil || ad.TXT["v"] != "1" {
+	if err != nil || json.Unmarshal([]byte(out), &ad) != nil || ad.TXT["v"] != "2" {
 		t.Fatalf("ad: %q %v", out, err)
 	}
 	if out, err = run("nearby ad", `{"group":{"ssid":"DIRECT-AAAAAAAA","pass":"AAAAAAAAAAAAAAAAAAAA"}}`, "-"); err != nil {
@@ -56,7 +56,7 @@ func TestNearbyCmd(t *testing.T) {
 	if _, err := run("nearby match", `{}`); err == nil {
 		t.Fatal("match without -")
 	}
-	if out, err = run("nearby match", `{"state":"none","seen":[{"id":"x","txt":{"v":"1"}}]}`, "-"); err != nil || !strings.Contains(out, `"role":"none"`) {
+	if out, err = run("nearby match", `{"state":"none","seen":[{"id":"x","txt":{"v":"2"}}]}`, "-"); err != nil || !strings.Contains(out, `"role":"none"`) {
 		t.Fatalf("match: %q %v", out, err)
 	}
 	if _, err = run("nearby interfaces", "", "192.168.49.1"); err != nil {
