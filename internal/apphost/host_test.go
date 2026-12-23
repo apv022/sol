@@ -262,6 +262,25 @@ func TestSupervisorRestarts(t *testing.T) {
 
 // TestInstallablePaths: the manifest, icons and worker load without the sign-in gate on an app
 // origin, nothing else does, and the icons are real PNGs (a built-in's, or a generated one).
+// TestInstallsTakeTurns: installs of one app at the same time end with one whole app.
+func TestInstallsTakeTurns(t *testing.T) {
+	h, _, _ := newHost(t, nil)
+	src := t.TempDir()
+	os.WriteFile(filepath.Join(src, "app.json"), []byte(echoManifest), 0o600)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := h.Install(src); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if _, ok := h.Manifest("echo"); !ok {
+		t.Fatal("no app after the installs")
+	}
+}
+
 func TestInstallablePaths(t *testing.T) {
 	h, _, _ := newHost(t, nil)
 	src := t.TempDir()
@@ -299,7 +318,8 @@ func TestInstallablePaths(t *testing.T) {
 			t.Fatalf("%s: %d %v", p, w.Code, err)
 		}
 	}
-	if w := get("echo.localhost:7777", "/_sol/icon.svg"); w.Code != 200 || w.Header().Get("Content-Type") != "image/svg+xml" {
+	if w := get("echo.localhost:7777", "/_sol/icon.svg"); w.Code != 200 || w.Header().Get("Content-Type") != "image/svg+xml" ||
+		!strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("icon.svg: %d %v", w.Code, w.Header())
 	}
 	if w := get("echo.localhost:7777", "/_sol/sw.js"); w.Code != 200 || w.Header().Get("Service-Worker-Allowed") != "/" ||

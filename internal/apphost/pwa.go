@@ -65,6 +65,9 @@ func (h *Host) servePWA(w http.ResponseWriter, r *http.Request, a *app) bool {
 	b, ctype := h.icon(a, strings.TrimPrefix(r.URL.Path, "/_sol/"))
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "no-cache")
+	if ctype == "image/svg+xml" { // a picture, also when opened as a page
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
+	}
 	_, _ = w.Write(b)
 	return true
 }

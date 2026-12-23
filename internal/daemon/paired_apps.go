@@ -96,7 +96,7 @@ func (d *Daemon) applyPairedApp(ctx context.Context, c pairedAppChoice) (any, er
 	var out any
 	var err error
 	if c.Update {
-		out, err = d.chans.updateExpected(ctx, c.App, c.Channel, c.Seq, false)
+		out, err = d.chans.updateExpected(ctx, c.App, c.Channel, c.Seq, false, false)
 	} else {
 		out, err = d.chans.installExpected(ctx, c.App, c.Channel, c.Seq, false)
 	}

@@ -225,10 +225,18 @@ func (a *browserAuth) check(tok string, home bool, sameUser func() bool) (Browse
 
 // live reports whether tok names an unexpired session, without renewing it.
 func (a *browserAuth) live(tok string, home bool) bool {
+	return a.liveFor(tok, home, func() bool { return true })
+}
+
+// liveFor is live for one request: as in check, a session bound to the daemon's OS user is good
+// only on that user's connections.
+func (a *browserAuth) liveFor(tok string, home bool, sameUser func() bool) bool {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	s, ok := a.sess[hash32(tok)]
-	return ok && s.Home == home && time.Now().Before(s.Expires)
+	ok = ok && s.Home == home && time.Now().Before(s.Expires)
+	bound := ok && s.SameUser
+	a.mu.Unlock()
+	return ok && (!bound || sameUser())
 }
 
 // list returns the live sessions, oldest first; current is marked.
@@ -566,7 +574,7 @@ func (d *Daemon) hasSession(r *http.Request) bool {
 	if err != nil || c.Value == "" {
 		return false
 	}
-	return d.browser.live(c.Value, isHome(r))
+	return d.browser.liveFor(c.Value, isHome(r), func() bool { return isHome(r) || d.sameUser(r) })
 }
 
 // rootHandler serves the UI root: the Sol app (ui/home), /login, and the admin API for the

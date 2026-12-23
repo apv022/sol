@@ -104,6 +104,12 @@ ADMIN.md §App channels. What the first version settles, and where it differs fr
   own (`builtin:` and `external` are refused). An app already installed by other means is never
   replaced: remove it first. One automatic attempt per release; a failure is logged and waits for
   the next release or a manual `sol.apps.update`.
+- **More access waits.** A release whose manifest asks for a scope, feed, folder or Android feature
+  that the installed version does not have is never installed by an update, whatever the policy: it
+  files the Inbox approval "<Name> <version> asks for more access", which lists what is new, and
+  approving installs that release (`sol.apps.update` with its `seq`, `channel` and
+  `accept_access`). An update started from Settings, which a person asked for by hand, goes ahead
+  and files a notice with the same list.
 - **Rollback** keeps one previous version (`<dir>/channels/prev/<id>/`); rolling back twice goes
   forward again. The pinned seq stays at the newest installed, so the release rolled back from is
   not reinstalled automatically, only a newer one.

@@ -201,6 +201,8 @@ type Host struct {
 	cfg Config
 	log *slog.Logger
 
+	installMu sync.Mutex // held for a whole Install
+
 	mu      sync.Mutex
 	apps    map[string]*app
 	icons   map[string]cachedIcon // icons read from apps' pages, by app id (AppIcon)
@@ -626,11 +628,13 @@ func (h *Host) Install(dir string) (*sol.Manifest, error) {
 	if err := h.Validate(m, dir); err != nil {
 		return nil, err
 	}
+	h.installMu.Lock() // one at a time: two installs of an app would share tmp and dst
+	defer h.installMu.Unlock()
 	dst := filepath.Join(h.cfg.AppsDir, m.ID)
 	tmp := dst + ".tmp"
 	_ = os.RemoveAll(tmp)
 	if strings.HasPrefix(m.Exec, "builtin:") {
-		if err := os.MkdirAll(tmp, 0o700); err == nil {
+		if err = os.MkdirAll(tmp, 0o700); err == nil {
 			err = fsutil.WriteFileAtomic(filepath.Join(tmp, "app.json"), raw, 0o600)
 		}
 	} else {
@@ -658,8 +662,14 @@ func (h *Host) Install(dir string) (*sol.Manifest, error) {
 		h.mu.Lock()
 		delete(h.apps, m.ID)
 		h.cfg.Tokens.Revoke(m.ID)
+		if h.vaultConflict(m.ID) { // registered while the old one stopped
+			h.startLocked(h.add(old.m, old.dir))
+			h.mu.Unlock()
+			_ = os.RemoveAll(tmp)
+			return nil, sol.Errorf("conflict", "verify recovery and remove the prior vault registration first")
+		}
 	}
-	if err := os.RemoveAll(dst); err == nil {
+	if err = os.RemoveAll(dst); err == nil {
 		err = os.Rename(tmp, dst)
 	}
 	if err != nil {

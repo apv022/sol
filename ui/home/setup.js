@@ -99,6 +99,7 @@ root.addEventListener('submit', async (e) => {
   try {
     waiting(kind === 'restore' ? 'Restoring…' : kind === 'join' ? 'Joining…' : 'Setting up…');
     await call('POST', `/setup/v1/${kind}`, data);
+    try { sessionStorage.removeItem(KEY); } catch { /* optional */ } // used up
     await handOver();
   } catch (x) {
     form(kind);

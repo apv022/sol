@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +102,8 @@ type appBinding struct {
 	PrevVersion string `json:"prev_version,omitempty"`
 	// AskedSeq is the release an Inbox item was filed for, so each release asks once.
 	AskedSeq uint64 `json:"asked_seq,omitempty"`
+	// AccessSeq is the release whose request for more access is in the Inbox.
+	AccessSeq uint64 `json:"access_seq,omitempty"`
 }
 
 // hostedChannel is one channel this node serves.
@@ -854,10 +857,13 @@ func noBuild(r identity.Release) error {
 
 // Update installs the newest release of app from its pinned channel.
 func (cs *chanState) Update(ctx context.Context, app string, dry bool) (any, error) {
-	return cs.updateExpected(ctx, app, "", 0, dry)
+	return cs.updateExpected(ctx, app, "", 0, dry, false)
 }
 
-func (cs *chanState) updateExpected(ctx context.Context, app, channel string, seq uint64, dry bool) (any, error) {
+// updateExpected is Update of one reviewed release (seq 0: the newest). A release that asks for
+// more access than the installed version waits for an Inbox approval, unless accept says the
+// person has seen what it asks for.
+func (cs *chanState) updateExpected(ctx context.Context, app, channel string, seq uint64, dry, accept bool) (any, error) {
 	cs.fold()
 	b, ok := cs.binding(app)
 	if !ok {
@@ -883,7 +889,69 @@ func (cs *chanState) updateExpected(ctx context.Context, app, channel string, se
 	if dry {
 		return map[string]any{"dry_run": true, "would_update": app, "from": b.Version, "to": r.Version}, nil
 	}
-	return cs.apply(ctx, r, art, &b)
+	return cs.apply(ctx, r, art, &b, accept)
+}
+
+// sameAccess is applyChecked's guard for an update nobody has reviewed: one that asks for more
+// than the installed version files an approval that names it, once per release, and stops.
+func (cs *chanState) sameAccess(r identity.Release) func(*sol.Manifest) error {
+	return func(m *sol.Manifest) error {
+		if m == nil {
+			return nil
+		}
+		old, ok := cs.d.Host.Manifest(r.App)
+		if !ok {
+			return nil
+		}
+		more := newAccess(old, m)
+		if len(more) == 0 {
+			return nil
+		}
+		what := strings.Join(more, ", ")
+		if b, ok := cs.binding(r.App); ok && b.AccessSeq < r.Seq {
+			args, _ := json.Marshal(map[string]any{"id": r.App, "seq": strconv.FormatUint(r.Seq, 10), "channel": b.Channel, "accept_access": true})
+			body := strings.TrimSpace("The new version also asks for: " + what + "\n\n" + r.Notes)
+			if _, err := cs.d.API.PostApproval(SolAppID, m.Name+" "+r.Version+" asks for more access", body,
+				sol.ActionCall{Action: "sol.apps.update", Args: args}); err != nil {
+				return err
+			}
+			b.AccessSeq = r.Seq
+			if err := cs.putBinding(b); err != nil {
+				return err
+			}
+		}
+		return sol.Errorf("conflict", r.App+" "+r.Version+" asks for more access ("+what+"): approve it in the Inbox, or update it with accept_access")
+	}
+}
+
+// newAccess lists what m may do that old may not, in the manifest's own words.
+func newAccess(old, m *sol.Manifest) []string {
+	var out []string
+	add := func(kind string, had, has []string) {
+		for _, x := range has {
+			if !slices.Contains(had, x) {
+				out = append(out, kind+" "+x)
+			}
+		}
+	}
+	add("scope", old.Scopes, m.Scopes)
+	add("feed", old.Reads, m.Reads)
+	folders := func(m *sol.Manifest) (out []string) {
+		for _, f := range m.Folders {
+			out = append(out, f.Path+" ("+f.Mode+")")
+			if f.Mode == "write" { // may read it too
+				out = append(out, f.Path+" (read)")
+			}
+		}
+		return out
+	}
+	for _, f := range folders(m) {
+		if !slices.Contains(folders(old), f) && !(strings.HasSuffix(f, " (read)") && slices.Contains(folders(m), strings.TrimSuffix(f, " (read)")+" (write)")) {
+			out = append(out, "folder "+f)
+		}
+	}
+	add("Android feature", old.Android, m.Android)
+	return out
 }
 
 // fetch puts art into the blob store: from the channel's onion, else from its mirrors. The
@@ -927,13 +995,31 @@ func (cs *chanState) fetch(ctx context.Context, r identity.Release, art identity
 }
 
 // apply downloads, checks, unpacks and installs r, keeping the version it replaces for
-// rollback. prev is the app's binding when this is an update.
-func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding) (any, error) {
-	return cs.applyRelease(ctx, r, art, prev, "", false, PolicyAuto)
+// rollback. prev is the app's binding when this is an update; accept lets it bring more access.
+func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, accept bool) (any, error) {
+	var guard func(*sol.Manifest) error
+	if !accept {
+		guard = cs.sameAccess(r)
+	}
+	return cs.applyChecked(ctx, r, art, prev, "", false, PolicyAuto, guard, nil)
 }
 
 func (cs *chanState) applyManual(ctx context.Context, r identity.Release, art identity.Artifact, installed string) (any, error) {
-	return cs.applyRelease(ctx, r, art, nil, installed, false, PolicyOff)
+	// The person asked for this very update: what it newly may do is said, not asked again.
+	var more []string
+	var name string
+	res, err := cs.applyChecked(ctx, r, art, nil, installed, false, PolicyOff, func(m *sol.Manifest) error {
+		if old, ok := cs.d.Host.Manifest(r.App); ok && m != nil {
+			more, name = newAccess(old, m), m.Name
+		}
+		return nil
+	}, nil)
+	if err == nil && len(more) > 0 {
+		if _, nerr := cs.d.API.PostNotice(SolAppID, name+" "+r.Version+" has more access", "The new version may also use: "+strings.Join(more, ", ")); nerr != nil {
+			cs.d.log.Warn("filing a notice about an app's new access", "app", r.App, "err", nerr)
+		}
+	}
+	return res, err
 }
 
 func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string) (any, error) {
@@ -1204,6 +1290,9 @@ func (cs *chanState) react() {
 			b.AskedSeq = r.Seq
 			_ = cs.putBinding(b)
 		case b.Policy == PolicyAuto:
+			if b.AccessSeq >= r.Seq {
+				continue // its approval is in the Inbox
+			}
 			cs.mu.Lock()
 			tried := cs.tried[id] >= r.Seq
 			if !tried {

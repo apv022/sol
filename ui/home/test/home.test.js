@@ -61,6 +61,7 @@ test('routes', () => {
   assert.deepEqual(parseRoute('#/people/bob%20x'), { name: 'people', id: 'bob x' });
   assert.deepEqual(parseRoute('#/apps'), { name: 'apps', id: null });
   assert.deepEqual(parseRoute('#/nope'), { name: 'home', id: null });
+  assert.deepEqual(parseRoute('#/people/100%'), { name: 'people', id: '100%' }); // not an escape: taken as it is
 });
 
 // ---- admin client ----

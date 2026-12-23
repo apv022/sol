@@ -142,8 +142,7 @@ func (web *privateWeb) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	apphost.SecurityHeaders(w.Header())
 	if r.Host != solnetHomeHost {
 		// A cached worker must not answer after a grant or registration is gone.
-		if r.Header.Get("Service-Worker") == "script" || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" {
-			http.NotFound(w, r)
+		if refuseWorker(w, r) {
 			return
 		}
 		w.Header().Set("Content-Security-Policy", apphost.CSP+"; worker-src 'none'")

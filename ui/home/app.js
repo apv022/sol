@@ -33,9 +33,17 @@ let route = parseRoute(location.hash);
 // Local data first: paint the last snapshot at once, then refresh.
 const CACHE = 'sol-home-cache';
 try { Object.assign(state, JSON.parse(localStorage.getItem(CACHE) || '{}')); } catch { /* optional */ }
-const saveCache = () => { try { localStorage.setItem(CACHE, JSON.stringify(Object.fromEntries(KEYS.filter((k) => k !== 'backup').map((k) => [k, state[k]])))); } catch { /* optional */ } };
+const saveCache = () => { if (locked) return; try { localStorage.setItem(CACHE, JSON.stringify(Object.fromEntries(KEYS.filter((k) => k !== 'backup').map((k) => [k, state[k]])))); } catch { /* optional */ } };
 
-const admin = createAdmin({ onUnauthorized: () => { locked = true; applyTheme(); draw(); } });
+// Signed out: nothing of the person's stays behind in this browser or on the page.
+function lock() {
+  locked = true;
+  for (const k of KEYS) state[k] = null;
+  try { localStorage.removeItem(CACHE); } catch { /* optional */ }
+  applyTheme(); draw();
+}
+
+const admin = createAdmin({ onUnauthorized: lock });
 const fetchers = {
   status: () => admin.status(), people: () => admin.people(), devices: () => admin.devices(), apps: () => admin.apps(),
   services: () => admin.services(), onions: () => admin.onions(), tunnels: () => admin.tunnels(), inbox: () => admin.inbox(), theme: () => admin.theme(),
@@ -970,7 +978,7 @@ const ACTIONS = {
   'close-tunnel': (el) => act(() => admin.closeTunnel(el.dataset.id), 'Closed'),
   'revoke-agent': (el) => confirmDialog({ title: `Revoke ${el.dataset.id}?`, text: 'Its key stops working right away.', action: 'Revoke', run: async () => { await admin.revokeAgent(el.dataset.id); await load('agents'); toast('Revoked'); } }),
   'revoke-session': (el) => act(async () => { await admin.revokeSession(el.dataset.id); await load('status'); }, 'Revoked'),
-  logout: () => act(async () => { await admin.logout(); locked = true; applyTheme(); draw(); }),
+  logout: () => act(async () => { await admin.logout(); lock(); }),
   reset: () => resetDialog(),
   network: () => act(() => admin.networkChanged(), 'Checking the network'),
   'new-agent': newAgentDialog,

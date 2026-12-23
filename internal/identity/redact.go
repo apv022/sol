@@ -169,18 +169,18 @@ func (k *Keyring) AdoptContactList(cl DeviceList) error {
 // device without P waiting for an admin device of mine), and the full list goes out instead,
 // since a contact must still be able to verify and reach this device.
 func (k *Keyring) ContactBundle(anonymous, full bool) (b Bundle, redacted bool, err error) {
+	k.mu.Lock() // once for all of it: the list must not change between the two forms
+	defer k.mu.Unlock()
 	if anonymous {
-		b, err = k.AnonymousBundle()
+		b, err = k.anonymousBundleLocked()
 	} else {
-		b, err = k.Bundle()
+		b, err = k.bundleLocked()
 	}
 	if err != nil || full {
 		return b, false, err
 	}
-	k.mu.Lock()
-	defer k.mu.Unlock()
 	cl, ok := k.contactListLocked()
-	if !ok || cl.Seq != b.Devices.Seq {
+	if !ok {
 		return b, false, nil
 	}
 	cl.Devices = append([]Device(nil), cl.Devices...)

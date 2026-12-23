@@ -101,7 +101,7 @@ func unpack(r io.Reader, dir string) (string, error) {
 				return "", err
 			}
 		case tar.TypeReg:
-			if h.Size < 0 || total+h.Size > MaxUnpackedSize {
+			if h.Size < 0 || h.Size > MaxUnpackedSize-total {
 				return "", unsafe("larger than %d MiB unpacked", MaxUnpackedSize>>20)
 			}
 			total += h.Size

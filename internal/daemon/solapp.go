@@ -115,8 +115,9 @@ func solActions() ActionApp {
 				"id": {Type: "string"}, "channel": {Type: "string"}, "seq": {Type: "string"}}}},
 		{Name: "sol.apps.updates", Description: "List the apps installed from channels that have a newer release", Effect: sol.EffectRead,
 			Input: &sol.Schema{Type: "object"}, Columns: []string{"id", "installed", "version", "policy"}},
-		{Name: "sol.apps.update", Description: "Update an app installed from a channel to its newest release (the version it replaces is kept for rollback)",
-			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*sol.Schema{"id": {Type: "string"}}}},
+		{Name: "sol.apps.update", Description: "Update an app installed from a channel to its newest release (the version it replaces is kept for rollback). One that asks for more access than the installed version waits in the Inbox, unless accept_access is true (optional seq pins an exact reviewed release and requires channel)",
+			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*sol.Schema{
+				"id": {Type: "string"}, "channel": {Type: "string"}, "seq": {Type: "string"}, "accept_access": {Type: "boolean"}}}},
 		{Name: "sol.apps.auto", Description: "Set how an app's updates are applied: auto (installed as they arrive), ask (an Inbox item to approve) or off",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"id", "policy"}, Properties: map[string]*sol.Schema{
 				"id": {Type: "string"}, "policy": {Type: "string", Enum: enumOf([]string{PolicyAuto, PolicyAsk, PolicyOff})}}}},
@@ -418,12 +419,9 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 	case "sol.apps.available":
 		res = d.chans.Available()
 	case "sol.apps.install":
-		var seq uint64
-		if args["seq"] != "" {
-			seq, err = strconv.ParseUint(args["seq"], 10, 64)
-			if err != nil || seq == 0 || args["channel"] == "" {
-				return nil, true, sol.Errorf("bad_request", "A reviewed install needs its publisher and positive release sequence")
-			}
+		seq, err := reviewedSeq(args)
+		if err != nil {
+			return nil, true, err
 		}
 		if res, err = d.chans.installExpected(ctx, args["id"], args["channel"], seq, c.DryRun); err != nil {
 			return nil, true, err
@@ -431,7 +429,11 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 	case "sol.apps.updates":
 		res = d.chans.Updates()
 	case "sol.apps.update":
-		if res, err = d.chans.Update(ctx, args["id"], c.DryRun); err != nil {
+		seq, err := reviewedSeq(args)
+		if err != nil {
+			return nil, true, err
+		}
+		if res, err = d.chans.updateExpected(ctx, args["id"], args["channel"], seq, c.DryRun, args["accept_access"] == "true"); err != nil {
 			return nil, true, err
 		}
 	case "sol.apps.auto":
@@ -551,4 +553,16 @@ func (d *Daemon) openAppAction(id string, dry bool) (any, error) {
 		return map[string]any{"dry_run": true, "id": app.ID, "url": app.URL}, nil
 	}
 	return map[string]any{"id": app.ID, "url": app.URL, "opened": openURL(app.URL)}, nil
+}
+
+// reviewedSeq reads the optional seq that pins the exact release a person reviewed (0: the newest).
+func reviewedSeq(args map[string]string) (uint64, error) {
+	if args["seq"] == "" {
+		return 0, nil
+	}
+	seq, err := strconv.ParseUint(args["seq"], 10, 64)
+	if err != nil || seq == 0 || args["channel"] == "" {
+		return 0, sol.Errorf("bad_request", "a reviewed release needs its channel and positive sequence number")
+	}
+	return seq, nil
 }

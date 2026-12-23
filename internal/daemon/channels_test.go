@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"github.com/apv022/sol/sdk/go/sol"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -79,5 +81,22 @@ func TestPairedAppHostOrigin(t *testing.T) {
 	}
 	if !pairedAppHostRE.MatchString("demo.1234567890abcdef.paired-app") {
 		t.Fatal("valid host rejected")
+	}
+}
+
+func TestNewAccess(t *testing.T) {
+	old := &sol.Manifest{Scopes: []string{"feeds"}, Reads: []string{"notes/list"}, Folders: []sol.FolderAccess{{Path: "Music", Mode: "write"}, {Path: "Docs", Mode: "read"}}}
+	same := *old
+	less := &sol.Manifest{Folders: []sol.FolderAccess{{Path: "Music", Mode: "read"}}}
+	for _, m := range []*sol.Manifest{&same, less} {
+		if got := newAccess(old, m); len(got) != 0 {
+			t.Errorf("%v", got)
+		}
+	}
+	more := &sol.Manifest{Scopes: []string{"feeds", "dial"}, Reads: []string{"notes/list", "tasks/list"}, Android: []string{"share-file"},
+		Folders: []sol.FolderAccess{{Path: "Music", Mode: "write"}, {Path: "Docs", Mode: "write"}, {Path: "*", Mode: "read"}}}
+	want := []string{"scope dial", "feed tasks/list", "folder Docs (write)", "folder * (read)", "Android feature share-file"}
+	if got := newAccess(old, more); !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
 	}
 }

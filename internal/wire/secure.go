@@ -179,7 +179,7 @@ func (c *secureConn) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		n := int(binary.BigEndian.Uint16(c.hdr[:]))
-		if n < tagSize || n > maxRecord+tagSize {
+		if n <= tagSize || n > maxRecord+tagSize { // Write never sends an empty record
 			c.Conn.Close()
 			return 0, errRecord
 		}

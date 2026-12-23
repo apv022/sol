@@ -2,6 +2,7 @@ package wire
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -121,6 +122,22 @@ func TestWrongKeysFail(t *testing.T) {
 	go cx.Write([]byte("hello"))
 	if _, err := cy.Read(make([]byte, 16)); !errors.Is(err, errRecord) {
 		t.Fatalf("wrong ML-KEM secret decrypted: %v", err)
+	}
+}
+
+// A record with nothing in it is refused: no sender makes one, and a reader must not spin on them.
+func TestEmptyRecord(t *testing.T) {
+	x, y := net.Pipe()
+	k := bytes.Repeat([]byte{1}, 32)
+	cx, _ := secure(x, true, k, k, []byte("t"))
+	cy, _ := secure(y, false, k, k, []byte("t"))
+	go func() {
+		c := cx.(*secureConn)
+		rec := binary.BigEndian.AppendUint16(nil, tagSize)
+		x.Write(c.wr.Seal(rec, nonce(0), nil, rec[:2]))
+	}()
+	if _, err := cy.Read(make([]byte, 16)); !errors.Is(err, errRecord) {
+		t.Fatalf("an empty record: %v", err)
 	}
 }
 

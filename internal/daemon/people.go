@@ -474,7 +474,7 @@ func (d *Daemon) peerHost(w http.ResponseWriter, r *http.Request, name, pet, ori
 // peerApp proxies a contact's app UI (API.md §10) over a session to /p/ui/<app>/... The kit,
 // sol.js and the theme are served locally; the /_sol/ bridge is not offered on a peer origin.
 func (d *Daemon) peerApp(w http.ResponseWriter, r *http.Request, person, app, origin string) {
-	if d.Host.ServeShared(w, r) {
+	if d.Host.ServeShared(w, r) || refuseWorker(w, r) { // Sol's own worker (/_sol/sw.js) is among the shared files
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/_sol/") {

@@ -175,7 +175,11 @@ func (d *Daemon) serveWallpaper(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	fi, _ := f.Stat()
+	fi, err := f.Stat()
+	if err != nil {
+		sol.WriteError(w, sol.Errorf("not_found", "no such wallpaper"))
+		return
+	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable") // the id never changes content

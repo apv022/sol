@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -596,4 +597,48 @@ func TestChannels(t *testing.T) {
 	if code != 200 || body != secondLaptop.DeviceID() || version(secondLaptop, "demo") != "" {
 		t.Fatalf("second laptop: %d %q", code, body)
 	}
+
+	// An update that asks for more access is not installed by itself, whatever the policy: the
+	// Inbox names what is new, once, and approving installs that very release.
+	if _, err := act(laptop, "sol.apps.auto", map[string]string{"id": "demo", "policy": "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	wider := bytes.Replace(gunzip(t, appTar(t, "0.7.0")), []byte(`"scopes":["people"]}`), []byte(`"scopes":["dial"]}  `), 1)
+	if err := importRec(publish("demo", "0.7.0", plat, identity.KindSolApp, wider, true)); err != nil {
+		t.Fatal(err)
+	}
+	asks := func() (out []sol.InboxItem) {
+		for _, it := range laptop.API.InboxItems() {
+			if it.Title == "Demo 0.7.0 asks for more access" {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	eventually(t, "the question about more access", func() bool { return len(asks()) == 1 })
+	if it := asks()[0]; it.Kind != "approval" || !strings.Contains(it.Body, "scope dial") || strings.Contains(it.Body, "people") {
+		t.Fatalf("%+v", it)
+	}
+	if _, err := act(laptop, "sol.apps.update", map[string]string{"id": "demo"}); errCode(err) != "conflict" || version(laptop, "demo") != "0.6.0" || len(asks()) != 1 {
+		t.Fatalf("a plain update: %v, version %s, %d questions", err, version(laptop, "demo"), len(asks()))
+	}
+	if _, err := laptop.API.Answer(ctx, asks()[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if version(laptop, "demo") != "0.7.0" {
+		t.Fatalf("approved, still %s", version(laptop, "demo"))
+	}
+}
+
+func gunzip(t *testing.T, b []byte) []byte {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

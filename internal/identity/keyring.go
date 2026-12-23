@@ -361,6 +361,10 @@ func (k *Keyring) IsAdmin() bool {
 func (k *Keyring) Bundle() (Bundle, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	return k.bundleLocked()
+}
+
+func (k *Keyring) bundleLocked() (Bundle, error) {
 	if k.st.pc == nil {
 		return Bundle{}, ErrNoPerson
 	}
@@ -666,6 +670,10 @@ func OnlyAnonymous(eps []Endpoint) []Endpoint {
 func (k *Keyring) AnonymousBundle() (Bundle, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	return k.anonymousBundleLocked()
+}
+
+func (k *Keyring) anonymousBundleLocked() (Bundle, error) {
 	if k.st.pc == nil {
 		return Bundle{}, ErrNoPerson
 	}

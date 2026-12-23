@@ -190,6 +190,11 @@ func TestSameUserSessionBound(t *testing.T) {
 	if r := uiReq(t, d, "GET", root, "/admin/v1/status", origin, tok, "", nil); r.StatusCode != 200 {
 		t.Fatalf("same user with the cookie: %d", r.StatusCode)
 	}
+	withCookie, _ := http.NewRequest("GET", origin+"/", nil)
+	withCookie.AddCookie(&http.Cookie{Name: SessionCookie, Value: tok})
+	if d.hasSession(withCookie) { // no connection of this user behind it
+		t.Fatal("the bound session counted on an unknown connection")
+	}
 	same.Store(false) // another OS user replays the stolen cookie
 	if r := uiReq(t, d, "GET", root, "/admin/v1/status", origin, tok, "", nil); r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("stolen same-user cookie: %d", r.StatusCode)

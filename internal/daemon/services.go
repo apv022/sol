@@ -1213,9 +1213,22 @@ func stripSolCookies(h http.Header) {
 	}
 }
 
+// refuseWorker answers a request for a service worker's script with 404. On someone else's site a
+// cached worker would go on answering after the share or the contact is gone.
+func refuseWorker(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("Service-Worker") != "script" && r.Header.Get("Sec-Fetch-Dest") != "serviceworker" {
+		return false
+	}
+	http.NotFound(w, r)
+	return true
+}
+
 // serveHTTPService serves http://<service>.<petname>.localhost:<port>/: the contact's HTTP
 // service, proxied over sessions.
 func (ps *portShare) serveHTTPService(w http.ResponseWriter, r *http.Request, person string, svc RemoteService) {
+	if refuseWorker(w, r) {
+		return
+	}
 	key := person + "/" + svc.Name
 	ps.mu.Lock()
 	tr := ps.proxies[key]

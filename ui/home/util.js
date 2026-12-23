@@ -95,7 +95,7 @@ export function appIconSpec(app, glyphs = null) {
 
 /** Parses the route from a location hash: "#/people/bob" -> {name: 'people', id: 'bob'}. */
 export function parseRoute(hash) {
-  const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
   const name = ['apps', 'people', 'devices', 'inbox', 'sharing', 'settings'].includes(parts[0]) ? parts[0] : 'home';
   return { name, id: name === 'home' ? null : parts[1] || null };
 }
