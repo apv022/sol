@@ -57,11 +57,15 @@ of a runner, re-run the failed jobs. To change Files: push sol-files, then `go g
 
 ## App icons, Dec 22 (APV: "use the actual apps icon", "for the ones that are bundled in, they just use black or white")
 
+**Shipped in v0.3.30** (`473e258`), with Ares's update key and the Solnet crash fix below. Checked with the published
+Linux build: `sol update` from 0.3.29, `sol restart`, every file kept, icons shown. Until Ares publishes its first signed
+release (0.1.41), its row in Settings says "release record unavailable (HTTP 404)". Ares's workflow should pin `473e258`.
+
 - [x] Sidebars (Home's and the Sol group inside each app), the grid, the menu and the phone's sheet show an installed app's own icon: the image app.json names, else the one its page declares. Raygent, Raychat, SolCrypt, Ares, Gitbox and RayCut all had one that Sol ignored. `internal/apphost/appicon.go`.
 - [x] The same for apps on my other devices, asked over the path that opens the app, so an older Sol there is fine. Kept in `<dir>/app-icons/` for when that device is away. `internal/daemon/app_icons.go`.
 - [x] Bundled apps: a white glyph in dark mode, a black one on a lighter tile in light mode, never the accent. `--dark` in `ui/kit/tokens.css` is the switch; an always dark theme sets it.
 - [x] A connection reset before Solnet accepted it crashed all of Sol (`TestAcceptReset`); CI hit it once and it was there before 0.3.29.
-- [ ] Look at the icons on APV's own devices and a phone. Installed launchers and notifications still draw a plain square for an app that has only an SVG (`ownIcon` in `internal/apphost/pwa.go`).
+- [ ] Update Ares from the phone's Settings once 0.1.41 is out: the Android half has only its automated test. Look at the icons on APV's own devices and a phone. Installed launchers and notifications still draw a plain square for an app that has only an SVG (`ownIcon` in `internal/apphost/pwa.go`).
 
 ## Nostr: finding people and apps you are not paired with (proposal, not started)
 
