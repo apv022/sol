@@ -1,9 +1,9 @@
 # TASKS.md
-## Security pass (2026-12-23, branch `validation/security-fixes`)
+## Security pass (2026-12-23, shipped in v0.3.31)
 
 Written so that anyone can carry on from here. What changed is described where it belongs:
-design/API.md, design/PROTOCOL.md, design/CHANNELS.md, android/README.md. SolCrypt has its own half on
-`security-fixes` in the solcrypt repo; the two can be released in either order.
+design/API.md, design/PROTOCOL.md, design/CHANNELS.md, android/README.md. SolCrypt's half
+shipped in its v0.3.6. The update from 0.3.30 was tried on Linux with the published files.
 
 - [x] Approvals: a dry run, an answer that holds a secret, an action on behalf of another app, and an agent's changes to
   people, devices and routes all go through the person. Secrets are masked whatever case their name has.
@@ -16,6 +16,8 @@ design/API.md, design/PROTOCOL.md, design/CHANNELS.md, android/README.md. SolCry
 - [ ] Try on a physical phone: a join link, sharing a file to Sol, opening an app from a notice, removing Sol while its
   VPN is on, and a Wi-Fi Direct link between two updated phones.
 - [ ] Next protocol version: put the ids inside the encrypted part of the handshake.
+- [ ] Give each parallel test its own port: `fixedAddr` in `internal/e2e/offload_kill_test.go` picks at random, and two tests
+  once met on one ("address already in use"). A re-run of the failed job passes.
 - [ ] DNS over TCP on an Android exit, for answers too large for UDP (a plain bug).
 
 Also tried: 0.3.28 and 0.3.30 with this branch, both ways (pairing, files, a contact, a restart), and Ares, Raychat, Gitbox,
