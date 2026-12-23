@@ -63,6 +63,180 @@ pin a test key.
 (`paths-ignore` in `.github/workflows/latest.yml`). It waits for that push's CI. When the macOS job is cancelled for lack
 of a runner, re-run the failed jobs. To change Files: push sol-files, then `go get github.com/apv022/sol-files@<sha>` here.
 
+## Nostr: finding people and apps you are not paired with (proposal, not started)
+
+**Asked for by APV, 2026-12-22, on a call:** "the peer based like connections, right? They should
+be on Nostra relays" and "Make Soul like Nostra native", with the architecture left to us. (Speech
+to text: Nostra is Nostr, Soul is Sol, Aries is Ares.) This section is a plan. Nothing is built, the
+choices marked **APV** are not made, and it doesn't authorise a build. The first step is a spec.
+
+**Short answer: both, split in one place.** Sol owns the one relay client, the keys, the permission
+and the privacy rules. Each app owns what its records say and checks them itself. Relays carry a
+small signed "here is how to reach me" and nothing else. Music, files, chats and calls stay on
+Sol's own connections and on Tor onions.
+
+### What it adds, and what it must not touch
+
+Devices and contacts already find each other without a relay: bundles, introductions through your
+own devices, LAN beacons and Tor. That stays as it is and never depends on Nostr. The gap is
+**strangers**: an artist you haven't paired with, a seller, someone who wants to write to you first.
+
+- **Off until used.** With no app allowed to use it, Sol opens no relay connection. Every relay
+  being down or blocked must change nothing for pairing, contacts, sync, sharing or updates.
+- **Never on a relay:** person and device IDs, device lists, bundles, contacts, petnames, folder or
+  file names, LAN, WireGuard or public IP addresses, a device's own onion, pair links and invites (an
+  invite is a secret), and any app data the person didn't choose to publish.
+- `design/VISION.md` says "No global directory of people. You find people through people." Records
+  here are for a public role somebody chose to publish (an artist, a shop, a request address), not
+  for people in general. The spec has to say so there, or drop the idea.
+- The README's "No servers" and "Strangers get nothing" need one honest sentence each once this
+  exists: relays are other people's servers, and a published onion answers strangers on purpose.
+
+### The record
+
+A Nostr event is only the envelope. Its content is a small app record signed by the **app's own
+key**, and only that signature is trusted:
+
+- `app`, `type`, `v`; the publisher's app key; a sequence number; not-before and expiry times
+- where to go: one or more onion addresses made for this purpose, or a mirror
+- optionally the hash and size of a larger document to fetch from there
+- the app signature over all of it, under its own domain string
+
+Proposed envelope: an addressable event of kind 30078 (NIP-78, app data), whose `d` tag Sol sets to
+`io.solarae.sol/<app id>/<name>`, plus an `expiration` tag (NIP-40). An app can't choose another
+app's prefix. The spec decides between this and a kind of our own.
+
+Why this shape:
+
+- **Rotation becomes simple.** The Nostr key only posts; it isn't the identity. The app's signed
+  document names the current Nostr public key, so a lost key is replaced by signing a new document.
+- **Relays can lie by omission, not by content.** They can hide, delay or replay a record. The
+  sequence number and signed expiry catch replays; asking several relays catches some hiding.
+  NIP-40 lets a relay keep an expired event, so the reader checks the signed expiry itself.
+- **It fits.** Sol's own identity records don't: one ML-DSA-87 signature is 4.6 KB, and relays set
+  their own message limits. Aim for under 2 KB, and never publish a Sol bundle.
+
+### Who does what
+
+| | Sol | The app (Ares first, then Raychat, the marketplace, RayTube) |
+|---|---|---|
+| Relays | the list, connections, back-off, limits, over Tor | none: no relay client of its own |
+| Nostr key | makes, stores, signs with, rotates; the app never sees it | names the public key in its own signed document |
+| Record | checks size, prefix, expiry and the Nostr signature | builds it, signs it with its own key, verifies what comes back |
+| Reaching the publisher | the public onion (`sol.onions.host`, exists today) and Tor | its own read-only listener behind that onion |
+| Spam and blocking | rate limits, duplicate removal, a per-app block list of keys | what a request means, who may make one, what the person sees |
+
+Sketch of the API, to be settled in `design/API.md` first (rule 2): publish a record, withdraw it,
+look one up by publisher, and watch a set of publishers through the events stream, each also a
+`sol do` action. `memsol` gets a fake relay, so apps test without a network.
+
+**Permission.** The manifest names the record types an app wants to publish and to read, for example
+`"nostr": {"publish": ["artist"], "read": ["artist"]}`. The person sees them in plain words, and
+publishing the first record of a type is approved like `sol.onions.host` is. Sol refuses any other
+type. Don't add a new value to `scopes` without a plan: an older Sol skips an app whose manifest
+names a scope it doesn't know (see `internal/appapi/offload.go`).
+
+**Which device publishes.** An addressable event is one slot per key, so two devices posting at once
+overwrite each other. One device publishes, normally the Anchor that serves the content, and the
+others send it their changes. A phone only looks things up; it holds no relay connection open.
+
+### Keys
+
+- Nostr signs with Schnorr over secp256k1 (NIP-01). Sol's identity doesn't use it, and Go's standard
+  library doesn't have it. A NIST-curve or Ed25519 key won't do.
+- One random key per app and public role. **Not derived from the 24 words, the person key or a device
+  key**, and never shown beside a Sol identity unless the person links them on purpose.
+- Kept 0600 by the daemon, never logged and never handed to an app or its UI. Copy it to the
+  person's other admin devices only over the existing private sync, so losing one device doesn't
+  lose the role. The words don't bring it back: that needs an explicit export, or a rotation.
+- Rotate: make a new key, publish under it, have the app sign a document naming it, then ask relays
+  to drop the old record. Relays may ignore deletion (NIP-09), so expiry is the real limit.
+- Using somebody's existing Nostr account is a different thing (signing posts as them). Leave it out.
+
+### Privacy, stated plainly
+
+Relays are reached over Tor by default, with separate Tor circuits per app and per role. Tor hides
+the IP address. A relay still sees which key posts and when, the record itself, which records are
+asked for, and which lookups arrive on one connection. It can keep all of that for good.
+
+- Look up with no key at all. If a relay demands sign-in (NIP-42), use a throwaway key or skip it.
+- Asking for one artist tells that relay somebody wants that artist. Batching and spreading lookups
+  over relays helps a little; don't claim it hides them.
+- Several roles posting at the same second from one circuit look like one person. Spread them out.
+- Published means public. Withdrawing asks relays to forget; it doesn't make them.
+- NIP-44 encryption has no forward secrecy and no post-quantum security (its own text says so), and
+  Sol's sessions have the latter. So don't send private messages through relays, encrypted or not.
+
+### How it connects to what is already open here
+
+- **Ares, artists you don't know** ("Peer-to-peer Spotify alternative" below). Ares already has most
+  of it: Ed25519-signed catalogs with a sequence number, endpoints and mirrors, follows by artist key,
+  signed withdrawals, optional indexes, and a read-only listener on an onion from Sol. The new part is
+  small: publish "artist key, catalog hash, sequence, onions", so a follow survives a moved address
+  and a new artist can be found without a configured index. Only artists who publish are listed.
+  Never what somebody listens to, saves, likes or gets through yt-dlp.
+- **Raychat, a request without a contact** ("Open design question: Sol identity" below). The record
+  is a request address: an onion used for nothing else. The request goes straight to it over Tor, not
+  through a relay, and waits in a separate list. Accepting it answers with an ordinary **anonymous
+  invite** on that same connection (PROTOCOL.md, Anonymous contacts), so the two become anonymous
+  contacts and see no address of each other. Both must be online; see the questions.
+- **Marketplace.** A listing is a record plus a page on the seller's onion. Precise location, buyer
+  messages and payment never go in one. That section ties reputation to "persistent Sol identities";
+  it should be a seller key instead, for the same reason as above.
+- **App channels** already have signed records and onions. Leave them alone.
+
+### Steps, in order. Each one ships alone and leaves main green
+
+1. [ ] **Spec.** `design/NOSTR.md`, the API.md and ADMIN.md parts, a threat model, the exact record
+   bytes, and the VISION and README wording. APV answers the questions below. *Test:* signed example
+   records, good and bad, checked in as fixtures.
+2. [ ] **The signature.** BIP-340 sign and verify behind one small internal package. *Tests:* the
+   official BIP-340 vectors including the failing ones, event IDs from NIP-01, malformed keys and
+   signatures, fuzzing, `-race`.
+3. [ ] **Relay client with a fake relay.** WebSocket (RFC 6455, client side only) and the NIP-01
+   messages; no UI and nothing that uses it. *Tests:* a relay that drops, stalls, floods, repeats,
+   reorders, sends oversized or invalid frames, or never ends its list; back-off without busy loops;
+   everything bounded; no goroutine left after stop; Sol unchanged with every relay down.
+4. [ ] **Tor and keys.** Relay connections through Sol's Tor, a circuit per role, key storage, sync to
+   my devices, export and rotation. *Tests:* no direct connection and no DNS lookup when Tor is off or
+   failing (it stops, it never falls back); circuits differ; file modes; a log and event scan for key
+   material; a restart and a kill during rotation leave exactly one working key.
+5. [ ] **API, permission and SDK.** Actions, manifest field, approval, limits, `memsol`, Settings page
+   with relays, what is published right now, and Withdraw. *Tests:* another app's prefix, an unlisted
+   type and an unapproved publish are refused; an older Sol still runs the app; removing an app
+   withdraws its records; a byte-level check that nothing from the "never on a relay" list is sent.
+6. [ ] **Ares: publish and look up artists**, in the Ares repo on a released SDK. *Tests:* two
+   strangers' Sols with a local relay: publish, find, play over the onion, move the onion, still
+   follow; replayed, expired, forged and withdrawn records refused; relay off, playback continues.
+7. [ ] **Raychat requests.** Needs the open design question settled. *Tests:* accept, decline, block,
+   a flood of requests, and neither side learning an address, device list or Sol identity early.
+8. [ ] **Marketplace listings**, when that app is ready for them.
+
+Try steps 6 to 8 on real public relays only with throwaway roles, and only after APV says yes:
+what is posted there can't be taken back.
+
+### Questions
+
+1. **APV: the crypto dependency.** Rule 3 in AGENTS.md allows no third-party Go packages, and signing
+   needs one or our own. Suggested: vendor a reviewed BIP-340 implementation (btcec's `schnorr`
+   package and the secp256k1 code under it are the ones to look at first; check licence and version)
+   as a written exception. Our own version is hard to make safe against timing leaks.
+2. **APV: which relays.** Suggested: ship an empty list plus a few suggestions to tick, as Ares does
+   with indexes, and allow your own relay on your own Anchor. A filled-in default is easier, and makes
+   those relays see every Sol user who publishes.
+3. **APV: how native.** Suggested: no switch to find. It is off until you approve an app's first
+   public record, and that approval turns it on for that app.
+4. **Requests while the other side is offline.** Leave it out at first and say "not online". Later:
+   an Anchor that is always on, rather than messages parked on a relay.
+5. **Spam.** Is a proof-of-work tag (NIP-13) worth it for requests, or do limits, a separate list and
+   blocking do? Decide with Raychat, not before.
+6. **Finding by name.** Relays may offer search, but names aren't unique and anyone can claim one.
+   Start with links and keys. Ares search by name stays with its music index and signed catalogs.
+7. **Tor details to check before the spec promises them.** `internal/transport/tor.go` only dials
+   onions today and sends no SOCKS login, so a circuit per role needs both the login and a check that
+   Tor keeps those streams apart. Most relays are ordinary web addresses, reached through Tor exits,
+   and some block those. Prefer relays that offer an onion.
+
 ## Signed update after 0.3.26
 - [x] Keep the daemon alive to flush the successful self-update response when the detached restart worker wins the race. Test normal and worker-first ordering with corrupt downloads, continuity and peer reconnection.
 
@@ -566,6 +740,7 @@ Paired manager → fresh device passed twice for Graphite, dark/custom accent an
   - Can Raychat accept a request from an invite, QR code, or Sol ID without saving a global contact? What should discovery, blocking, and spam controls look like?
   - Can Files offer a Quick Share-style nearby send, with temporary visibility, receiver consent, and no address-book entry? What parts of existing nearby discovery can be reused?
   - Should Ares and SolTube offer public-by-link listening or watching and optional follows, distinct from contact-only sharing? A follow would reference the creator/channel identity rather than whichever node serves the media.
+  - A proposal for finding strangers through Nostr relays, and what must stay off them, is at the top of this file ("Nostr: finding people and apps you are not paired with").
   - Check how existing contacts and app access would carry over; keep private peer/tunnel behavior intact. Compare the UX and permission model before deciding. This is tentative, not part of the current release or authorization to implement.
 
 ## Next
