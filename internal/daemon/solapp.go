@@ -54,12 +54,12 @@ func solActions() ActionApp {
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object"}},
 		{Name: "sol.transports.list", Description: "List the transports, whether each is on and how it is doing", Effect: sol.EffectRead,
 			Input: &sol.Schema{Type: "object"}, Columns: []string{"name", "enabled", "state", "detail"}},
-		{Name: "sol.transports.enable", Description: "Turn a transport on (wg, direct, tor), now and after restarts", Effect: sol.EffectWrite, Input: name(KnownTransports)},
+		{Name: "sol.transports.enable", Description: "Turn a transport on (wg, direct, tor), now and after restarts", Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: name(KnownTransports)},
 		// clearnet (tests, LAN experiments) can be turned off, never on from here.
-		{Name: "sol.transports.disable", Description: "Turn a transport off; the last one stays on", Effect: sol.EffectWrite,
+		{Name: "sol.transports.disable", Description: "Turn a transport off; the last one stays on", Effect: sol.EffectWrite, Approval: sol.ApprovalAgents,
 			Input: name(append(slices.Clone(KnownTransports), "clearnet"))},
 		{Name: "sol.people.set", Description: "Make a contact anonymous (Tor only both ways; they only learn your onion) or a buddy (every transport), and show or hide your devices (names and which are online) from them; by default they see only you",
-			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"person"}, Properties: map[string]*sol.Schema{
+			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"person"}, Properties: map[string]*sol.Schema{
 				"person":  {Type: "string"},
 				"privacy": {Type: "string", Enum: enumOf([]string{"anonymous", "buddy"})},
 				"devices": {Type: "string", Enum: enumOf([]string{"shown", "hidden"})}}}},
@@ -86,7 +86,7 @@ func solActions() ActionApp {
 		// Destructive: an admin device can add and remove devices and sign for me, so an agent
 		// needs the person's approval to make one.
 		{Name: "sol.devices.set", Description: "Change one of my devices (by name or id): rename it, make it an anchor (on|off), or make it an admin that can manage Sol (on|off; it gets the person key over an end-to-end encrypted session, so it must be online). Run on an admin device",
-			Effect: sol.EffectDestructive, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{
+			Effect: sol.EffectDestructive, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{
 				"device": {Type: "string"},
 				"name":   {Type: "string"},
 				"anchor": {Type: "string", Enum: enumOf([]string{"on", "off"})},
@@ -102,7 +102,7 @@ func solActions() ActionApp {
 		{Name: "sol.apps.follow", Description: "Follow an app channel (a sol://channel?k=...&o=... link) on all my devices: its releases arrive as they are published, and its apps can be installed",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"link"}, Properties: map[string]*sol.Schema{"link": {Type: "string"}}}},
 		{Name: "sol.apps.unfollow", Description: "Stop following an app channel on all my devices (apps installed from it stay)",
-			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Required: []string{"channel"}, Properties: map[string]*sol.Schema{"channel": {Type: "string"}}}},
+			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"channel"}, Properties: map[string]*sol.Schema{"channel": {Type: "string"}}}},
 		{Name: "sol.apps.update-hosted", Description: "Request one exact verified native app upgrade on your paired host", Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"id", "device", "channel", "seq", "from", "to"}, Properties: map[string]*sol.Schema{"id": {Type: "string"}, "device": {Type: "string"}, "channel": {Type: "string"}, "seq": {Type: "string"}, "from": {Type: "string"}, "to": {Type: "string"}}}},
 		{Name: "sol.apps.hosted", Description: "List installed apps available to open on one of your other devices", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{"device": {Type: "string"}}}},
 		{Name: "sol.apps.host", Description: "Read a paired app host’s running Sol version and followed-channel count", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{"device": {Type: "string"}}}},
@@ -134,7 +134,7 @@ func solActions() ActionApp {
 		{Name: "sol.notifications", Description: "Show or set desktop notifications for Inbox items on this device (desktop: on|off; no arguments shows the state)", Effect: sol.EffectWrite,
 			Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{"desktop": {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
 		{Name: "sol.nearby", Description: "Show or set LAN discovery: private beacons that let my devices and my buddies' devices on the same network find each other without the internet (state: on|off), and on Android Wi-Fi Direct, which links two phones with no network at all (wifi_direct: on|off; Android asks for the Nearby devices permission), and on Android Bluetooth LE, which finds nearby devices with Wi-Fi off and carries small syncs when no network link can be made (ble: on|off; Android asks for the Bluetooth permissions); no arguments shows all three",
-			Effect: sol.EffectWrite, Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{
+			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{
 				"state":       {Type: "string", Enum: enumOf([]string{"on", "off"})},
 				"wifi_direct": {Type: "string", Enum: enumOf([]string{"on", "off"})},
 				"ble":         {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
@@ -202,6 +202,12 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 			return nil, true, err
 		}
 	case "sol.profile.avatar":
+		if c.DryRun && args["path"] != "" {
+			// Agents and apps may dry-run without approval, so it must not open the file: the
+			// answer would tell them what is on this computer.
+			res = map[string]any{"dry_run": true, "would_set": map[string]any{"avatar_from": args["path"]}}
+			break
+		}
 		b, err := avatarArg(args)
 		if err != nil {
 			return nil, true, err

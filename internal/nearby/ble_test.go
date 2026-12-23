@@ -76,7 +76,7 @@ func TestBLEPrivacy(t *testing.T) {
 	t2, _ := deriveBLE(ab.Key, a.DevicePublic(), w+1)
 	t3, _ := deriveBLE(ba.Key, b.DevicePublic(), w)
 	bt, _ := derive(ab.Key, a.DevicePublic(), w)
-	at, _ := deriveAd(ab.Key, a.DevicePublic(), w)
+	at := deriveAd(ab.Key, a.DevicePublic(), w)
 	if t1 == t2 || t1 == t3 || bytes.Equal(t1[:], bt[:bleTagSize]) || bytes.Equal(t1[:], at[:bleTagSize]) {
 		t.Fatal("tags repeat across windows, directions or labels")
 	}

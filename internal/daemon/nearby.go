@@ -52,8 +52,10 @@ func (d *Daemon) startNearby() {
 		net = nearby.UDP{Extra: d.nearbyExtra}
 	}
 	d.near = nearby.New(nearby.Config{
-		Self:          d.Keyring.DevicePublic(),
-		Key:           func(peer identity.Ref) ([32]byte, error) { return d.Keyring.NearbyKey(peer, d.pairOf(peer)) },
+		Self: d.Keyring.DevicePublic(),
+		Key: func(p nearby.Peer) ([32]byte, error) {
+			return d.Keyring.NearbyKey(p.Device, d.pairOf(p.Person, p.Device))
+		},
 		Peers:         d.nearbyPeers,
 		Ports:         d.nearbyPorts,
 		Found:         d.nearbyFound,
@@ -79,7 +81,7 @@ func (d *Daemon) nearbyPeers() []nearby.Peer {
 	ps := d.Sessions.NearbyPeers()
 	out := make([]nearby.Peer, len(ps))
 	for i, p := range ps {
-		out[i] = nearby.Peer{Device: p.Device, Connected: p.Connected && !p.OverBLE}
+		out[i] = nearby.Peer{Person: p.Person, Device: p.Device, Connected: p.Connected && !p.OverBLE}
 	}
 	return out
 }

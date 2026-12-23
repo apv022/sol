@@ -66,7 +66,12 @@ func dialTorControl(ctx context.Context, addr, cookiePath string) (*torControl, 
 
 // do sends one command and returns the reply lines (without status codes).
 // A non-2xx final status becomes an error.
+// One call is one line: a command with a line break in it is refused, so nothing a peer sent
+// (an address, a key) can carry a second command.
 func (c *torControl) do(cmd string) ([]string, error) {
+	if strings.ContainsAny(cmd, "\r\n\x00") {
+		return nil, errors.New("tor control: a command must be one line")
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.broken != nil {

@@ -447,3 +447,39 @@ func TestRegistryRouting(t *testing.T) {
 		t.Fatalf("Statuses = %d", names)
 	}
 }
+
+// Addresses and keys come from peers: only a v3 onion and a base64 key become a control
+// command, and a command is always one line.
+func TestTorClientAuthArguments(t *testing.T) {
+	ctrl, f := startFakeControl(t)
+	tor := NewTor(t.TempDir(), nil)
+	tor.ctrl = ctrl
+	count := func() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.cmds) }
+	n := count()
+	good := strings.Repeat("y", 56) + ".onion:80"
+	for _, bad := range []string{
+		"x x25519:AAAA\r\nGETINFO version\r\nx.onion",
+		strings.Repeat("y", 55) + "\n.onion", strings.Repeat("y", 55) + " .onion", strings.Repeat("1", 56) + ".onion", "y.onion", "",
+	} {
+		if err := tor.AuthorizeClient(bad, "PRIV"); err == nil {
+			t.Errorf("AuthorizeClient(%q) accepted", bad)
+		}
+		if err := tor.DeauthorizeClient(bad); err == nil {
+			t.Errorf("DeauthorizeClient(%q) accepted", bad)
+		}
+	}
+	for _, key := range []string{"", "PRIV Flags=Permanent", "PRIV\r\nGETINFO version"} {
+		if err := tor.AuthorizeClient(good, key); err == nil {
+			t.Errorf("key %q accepted", key)
+		}
+	}
+	if _, err := ctrl.do("GETINFO version\r\nGETINFO config-file"); err == nil {
+		t.Error("a two-line command was sent")
+	}
+	if got := count(); got != n {
+		t.Fatalf("%d commands reached tor: %q", got-n, f.cmds[n:])
+	}
+	if len(tor.clientKeys) != 0 {
+		t.Fatalf("remembered %v", tor.clientKeys)
+	}
+}

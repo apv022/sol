@@ -579,17 +579,23 @@ the shell runs (`libsol.so nearby ...`, below), so Java never handles a key. Not
 anything: as with beacons, a match is a candidate, and the handshake authenticates.
 
 **Advertising.** The shell registers a DNS-SD service (`WifiP2pDnsSdServiceInfo`, instance `sol`,
-type `_sol._udp`) whose TXT record is `sol nearby ad`'s output: `v=1` and the entries, base64url
+type `_sol._udp`) whose TXT record is `sol nearby ad`'s output: `v=2` and the entries, base64url
 without padding, split into `t0`, `t1`, ... of at most 200 characters. One entry per kept device
 (the same set as beacons: my devices and my buddies', never an anonymous contact's), those
 without a live session first, at most 8, padded with random entries to a multiple of 4 and
 shuffled:
 
 ```
-out     = HMAC-SHA256(K, "wifi-direct" | D_sender | u64(w))      K and w as for beacons
-entry   = out[0:8] | (payload XOR out[8:32])                       32 bytes
-payload = u8 kind | ssid[6] | pass[15] | u16 0                     24 bytes
+mac(l, x) = HMAC-SHA256(K, l | D_sender | u64(w) | x)            K and w as for beacons
+payload   = u8 kind | ssid[6] | pass[15]                         22 bytes
+siv       = mac("wifi-direct siv", payload)[0:10]
+entry     = mac("wifi-direct", "")[0:8] | siv | (payload XOR mac("wifi-direct mask", siv)[0:22])
+                                                                 40 bytes
 ```
+
+The receiver finds the entry by its tag, unmasks the payload and drops the entry unless the siv
+matches it. Versions 1 (up to 0.3.30) and 2 ignore each other's ads: phones find each other over Wi-Fi Direct only once both have
+this version. LAN beacons, Bluetooth and every other route are unchanged.
 
 `kind` is 0 (no group: the rest is zero) or 1: this device owns a group, whose network name is
 `DIRECT-` + base64url(ssid) and passphrase base64url(pass), both random per group (`crypto/rand`).

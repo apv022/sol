@@ -17,19 +17,20 @@ type clientAuth struct {
 	of   map[string]string // peer device -> address
 }
 
-// PairOf returns device's pair key: from a device list this device holds, else from the newest
-// endpoint record it holds for it
-// (nil if none: then no client-auth key can be derived).
-func (m *Manager) PairOf(device identity.Ref) []byte {
+// PairOf returns the pair key of person's device: from that person's device list, else from the
+// newest endpoint record this device holds for it (nil if none: then no client-auth key can be
+// derived). Only person's own list counts: anyone can put another person's device, with a pair
+// key of their choice, in the list they sign for themselves.
+func (m *Manager) PairOf(person, device identity.Ref) []byte {
 	// Device lists first: an anonymous contact never sees my other devices' endpoint records,
 	// but it holds my device list, which carries every device's pair key.
-	if b, err := m.kr.Bundle(); err == nil {
+	if b, err := m.kr.Bundle(); err == nil && (len(person) == 0 || person.Equal(b.Person.Person)) {
 		if d, ok := b.Devices.Find(device); ok {
 			return d.Pair
 		}
 	}
-	for _, b := range m.cache.Bundles() {
-		if d, ok := b.Devices.Find(device); ok {
+	if _, dl, ok := m.cache.Latest(person); ok {
+		if d, ok := dl.Find(device); ok {
 			return d.Pair
 		}
 	}
@@ -39,10 +40,8 @@ func (m *Manager) PairOf(device identity.Ref) []byte {
 	if ok {
 		return rec.Pair
 	}
-	for _, b := range m.cache.Bundles() {
-		if b.Endpoints.Device.Ref().Equal(device) {
-			return b.Endpoints.Pair
-		}
+	if rec, ok := m.cache.Endpoints(person, device); ok {
+		return rec.Pair
 	}
 	return nil
 }
@@ -50,7 +49,7 @@ func (m *Manager) PairOf(device identity.Ref) []byte {
 // authorize gives transport t the credential for ep before it is dialed: the pairing
 // secret's key (pairing.AccessKey) for a pair or join, or the key derived for this device on
 // device's onion (identity.Keyring.TorAccess) when the endpoint says it needs one.
-func (m *Manager) authorize(t transport.Transport, device identity.Ref, ep identity.Endpoint, secret []byte) {
+func (m *Manager) authorize(t transport.Transport, person, device identity.Ref, ep identity.Endpoint, secret []byte) {
 	ca, ok := t.(transport.ClientAuthorizer)
 	if !ok {
 		return
@@ -61,7 +60,7 @@ func (m *Manager) authorize(t transport.Transport, device identity.Ref, ep ident
 	case len(secret) > 0:
 		key, err = pairing.AccessKey(secret)
 	case ep.Access == identity.TorAccessV1:
-		key, err = m.kr.TorAccess(device, m.kr.DevicePublic(), m.PairOf(device))
+		key, err = m.kr.TorAccess(device, m.kr.DevicePublic(), m.PairOf(person, device))
 	default:
 		return // an open address
 	}

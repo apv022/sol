@@ -58,7 +58,7 @@ const dupFor = 2 * time.Second
 
 // Peer is a device this device keeps a session with and may be recognised by.
 type Peer struct {
-	Device identity.Ref
+	Person, Device identity.Ref
 	// Connected: a live session with it runs over an IP path (a recognised beacon then needs no
 	// reply). A session only over Bluetooth LE doesn't count: an IP path is still worth finding.
 	Connected bool
@@ -69,7 +69,7 @@ type Config struct {
 	// Self is this device's key.
 	Self identity.Ref
 	// Key returns the key this device shares with a peer (identity.Keyring.NearbyKey).
-	Key func(peer identity.Ref) ([32]byte, error)
+	Key func(peer Peer) ([32]byte, error)
 	// Peers returns the devices to send entries for and to recognise: my other devices and my
 	// buddies' devices, never an anonymous contact's. Called per beacon sent or received, so it
 	// must be cheap and must not block.
@@ -288,13 +288,14 @@ func (s *Service) peerKeys() ([]PeerKey, map[string]bool) {
 		if len(p.Device) != identity.RefSize || bytes.Equal(p.Device, s.cfg.Self) {
 			continue
 		}
-		k, ok := s.keys[string(p.Device)]
+		id := string(p.Person) + string(p.Device)
+		k, ok := s.keys[id]
 		if !ok {
 			var err error
-			if k, err = s.cfg.Key(p.Device); err != nil {
+			if k, err = s.cfg.Key(p); err != nil {
 				continue
 			}
-			s.keys[string(p.Device)] = k
+			s.keys[id] = k
 		}
 		out = append(out, PeerKey{Device: p.Device, Key: k})
 		connected[string(p.Device)] = p.Connected

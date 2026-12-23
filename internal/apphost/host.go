@@ -304,6 +304,9 @@ func (h *Host) Validate(m *sol.Manifest, dir string) error {
 		if !sol.ValidAppID(r) || r == "sol" {
 			return fmt.Errorf("app.json: bad reads entry %q", r)
 		}
+		if r == "raypass" || r == "solcrypt" {
+			return errors.New("app.json: no app may read the password vault's feeds")
+		}
 	}
 	return nil
 }

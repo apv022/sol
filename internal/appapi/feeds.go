@@ -51,8 +51,8 @@ func (s *Server) mayRead(q req, addr string) bool {
 		me, _ := s.me()
 		return owner == me && q.feedApp() == "raypass" && app == "raypass" && vaultFeed(name)
 	}
-	if app != q.app && !slices.Contains(q.m.Reads, app) {
-		return false
+	if app != q.app && (app == "raypass" || app == "solcrypt" || !slices.Contains(q.m.Reads, app)) {
+		return false // the vault's feeds are for the vault app only, whatever a manifest says
 	}
 	return s.readable(owner, app, name)
 }

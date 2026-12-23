@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 )
 
 // Schema is the small JSON Schema subset used for action inputs: type, required, properties,
@@ -71,10 +72,13 @@ func (s *Schema) redact(v any) (any, bool) {
 	changed := false
 	switch x := v.(type) {
 	case map[string]any:
+		// In any letter case: Go apps decode "Password" into the password field too.
 		for k, p := range s.Properties {
-			if pv, ok := x[k]; ok {
-				nv, c := p.redact(pv)
-				x[k], changed = nv, changed || c
+			for xk, pv := range x {
+				if strings.EqualFold(xk, k) {
+					nv, c := p.redact(pv)
+					x[xk], changed = nv, changed || c
+				}
 			}
 		}
 	case []any:

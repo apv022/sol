@@ -48,7 +48,7 @@ var (
 // as described above.
 func (t *Tor) dialOnion(ctx context.Context, socks, addr string) (net.Conn, error) {
 	sid := onionServiceID(addr)
-	if hsFetchAfter <= 0 || len(sid) != 56 {
+	if hsFetchAfter <= 0 || sid == "" {
 		return dialSOCKS5(ctx, socks, addr)
 	}
 	type result struct {

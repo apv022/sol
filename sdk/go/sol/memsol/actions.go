@@ -249,12 +249,19 @@ func (c *Client) invoke(req sol.ActionCall, approved bool, filed time.Time) (sol
 		}
 		spec = s
 	}
-	// Another app's action that changes something needs the person's approval (API.md §6).
-	crossApp := target == c.person && c.app != "" && app != c.app && spec.Effect != sol.EffectRead
+	// Another app's action that changes something, or returns a secret, needs the person's
+	// approval (API.md §6).
+	crossApp := target == c.person && c.app != "" && app != c.app && (spec.Effect != sol.EffectRead || spec.OutputSecret)
 	if caller := c.person.apps[c.app]; crossApp && caller != nil && spec.Covers(caller.manifest, req.Args) {
 		crossApp = false
 	}
-	if !approved && !req.DryRun && (crossApp || spec.Approval == sol.ApprovalAlways || (spec.Approval == sol.ApprovalAgents && c.agent != "")) {
+	policy := !approved && (crossApp || spec.Approval == sol.ApprovalAlways || (spec.Approval == sol.ApprovalAgents && c.agent != ""))
+	// As in the daemon: only a change that involves no secret may be dry-run without approval.
+	if policy && req.DryRun && spec.Effect != sol.EffectRead && (spec.OutputSecret || spec.SecretArgs()) {
+		n.mu.Unlock()
+		return sol.ActionResult{}, sol.Errorf("forbidden", "this action takes or returns a secret, so its dry run needs approval too; make the real call")
+	}
+	if policy && (!req.DryRun || spec.Effect == sol.EffectRead) {
 		r := c.postLocked(c.person, "approval", "Approve "+req.Action+"?", "", &sol.ActionCall{Action: req.Action, Args: req.Args, Person: req.Person})
 		n.mu.Unlock()
 		return sol.ActionResult{Approval: r.ID}, nil
@@ -319,6 +326,10 @@ func (c *Client) Dial(_ context.Context, req sol.DialRequest) (net.Conn, error) 
 	if t == nil || !n.paired(c.person.ID, t.ID) {
 		n.mu.Unlock()
 		return nil, sol.Errorf("not_found", "unknown person")
+	}
+	if t == c.person && c.app != "" && req.App != c.app {
+		n.mu.Unlock()
+		return nil, sol.Errorf("forbidden", "on your own devices an app may only dial itself")
 	}
 	if !t.online {
 		n.mu.Unlock()

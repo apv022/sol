@@ -149,6 +149,28 @@ func needsApproval(spec sol.ActionSpec, agent string) bool {
 	return spec.Approval == sol.ApprovalAlways || spec.Approval == sol.ApprovalAgents && agent != ""
 }
 
+// guarded reports whether another app needs the person's approval to call an action: one that
+// changes something, or whose output is a secret.
+func guarded(spec sol.ActionSpec) bool {
+	return spec.Effect != sol.EffectRead || spec.OutputSecret
+}
+
+// askFirst decides what happens to a call that needs approval: file it (true), or let a dry run
+// through (false). A dry run changes nothing, so it may describe a change without an approval.
+// It is no way around one, though: a read is the same call with or without the flag, so it is
+// filed like any other. An action that takes or returns a secret is refused, because its dry run
+// could tell whether a guessed secret is right, and filing the real call instead would ask the
+// person to approve something the caller did not request.
+func askFirst(spec sol.ActionSpec, dryRun bool) (bool, error) {
+	if !dryRun || spec.Effect == sol.EffectRead {
+		return true, nil
+	}
+	if spec.OutputSecret || spec.SecretArgs() {
+		return false, sol.Errorf("forbidden", "this action takes or returns a secret, so its dry run needs approval too; make the real call")
+	}
+	return false, nil
+}
+
 // fileApproval posts an approval item for a call and returns {"approval": id}.
 func (s *Server) fileApproval(requester string, c sol.ActionCall, agent string) (json.RawMessage, error) {
 	res, err := s.postApproval(item{App: requester, Kind: "approval", Title: "Approve " + c.Action + "?", Agent: agent}, c)
@@ -189,15 +211,20 @@ func (s *Server) run(ctx context.Context, requester string, c sol.ActionCall, wh
 	// Otherwise any app with the actions scope could delete my files as me.
 	// The exception is an action the called app declares to be about paths (Within), for paths in
 	// a folder the person already lets the calling app write.
-	crossApp := requester != appID && spec.Effect != sol.EffectRead
+	// So does one whose output is a secret, though it changes nothing.
+	crossApp := requester != appID && guarded(spec)
 	if requester != appID {
 		who.app = requester
 		if by, ok := s.cfg.Apps.App(requester); ok && crossApp && spec.Covers(by.Manifest, c.Args) {
 			crossApp = false
 		}
 	}
-	if !approved && !c.DryRun && (needsApproval(spec, who.agent) || crossApp) {
-		return s.fileApproval(requester, sol.ActionCall{Action: c.Action, Args: c.Args}, who.agent)
+	if !approved && (needsApproval(spec, who.agent) || crossApp) {
+		if ask, err := askFirst(spec, c.DryRun); err != nil {
+			return nil, err
+		} else if ask {
+			return s.fileApproval(requester, sol.ActionCall{Action: c.Action, Args: c.Args}, who.agent)
+		}
 	}
 	if a.Addr == "" && strings.HasPrefix(a.Manifest.Exec, "external") {
 		// An external app (a separate Android APK, say) calls the API but does not listen for
@@ -220,9 +247,13 @@ func (s *Server) runBuiltin(ctx context.Context, b *Builtin, requester string, c
 	if !ok {
 		return nil, sol.Errorf("not_found", "no such action "+c.Action)
 	}
-	crossApp := requester != b.ID && spec.Effect != sol.EffectRead
-	if !approved && !c.DryRun && (needsApproval(spec, who.agent) || crossApp) {
-		return s.fileApproval(requester, sol.ActionCall{Action: c.Action, Args: c.Args}, who.agent)
+	crossApp := requester != b.ID && guarded(spec)
+	if !approved && (needsApproval(spec, who.agent) || crossApp) {
+		if ask, err := askFirst(spec, c.DryRun); err != nil {
+			return nil, err
+		} else if ask {
+			return s.fileApproval(requester, sol.ActionCall{Action: c.Action, Args: c.Args}, who.agent)
+		}
 	}
 	out, err := b.Call(ctx, c)
 	if spec.Effect != sol.EffectRead && !c.DryRun {

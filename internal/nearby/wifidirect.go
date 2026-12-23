@@ -26,12 +26,14 @@ import (
 const (
 	// AdService is the DNS-SD service type the shell advertises and looks for.
 	AdService = "_sol._udp"
-	// AdVersion is the TXT record's "v".
-	AdVersion = "1"
+	// AdVersion is the TXT record's "v". Neither version reads the other's ads.
+	AdVersion = "2"
 	// AdMaxEntries bounds the entries of one ad (service discovery frames are small).
 	AdMaxEntries = 8
 
-	adEntrySize = 32
+	adPayload   = 1 + ssidSize + passSize // kind, then the group's random bytes (zero without one)
+	adSIVSize   = 10
+	adEntrySize = tagSize + adSIVSize + adPayload
 	adPadTo     = 4
 	adChunk     = 200 // characters per TXT value (a TXT string holds at most 255 bytes)
 	ssidSize    = 6
@@ -61,10 +63,9 @@ func NewGroup() P2PGroup {
 // ErrBadGroup is returned for credentials that NewGroup could not have made.
 var ErrBadGroup = errors.New("nearby: malformed Wi-Fi Direct group credentials")
 
-// payload is the 24 bytes an entry masks: kind 1, the name's and passphrase's random bytes,
-// two zero bytes a receiver checks.
-func (g P2PGroup) payload() ([adEntrySize - tagSize]byte, error) {
-	var out [adEntrySize - tagSize]byte
+// payload is the 22 bytes an entry seals: kind 1, the name's and passphrase's random bytes.
+func (g P2PGroup) payload() ([adPayload]byte, error) {
+	var out [adPayload]byte
 	s, err1 := b64.DecodeString(strings.TrimPrefix(g.SSID, ssidPrefix))
 	p, err2 := b64.DecodeString(g.Pass)
 	if !strings.HasPrefix(g.SSID, ssidPrefix) || err1 != nil || err2 != nil || len(s) != ssidSize || len(p) != passSize {
@@ -76,20 +77,45 @@ func (g P2PGroup) payload() ([adEntrySize - tagSize]byte, error) {
 	return out, nil
 }
 
-// deriveAd computes the tag and payload mask of sender's ad entry for its peer in window w:
-// HMAC-SHA256(K, "wifi-direct" | D_sender | u64 w). Another label than beacons' keeps a phone's
-// ads and its beacons unlinkable.
-func deriveAd(key [32]byte, sender identity.Ref, w uint64) (tag [tagSize]byte, mask [adEntrySize - tagSize]byte) {
+// adMAC is HMAC-SHA256(K, label | D_sender | u64 w | data).
+func adMAC(key [32]byte, label string, sender identity.Ref, w uint64, data []byte) []byte {
 	m := hmac.New(sha256.New, key[:])
-	m.Write([]byte("wifi-direct"))
+	m.Write([]byte(label))
 	m.Write(sender)
 	var wb [8]byte
 	binary.BigEndian.PutUint64(wb[:], w)
 	m.Write(wb[:])
-	out := m.Sum(nil)
-	copy(tag[:], out[:tagSize])
-	copy(mask[:], out[tagSize:])
-	return tag, mask
+	m.Write(data)
+	return m.Sum(nil)
+}
+
+// deriveAd computes the tag of sender's ad entry for its peer in window w. Another label than
+// beacons' keeps a phone's ads and its beacons unlinkable.
+func deriveAd(key [32]byte, sender identity.Ref, w uint64) (tag [tagSize]byte) {
+	copy(tag[:], adMAC(key, "wifi-direct", sender, w, nil))
+	return tag
+}
+
+// sealAd returns siv | masked payload. The siv is a MAC of the payload and picks the mask, so
+// two payloads of one window never share a mask and a changed entry does not open.
+func sealAd(key [32]byte, sender identity.Ref, w uint64, pl [adPayload]byte) (out [adSIVSize + adPayload]byte) {
+	siv := adMAC(key, "wifi-direct siv", sender, w, pl[:])[:adSIVSize]
+	mask := adMAC(key, "wifi-direct mask", sender, w, siv)
+	copy(out[:], siv)
+	for i := range pl {
+		out[adSIVSize+i] = pl[i] ^ mask[i]
+	}
+	return out
+}
+
+// openAd undoes sealAd; ok is false for an entry sender did not seal in window w.
+func openAd(key [32]byte, sender identity.Ref, w uint64, b []byte) (pl [adPayload]byte, ok bool) {
+	siv, ct := b[:adSIVSize], b[adSIVSize:]
+	mask := adMAC(key, "wifi-direct mask", sender, w, siv)
+	for i := range pl {
+		pl[i] = ct[i] ^ mask[i]
+	}
+	return pl, hmac.Equal(siv, adMAC(key, "wifi-direct siv", sender, w, pl[:])[:adSIVSize])
 }
 
 // EncodeAd builds the TXT record self advertises at now: an entry per peer (the first
@@ -97,7 +123,7 @@ func deriveAd(key [32]byte, sender identity.Ref, w uint64) (tag [tagSize]byte, m
 // credentials when g is not nil, padded with random entries to a multiple of 4 and shuffled.
 // It also returns when the window ends, so the shell re-registers the ad then.
 func EncodeAd(peers []PeerKey, self identity.Ref, g *P2PGroup, now time.Time) (map[string]string, time.Time, error) {
-	var pl [adEntrySize - tagSize]byte
+	var pl [adPayload]byte
 	if g != nil {
 		var err error
 		if pl, err = g.payload(); err != nil {
@@ -116,11 +142,10 @@ func EncodeAd(peers []PeerKey, self identity.Ref, g *P2PGroup, now time.Time) (m
 	n := (len(peers) + adPadTo - 1) / adPadTo * adPadTo
 	es := make([][adEntrySize]byte, n)
 	for i, p := range peers {
-		tag, mask := deriveAd(p.Key, self, w)
+		tag := deriveAd(p.Key, self, w)
+		sealed := sealAd(p.Key, self, w, pl)
 		copy(es[i][:tagSize], tag[:])
-		for j := range pl {
-			es[i][tagSize+j] = pl[j] ^ mask[j]
-		}
+		copy(es[i][tagSize:], sealed[:])
 	}
 	for i := len(peers); i < n; i++ {
 		rand.Read(es[i][:])
@@ -171,7 +196,8 @@ type AdFound struct {
 
 type adExpect struct {
 	device identity.Ref
-	mask   [adEntrySize - tagSize]byte
+	key    [32]byte
+	w      uint64
 }
 
 // AdTable holds the ad tags this device expects from its peers around one moment.
@@ -185,8 +211,7 @@ func NewAdTable(peers []PeerKey, now time.Time) *AdTable {
 	t := &AdTable{tags: make(map[[tagSize]byte]adExpect, 3*len(peers))}
 	for _, p := range peers {
 		for _, ww := range []uint64{w - 1, w, w + 1} {
-			tag, mask := deriveAd(p.Key, p.Device, ww)
-			t.tags[tag] = adExpect{device: p.Device, mask: mask}
+			t.tags[deriveAd(p.Key, p.Device, ww)] = adExpect{device: p.Device, key: p.Key, w: ww}
 		}
 	}
 	return t
@@ -202,12 +227,9 @@ func (t *AdTable) Match(txt map[string]string) []AdFound {
 		if !ok {
 			continue
 		}
-		var pl [adEntrySize - tagSize]byte
-		for i := range pl {
-			pl[i] = e[tagSize+i] ^ x.mask[i]
-		}
-		if pl[len(pl)-2] != 0 || pl[len(pl)-1] != 0 {
-			continue // a collision with a random entry, or a newer format
+		pl, ok := openAd(x.key, x.device, x.w, e[tagSize:])
+		if !ok {
+			continue // a collision with a random entry, or an entry someone changed
 		}
 		f := AdFound{Device: x.device}
 		switch pl[0] {

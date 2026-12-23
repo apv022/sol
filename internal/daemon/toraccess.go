@@ -51,10 +51,11 @@ func (d *Daemon) kickAccess() {
 // an onion with nobody else on it is closed, never open.
 func (d *Daemon) accessSet() ([]string, time.Time) {
 	me := d.Keyring.DevicePublic()
-	devs := []identity.Ref{me}
+	type dev struct{ person, device identity.Ref }
+	devs := []dev{{nil, me}}
 	if b, err := d.Keyring.Bundle(); err == nil {
 		for _, dv := range b.Devices.Devices {
-			devs = append(devs, dv.Ref())
+			devs = append(devs, dev{b.Person.Person, dv.Ref()})
 		}
 	}
 	if d.Contacts != nil {
@@ -65,14 +66,14 @@ func (d *Daemon) accessSet() ([]string, time.Time) {
 			}
 			if _, dl, ok := d.Cache.Latest(pub); ok {
 				for _, dv := range dl.Devices {
-					devs = append(devs, dv.Ref())
+					devs = append(devs, dev{pub, dv.Ref()})
 				}
 			}
 		}
 	}
 	var keys []string
 	for _, dv := range devs {
-		if k, err := d.Keyring.TorAccess(me, dv, d.pairOf(dv)); err == nil {
+		if k, err := d.Keyring.TorAccess(me, dv.device, d.pairOf(dv.person, dv.device)); err == nil {
 			keys = append(keys, k.TorPublic())
 		}
 	}
@@ -132,11 +133,11 @@ func (d *Daemon) watchAccess() {
 	}()
 }
 
-// pairOf is a device's pair key: this device's own, or the one in the newest endpoint record
+// pairOf is the pair key of person's device: this device's own, or the one in the newest endpoint record
 // the session layer holds for another (nil when none is known yet).
-func (d *Daemon) pairOf(dev identity.Ref) []byte {
+func (d *Daemon) pairOf(person, dev identity.Ref) []byte {
 	if dev.Equal(d.Keyring.DevicePublic()) {
 		return d.Keyring.PairKey()
 	}
-	return d.Sessions.PairOf(dev)
+	return d.Sessions.PairOf(person, dev)
 }

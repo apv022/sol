@@ -22,8 +22,12 @@ import (
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
-// maxInbox bounds the stored items; the oldest answered ones go first.
-const maxInbox = 1000
+// maxInbox bounds the stored items; the oldest answered ones go first. maxOpen bounds the open
+// approvals of one requester, which only the person can clear.
+const (
+	maxInbox = 1000
+	maxOpen  = 100
+)
 
 // resultTTL is how long an approved action's output waits in memory for its requester
 // (API.md section 8). A variable so tests can shorten it.
@@ -156,6 +160,17 @@ func (in *inbox) insert(it item, secretArgs json.RawMessage) (string, bool, erro
 				}
 				return old.ID, false, nil
 			}
+		}
+	}
+	if it.Kind == "approval" {
+		open := 0
+		for _, x := range in.items {
+			if x.Kind == "approval" && x.Answer == "" && x.App == it.App && x.Agent == it.Agent {
+				open++
+			}
+		}
+		if open >= maxOpen {
+			return "", false, sol.Errorf("unavailable", "too many approvals are waiting for an answer")
 		}
 	}
 	before := in.items
@@ -335,8 +350,14 @@ func (s *Server) postInbox(q req, w http.ResponseWriter, r *http.Request) (any, 
 		return s.sendNotice(r.Context(), q.app, b)
 	}
 	if b.Action != nil {
-		if _, _, err := splitAction(b.Action.Action); err != nil {
+		app, _, err := splitAction(b.Action.Action)
+		if err != nil {
 			return nil, err
+		}
+		// Approving runs the action as this app: asking for another app's needs the same scope
+		// as calling it.
+		if b.Kind == "approval" && app != q.app && !q.has("actions") {
+			return nil, sol.Errorf("forbidden", "the app's manifest lacks the actions scope, which another app's action needs")
 		}
 	}
 	if b.Kind == "approval" {
@@ -352,12 +373,12 @@ func (s *Server) postInbox(q req, w http.ResponseWriter, r *http.Request) (any, 
 
 // postApproval files an approval of call. When the call is to an action of an app here whose
 // input marks secret properties, the item carries the args redacted and the real ones stay in
-// memory (API.md section 8).
+// memory (API.md section 8). For a call to a contact's app, the same app here says which are secret.
 func (s *Server) postApproval(it item, c sol.ActionCall) (sol.InboxResult, error) {
 	call := sol.ActionCall{Action: c.Action, Args: c.Args, Person: c.Person}
 	it.ArgsDigest = argsDigest(c.Args)
 	var secret json.RawMessage
-	if spec, ok := s.localSpec(c); ok {
+	if spec, ok := s.localSpec(sol.ActionCall{Action: c.Action}); ok {
 		if red, changed := spec.Input.Redact(c.Args); changed {
 			secret, call.Args, it.SecretArgs = c.Args, red, true
 		}

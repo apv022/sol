@@ -85,7 +85,8 @@ func parseSTUNResponse(b []byte) (stunTxID, netip.AddrPort, error) {
 				mapped = ap
 			}
 		}
-		attrs = attrs[4+(l+3)&^3:] // attributes are padded to 4 bytes
+		// Attributes are padded to 4 bytes; a message may end inside the last one's padding.
+		attrs = attrs[min(4+(l+3)&^3, len(attrs)):]
 	}
 	if mapped.IsValid() {
 		return id, mapped, nil

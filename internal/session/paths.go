@@ -386,7 +386,7 @@ func (m *Manager) dialHedged(ctx context.Context, device, wantPerson identity.Re
 			a.err = &dialError{fmt.Errorf("%s: transport not available", ep.Transport)}
 			return
 		}
-		m.authorize(t, device, ep, call.Secret)
+		m.authorize(t, wantPerson, device, ep, call.Secret)
 		dctx, cancel := context.WithTimeout(actx, DialTimeout)
 		defer cancel()
 		conn, err := t.Dial(dctx, ep.Address)
@@ -585,7 +585,7 @@ func (m *Manager) probePath(ctx context.Context, person, device identity.Ref, ep
 	if err != nil {
 		return err
 	}
-	m.authorize(t, device, ep, nil)
+	m.authorize(t, person, device, ep, nil)
 	conn, err := t.Dial(pctx, ep.Address)
 	if err != nil {
 		return err

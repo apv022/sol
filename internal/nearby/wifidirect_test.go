@@ -36,7 +36,7 @@ func TestAdMatch(t *testing.T) {
 			t.Fatalf("txt %s=%q is too long or carries the group in clear", k, v)
 		}
 	}
-	raw, _ := b64.DecodeString(txt["t0"])
+	raw, _ := b64.DecodeString(txt["t0"] + txt["t1"])
 	if len(raw) != adPadTo*adEntrySize || bytes.Contains(raw, a.DevicePublic()[:8]) || bytes.Contains(raw, b.DevicePublic()[:8]) {
 		t.Fatalf("raw ad: %d bytes, or it carries a key", len(raw))
 	}
@@ -58,18 +58,61 @@ func TestAdMatch(t *testing.T) {
 	}
 	ab := peerKey(t, a, b.DevicePublic())
 	bt, _ := derive(ab.Key, a.DevicePublic(), window(now))
-	at, _ := deriveAd(ab.Key, a.DevicePublic(), window(now))
+	at := deriveAd(ab.Key, a.DevicePublic(), window(now))
 	if bt == at {
 		t.Fatal("ad tag equals beacon tag")
 	}
 	// Malformed records and credentials.
-	for _, bad := range []map[string]string{nil, {"v": "2", "t0": txt["t0"]}, {"v": "1", "t0": "!!"}, {"v": "1", "t0": txt["t0"][:10]}} {
+	for _, bad := range []map[string]string{nil, {"v": "1", "t0": txt["t0"], "t1": txt["t1"]}, {"v": AdVersion, "t0": "!!"}, {"v": AdVersion, "t0": txt["t0"][:10]}} {
 		if got := NewAdTable([]PeerKey{peerKey(t, b, a.DevicePublic())}, now).Match(bad); len(got) != 0 {
 			t.Fatalf("%v matched", bad)
 		}
 	}
 	if _, _, err := EncodeAd(nil, a.DevicePublic(), &P2PGroup{SSID: "home", Pass: "x"}, now); !errors.Is(err, ErrBadGroup) {
 		t.Fatalf("bad group: %v", err)
+	}
+}
+
+// Two ads of one window have nothing in common that gives the group away, and an entry someone
+// changed is not used.
+func TestAdSealed(t *testing.T) {
+	a, b := device(t), device(t)
+	now := time.Unix(1_800_000_000, 0)
+	ab, ba := peerKey(t, a, b.DevicePublic()), peerKey(t, b, a.DevicePublic())
+	tag := deriveAd(ab.Key, a.DevicePublic(), window(now))
+	entry := func(g *P2PGroup) []byte {
+		txt, _, err := EncodeAd([]PeerKey{ab}, a.DevicePublic(), g, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range decodeAd(txt) {
+			if bytes.HasPrefix(e[:], tag[:]) {
+				return e[:]
+			}
+		}
+		t.Fatal("no entry")
+		return nil
+	}
+	g := NewGroup()
+	pl, _ := g.payload()
+	none, with := entry(nil), entry(&g)
+	x := make([]byte, len(with))
+	for i := range x {
+		x[i] = none[i] ^ with[i]
+	}
+	if bytes.Contains(x, pl[1:8]) || bytes.Contains(x, pl[8:]) {
+		t.Fatal("two ads of one window give the group's credentials away")
+	}
+	table := NewAdTable([]PeerKey{ba}, now)
+	for i := len(tag); i < len(with); i++ {
+		e := bytes.Clone(with)
+		e[i] ^= 1
+		if got := table.Match(map[string]string{"v": AdVersion, "t0": b64.EncodeToString(e)}); len(got) != 0 {
+			t.Fatalf("an entry changed at byte %d was used: %+v", i, got)
+		}
+	}
+	if got := table.Match(map[string]string{"v": AdVersion, "t0": b64.EncodeToString(with)}); len(got) != 1 || got[0].Group == nil || *got[0].Group != g {
+		t.Fatalf("the entry itself: %+v", got)
 	}
 }
 

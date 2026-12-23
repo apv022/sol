@@ -193,6 +193,21 @@ func TestSTUNParsing(t *testing.T) {
 	_ = id
 }
 
+// A response may end inside the padding of its last attribute.
+func TestSTUNUnpaddedEnd(t *testing.T) {
+	for l := range 8 {
+		b := make([]byte, stunHeaderSize+4+l)
+		binary.BigEndian.PutUint16(b, stunBindingSuccess)
+		binary.BigEndian.PutUint16(b[2:], uint16(4+l))
+		binary.BigEndian.PutUint32(b[4:], stunMagic)
+		binary.BigEndian.PutUint16(b[stunHeaderSize:], 0x8022) // SOFTWARE
+		binary.BigEndian.PutUint16(b[stunHeaderSize+2:], uint16(l))
+		if _, _, err := parseSTUNResponse(b); err == nil {
+			t.Fatalf("%d bytes: an address out of nothing", l)
+		}
+	}
+}
+
 // Both sides behind NAT-like filtering: inbound packets are dropped unless
 // that side already sent to the source. A tunnel forms only if both punch,
 // whichever side dials (initiator or not).

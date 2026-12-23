@@ -835,6 +835,14 @@ func (t *Tor) NewAccess() (Access, error) {
 // a port. The key is remembered and re-added whenever tor restarts.
 func (t *Tor) AuthorizeClient(addr, privateKey string) error {
 	sid := onionServiceID(addr)
+	if sid == "" {
+		return errBadOnion
+	}
+	// Both come from the peer and go into a control command: nothing but the key's own
+	// alphabet, so it can't add an argument.
+	if privateKey == "" || strings.ContainsFunc(privateKey, notBase64) {
+		return errors.New("bad onion access key")
+	}
 	t.mu.Lock()
 	t.clientKeys[sid] = privateKey
 	t.mu.Unlock()
@@ -844,6 +852,9 @@ func (t *Tor) AuthorizeClient(addr, privateKey string) error {
 // DeauthorizeClient forgets the client-auth key for addr (after unpairing).
 func (t *Tor) DeauthorizeClient(addr string) error {
 	sid := onionServiceID(addr)
+	if sid == "" {
+		return errBadOnion
+	}
 	t.mu.Lock()
 	delete(t.clientKeys, sid)
 	ctrl := t.ctrl
@@ -866,12 +877,27 @@ func (t *Tor) addClientAuth(sid, privateKey string) error {
 	return err
 }
 
+// errBadOnion refuses an address that is not a v3 onion.
+var errBadOnion = errors.New("not a v3 onion address")
+
+// onionServiceID returns the service ID of a v3 onion address (which may have a port): 56
+// lowercase base32 characters. It returns "" for anything else. Addresses come from peers and
+// the ID goes into control commands, so nothing outside that alphabet may pass.
 func onionServiceID(addr string) string {
 	host := addr
 	if h, _, err := net.SplitHostPort(addr); err == nil {
 		host = h
 	}
-	return strings.TrimSuffix(host, ".onion")
+	sid, ok := strings.CutSuffix(strings.ToLower(host), ".onion")
+	if !ok || len(sid) != 56 || strings.ContainsFunc(sid, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '2' || r > '7') }) {
+		return ""
+	}
+	return sid
+}
+
+// notBase64 reports a character outside the standard base64 alphabet.
+func notBase64(r rune) bool {
+	return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '+' && r != '/' && r != '='
 }
 
 func (t *Tor) Handles(addr string) bool { return IsOnion(addr) }

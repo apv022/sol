@@ -71,7 +71,7 @@ func (s *Server) dialApp(ctx context.Context, appID, path string, who caller) (n
 	// (where the app serves the daemon's calls), and a bad one must not reach NewRequest's nil
 	// result (security review F9: a contact could panic the handler).
 	u, err := url.ParseRequestURI(path)
-	if err != nil || !strings.HasPrefix(u.Path, "/") || u.Host != "" || u.Path == "/_sol" || strings.HasPrefix(u.Path, "/_sol/") {
+	if err != nil || !strings.HasPrefix(u.Path, "/") || u.Host != "" || Reserved(u.Path) {
 		return nil, sol.Errorf("bad_request", "bad stream path")
 	}
 	network, addr := dialer(a.Addr)
@@ -109,6 +109,12 @@ func (s *Server) dial(q req, w http.ResponseWriter, r *http.Request) (any, error
 	var stream net.Conn
 	var err error
 	me, dev := s.me()
+	// To another of my own apps the stream would arrive as me (Sol-Self), so an app only dials
+	// itself there; what it may ask another app goes through actions and their approvals. A
+	// contact's app sees a contact and decides itself.
+	if b.Person == me && b.App != q.app {
+		return nil, sol.Errorf("forbidden", "on your own devices an app may only dial itself")
+	}
 	if b.Person == me && (b.Device == "" || b.Device == dev) {
 		stream, err = s.dialApp(ctx, b.App, b.Path, s.localCaller())
 	} else {

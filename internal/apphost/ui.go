@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apv022/sol/internal/appapi"
 	soljs "github.com/apv022/sol/sdk/js"
 	kit "github.com/apv022/sol/ui/kit"
 
@@ -155,7 +156,7 @@ func (h *Host) serveApp(w http.ResponseWriter, r *http.Request, a *app, origin s
 		h.navIcon(w, r)
 	case strings.HasPrefix(p, "/_sol/v1/"):
 		h.bridge(w, r, a, origin)
-	case strings.HasPrefix(p, "/_sol/"):
+	case appapi.Reserved(p):
 		sol.WriteError(w, sol.Errorf("not_found", "no such path"))
 	default:
 		h.proxy(w, r, a)

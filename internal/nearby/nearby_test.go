@@ -24,18 +24,18 @@ func device(t *testing.T) *identity.Keyring {
 }
 
 // keyFunc is Config.Key for kr: its nearby key with a peer, the peer's pair key looked up.
-func keyFunc(kr *identity.Keyring) func(identity.Ref) ([32]byte, error) {
-	return func(peer identity.Ref) ([32]byte, error) {
-		pk, _ := pairKeys.Load(string(peer))
+func keyFunc(kr *identity.Keyring) func(Peer) ([32]byte, error) {
+	return func(peer Peer) ([32]byte, error) {
+		pk, _ := pairKeys.Load(string(peer.Device))
 		b, _ := pk.([]byte)
-		return kr.NearbyKey(peer, b)
+		return kr.NearbyKey(peer.Device, b)
 	}
 }
 
 // peerKey is what kr holds for peer.
 func peerKey(t *testing.T, kr *identity.Keyring, peer identity.Ref) PeerKey {
 	t.Helper()
-	k, err := keyFunc(kr)(peer)
+	k, err := keyFunc(kr)(Peer{Device: peer})
 	if err != nil {
 		t.Fatal(err)
 	}

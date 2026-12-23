@@ -361,10 +361,17 @@ the caller headers from section 1. With `Sol-Dry-Run: 1` the app must describe w
 and change nothing.
 
 ### Calling another app's actions
-An app may call any app's `read` actions. An action of another app that changes something
-(`write`, `destructive`) is filed as an approval for the person, whatever its own policy: the
-calling app is not the person, and without this any app with the `actions` scope could delete my
-files as me.
+An app may call any app's `read` actions, except one that declares `output_secret`. That one, and
+an action of another app that changes something (`write`, `destructive`), is filed as an approval
+for the person, whatever its own policy: the calling app is not the person, and without this any
+app with the `actions` scope could act as me.
+
+### Dry runs and approvals
+A dry run of an action that needs approval runs without one only when it can't give anything away:
+the action changes something (`write`, `destructive`), and neither takes nor returns a secret. The
+dry run of a `read` action is the read itself, so it is filed like the real call. For an action
+that changes something and has a `secret` input or `output_secret`, a dry run that would need
+approval is refused with `forbidden`: make the real call.
 
 #### Actions inside a folder the app was given
 There is one exception. An action entry may say `"within": "<input property>"`: that property
@@ -397,7 +404,8 @@ args digest, result), readable through `GET /v1/activity`.
 
 My own devices and my contacts may dial any app (sharing is not required: a call or a terminal
 has no feed); the app decides by the caller headers. `path` is a plain path and never under the
-reserved `/_sol/`.
+reserved `/_sol/`. On my own devices an app may dial only itself (`forbidden` otherwise): the
+stream arrives as me, so another app's would be a way around its actions and their approvals.
 
 For things that aren't data sync: streaming playback negotiation, calls, terminals.
 
@@ -425,6 +433,9 @@ Without device the original semantics apply.
 {"kind": "notice", "title": "Album added", "body": "…", "to": "self"}
 {"kind": "approval", "title": "Delete 3 files?", "action": {"action": "files.delete", "args": {…}}}
 ```
+An approval for another app's action (or Sol's own) also needs the `actions` scope. At most 100
+approvals of one app or agent wait at a time; one more answers `unavailable`.
+
 `GET /v1/inbox` lists this app's items newest first: `id, app, kind, title, body, from, time,
 answer, action, args_digest, secret_args, agent, outcome, error` and, once, `result`.
 
@@ -497,7 +508,7 @@ the whole "plug and play" contract.
 | `scopes` | API areas the app may use; the person sees them when installing |
 | `runs_on` | `any`, or `anchor` for apps that only run on always-on devices (e.g. a music indexer) |
 | `folders` | lens apps: subfolders of the synced folder the app may use on disk, with mode, e.g. `[{"path": "Music", "mode": "read"}]` or `[{"path": "*", "mode": "write"}]`. The daemon passes the folder root as `SOL_FILES`. Mode `write` also covers other apps' actions on paths inside it (§6) |
-| `reads` | other apps whose feeds this app may read, e.g. `["files"]` (Music reads the Files tree to stream peers' music by blob hash) |
+| `reads` | other apps whose feeds this app may read, e.g. `["files"]` (Music reads the Files tree to stream peers' music by blob hash); never the password vault's (`raypass`, `solcrypt`) |
 | `effect` | `read`, `write` or `destructive` |
 | `approval` | `never` (default for read), `agents` (agents need approval), `always` |
 | `within` | on an action: the input property that holds paths of the synced folder (§6 "Actions inside a folder the app was given") |

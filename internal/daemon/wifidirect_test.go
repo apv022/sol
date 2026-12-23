@@ -57,7 +57,7 @@ func TestWifiDirectAction(t *testing.T) {
 	}
 	var ad WifiDirectAd
 	g := nearby.NewGroup()
-	if err := c.Do(ctx, "POST", "/admin/v1/nearby/wifi-direct/ad", map[string]any{"group": g}, &ad); err != nil || ad.TXT["v"] != "1" || ad.Expires == 0 {
+	if err := c.Do(ctx, "POST", "/admin/v1/nearby/wifi-direct/ad", map[string]any{"group": g}, &ad); err != nil || ad.TXT["v"] != nearby.AdVersion || ad.Expires == 0 {
 		t.Fatalf("ad: %+v %v", ad, err)
 	}
 	if err := c.Do(ctx, "POST", "/admin/v1/nearby/wifi-direct/ad", map[string]any{"group": map[string]string{"ssid": "x", "pass": "y"}}, nil); !isErrCode(err, "bad_request") {

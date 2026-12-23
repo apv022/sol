@@ -34,8 +34,8 @@ func (s *Server) peerUI(w http.ResponseWriter, r *http.Request) {
 		sol.WriteError(w, sol.Errorf("forbidden", "that app is not shared with you"))
 		return
 	}
-	path := "/" + r.PathValue("path")
-	if strings.HasPrefix(path, "/_sol/") || p.Relation == session.Self && (!SafeLanding(path) || r.Header.Get("Upgrade") != "" || r.Method == http.MethodConnect) {
+	upath := "/" + r.PathValue("path")
+	if Reserved(upath) || p.Relation == session.Self && (!SafeLanding(upath) || r.Header.Get("Upgrade") != "" || r.Method == http.MethodConnect) {
 		sol.WriteError(w, sol.Errorf("not_found", "no such path"))
 		return
 	}
@@ -56,7 +56,7 @@ func (s *Server) peerUI(w http.ResponseWriter, r *http.Request) {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", "app"
-			pr.Out.URL.Path, pr.Out.URL.RawPath = path, ""
+			pr.Out.URL.Path, pr.Out.URL.RawPath = upath, ""
 			for k := range pr.Out.Header {
 				if strings.HasPrefix(http.CanonicalHeaderKey(k), "Sol-") {
 					pr.Out.Header.Del(k)
@@ -72,6 +72,13 @@ func (s *Server) peerUI(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// Reserved reports whether a request path is under /_sol/, which belongs to the daemon, also
+// once an app's router has cleaned it (/x/../_sol/actions, //_sol).
+func Reserved(raw string) bool {
+	clean := path.Clean("/" + raw)
+	return clean == "/_sol" || strings.HasPrefix(clean, "/_sol/")
 }
 
 // SafeLanding limits paired navigation to canonical app paths.

@@ -59,6 +59,10 @@ func TestSchemaRedact(t *testing.T) {
 	if v["user"] != "al" || v["pw"] != sol.Redacted || v["extra"] != 3.0 || strings.Contains(string(out), "hunter2") || strings.Contains(string(out), "k1") {
 		t.Fatalf("redacted: %s", out)
 	}
+	// Go apps read a key in any letter case, and the last of a repeated one.
+	if out, ok := s.Redact(json.RawMessage(`{"PW":"hunter2","Pw":"hunter3","List":[{"KEY":"k1"}],"pw":"a","pw":"hunter4"}`)); !ok || strings.Contains(string(out), "hunter") || strings.Contains(string(out), "k1") {
+		t.Fatalf("redacted: %s", out)
+	}
 	if raw := json.RawMessage(`{"user":"al"}`); string(must(s.Redact(raw))) != string(raw) {
 		t.Fatal("args without secrets changed")
 	}
