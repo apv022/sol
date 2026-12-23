@@ -136,14 +136,29 @@ func freeAddr(t *testing.T) string {
 	return ln.Addr().String()
 }
 
+// fixedAddr is a free address below the ports the system hands out for outgoing connections, so
+// none of those takes it while its device is down.
+func fixedAddr(t *testing.T) string {
+	t.Helper()
+	for range 100 {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 12000+rand.IntN(18000)))
+		if err == nil {
+			defer ln.Close()
+			return ln.Addr().String()
+		}
+	}
+	t.Fatal("no free port")
+	return ""
+}
+
 // procPair is my laptop and my server as processes, joined, with the same library on both.
 func procPair(t *testing.T, library map[string]string) (laptop, server *procNode) {
 	t.Helper()
 	bi := builtins.All()
 	boot := func(o sold.InitOptions) *sold.Daemon {
 		dir := t.TempDir()
-		o.Config = sold.Config{UI: "127.0.0.1:0", Files: filepath.Join(dir, "SolDrive"),
-			Transports: []sold.TransportConfig{{Name: "clearnet", Listen: freeAddr(t)}}}
+		o.Config = sold.Config{UI: fixedAddr(t), Files: filepath.Join(dir, "SolDrive"),
+			Transports: []sold.TransportConfig{{Name: "clearnet", Listen: fixedAddr(t)}}}
 		o.Builtins = bi
 		if err := sold.Init(dir, o); err != nil {
 			t.Fatal(err)
@@ -220,7 +235,7 @@ func allThere(t *testing.T, laptop, server *procNode, library map[string]string)
 			out, err = n.do("files.trash_list", map[string]any{})
 			return err == nil
 		})
-		if es, _ := out["entries"].([]any); len(es) != 0 {
+		if es, _ := out["items"].([]any); len(es) != 0 {
 			t.Fatalf("something was deleted: %v", out)
 		}
 	}

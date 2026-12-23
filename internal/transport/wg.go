@@ -60,9 +60,9 @@ import (
 
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 
 	"github.com/apv022/sol/internal/netutil"
+	"github.com/apv022/sol/internal/solnet/netstack"
 )
 
 const (
@@ -308,7 +308,7 @@ func (w *WG) Start(ctx context.Context) error {
 		return fail(fmt.Errorf("wireguard listen %q: bad port", w.ListenAddr))
 	}
 	ip := tunnelIP(pub)
-	tun, tnet, err := netstack.CreateNetTUN([]netip.Addr{ip}, nil, wgMTU)
+	tun, tnet, err := netstack.CreateNetTUN([]netip.Addr{ip}, wgMTU)
 	if err != nil {
 		return fail(err)
 	}
@@ -1122,8 +1122,7 @@ func (w *WG) Stop() error {
 		ln.Close()
 	}
 	if dev != nil {
-		// The netstack closes its input channel on Close. Drain the probes
-		// using this generation first, without blocking the receive path.
+		// Drain the probes that use this generation first, without blocking the receive path.
 		pokes.Wait()
 		dev.Close()
 	}
