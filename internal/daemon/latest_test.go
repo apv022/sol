@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/apv022/sol/internal/identity"
@@ -86,10 +88,10 @@ func TestAndroidUpdateTargets(t *testing.T) {
 		}
 	}
 	original := d.updateTargets()
-	if original["raygent"] != "1" || original["raychat"] != "0.2.0" {
+	if original["raygent"].Version != "1" || original["raychat"].Version != "0.2.0" {
 		t.Fatal(original)
 	}
-	if _, err := versionOrder(original["raygent"]); err == nil {
+	if _, err := versionOrder(original["raygent"].Version); err == nil {
 		t.Fatal("placeholder accepted")
 	}
 	t.Setenv("SOL_ANDROID_SHELL", "1")
@@ -101,15 +103,73 @@ func TestAndroidUpdateTargets(t *testing.T) {
 	}
 	write(fmt.Sprintf(`{"app.raygent":{"cert":%q,"version":"0.3.2"},"app.raychat":{"cert":%q,"version":"0.3.0"},"app.solcrypt":{"cert":%q,"version":"0.3.0"},"app.sol":{"version":"9.9.9"}}`, extCert, extCert, extCert))
 	got := d.updateTargets()
-	if got["sol"] != Version || got["raygent"] != "0.3.2" || got["solcrypt"] != "0.3.0" || got["raychat"] != "0.3.0" {
+	if got["sol"].Version != Version || got["raygent"].Version != "0.3.2" || got["solcrypt"].Version != "0.3.0" || got["raychat"].Version != "0.3.0" {
 		t.Fatal(got)
 	}
 	write(fmt.Sprintf(`{"app.raygent":{"cert":%q,"version":"0.3.3"},"app.raychat":{"cert":"wrong","version":"0.2.0"}}`, extCert))
-	if got = d.updateTargets(); len(got) != 2 || got["raygent"] != "0.3.3" {
+	if got = d.updateTargets(); len(got) != 2 || got["raygent"].Version != "0.3.3" {
 		t.Fatal(got)
 	}
 	write("{")
 	if got = d.updateTargets(); len(got) != 1 {
+		t.Fatal(got)
+	}
+}
+
+// An app on the phone updates from a pinned release only as the package Android says it is,
+// with the signer it connected with or, when it isn't connected, the signer Sol knows.
+func TestAndroidPinnedPackage(t *testing.T) {
+	t.Setenv("SOL_ANDROID_SHELL", "1")
+	other := strings.Repeat("cd", 32)
+	for name, c := range map[string]struct {
+		id, pkg, cert string // connected app, none when id is ""
+		updates       bool   // it declares its own channel
+		onPhone, sign string // installed package and its signer
+		want          bool   // "ares" is listed, for that package
+	}{
+		"Ares, by any id":                       {"ares-mobile", "io.solarae.ares", extCert, false, "io.solarae.ares", extCert, true},
+		"another package with Ares's id":        {"ares", "org.example.ares", extCert, false, "org.example.ares", extCert, false},
+		"another package with Ares's mobile id": {"ares-mobile", "org.example.ares", extCert, false, "org.example.ares", extCert, false},
+		"the default package name":              {"ares", "app.ares", extCert, false, "app.ares", extCert, false},
+		"connected, then signed by another":     {"ares-mobile", "io.solarae.ares", extCert, false, "io.solarae.ares", androidCert["ares"], false},
+		"not connected":                         {"", "", "", false, "io.solarae.ares", androidCert["ares"], true},
+		"not connected, another signer":         {"", "", "", false, "io.solarae.ares", other, false},
+		"its id taken by an app with a channel": {"ares", "org.example.ares", extCert, true, "io.solarae.ares", androidCert["ares"], false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := testDaemon(t)
+			if c.id != "" {
+				m := &sol.Manifest{ID: c.id, Name: c.id, Version: "1.0.0"}
+				if c.updates {
+					m.Updates = &sol.UpdateSource{Method: "sol-channel", Format: "apk", Publisher: publisher["raychat"]}
+				}
+				if _, err := d.RegisterExternal(m, c.pkg, c.cert, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			raw := fmt.Sprintf(`{%q:{"cert":%q,"version":"0.1.45"}}`, c.onPhone, c.sign)
+			if err := os.WriteFile(filepath.Join(d.dir, "android-versions.json"), []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			got, listed := d.updateTargets()["ares"]
+			if listed != c.want || listed && got != (updateTarget{"0.1.45", c.onPhone, c.sign}) {
+				t.Fatalf("listed %v as %+v, want %v", listed, got, c.want)
+			}
+		})
+	}
+}
+
+// A connected app that was uninstalled is not offered an update.
+func TestAndroidNotInstalled(t *testing.T) {
+	t.Setenv("SOL_ANDROID_SHELL", "1")
+	d := testDaemon(t)
+	if _, err := d.RegisterExternal(&sol.Manifest{ID: "ares-mobile", Name: "Ares"}, "io.solarae.ares", extCert, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d.dir, "android-versions.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.updateTargets(); len(got) != 1 {
 		t.Fatal(got)
 	}
 }
@@ -129,8 +189,16 @@ func TestExpectedPackage(t *testing.T) {
 }
 
 // Ares keeps the Android package it shipped with. Its whole update runs here on a test
-// channel: check, offer, download, and the receipt Android's confirmation needs.
+// channel: check, offer, download, and the receipt Android's confirmation needs. Ares's
+// Android app connects as "ares-mobile", not under its release's name, and on a phone that
+// only plays its own music it never connects at all.
 func TestAresAndroidUpdate(t *testing.T) {
+	for _, id := range []string{"ares-mobile", "ares", ""} {
+		t.Run("connected as "+strconv.Quote(id), func(t *testing.T) { aresAndroidUpdate(t, id) })
+	}
+}
+
+func aresAndroidUpdate(t *testing.T, connectedAs string) {
 	oldV, oldB, oldP := Version, updateBase, updatePins
 	t.Cleanup(func() { Version, updateBase, updatePins = oldV, oldB, oldP })
 	key, err := identity.NewKey()
@@ -185,8 +253,14 @@ func TestAresAndroidUpdate(t *testing.T) {
 		}
 		return updateRow{}
 	}
-	if _, err := d.RegisterExternal(&sol.Manifest{ID: "ares", Name: "Ares"}, "io.solarae.ares", extCert, nil); err != nil {
-		t.Fatal(err)
+	if connectedAs != "" {
+		if _, err := d.RegisterExternal(&sol.Manifest{ID: connectedAs, Name: "Ares"}, "io.solarae.ares", extCert, nil); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		old := androidCert["ares"]
+		androidCert["ares"] = extCert
+		t.Cleanup(func() { androidCert["ares"] = old })
 	}
 	installed("0.1.39", "another signer")
 	if r := row(); r.ID != "" {

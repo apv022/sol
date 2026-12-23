@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.solarae.ares">
+<application android:label="Ares stand-in" android:hasCode="false"/>
+</manifest>

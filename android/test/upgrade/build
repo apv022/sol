@@ -8,3 +8,9 @@ zip -q unsigned.apk classes.dex
 zipalign -f 4 unsigned.apk aligned.apk
 apksigner sign --ks $TC/debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias sol-debug --out drill.apk aligned.apk
 apksigner verify drill.apk
+# A stand-in for Ares under its real package name, in two versions, without code.
+for n in 1 2; do
+ aapt2 link -o unsigned.apk -I "$jar" --manifest ares.xml --min-sdk-version 26 --target-sdk-version 34 --version-code $n --version-name 0.1.$n
+ zipalign -f 4 unsigned.apk aligned.apk
+ apksigner sign --ks $TC/debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias sol-debug --out ares-$n.apk aligned.apk
+done

@@ -1,4 +1,20 @@
 # TASKS.md
+## Ares updates from the phone's Settings (2026-12-23, on a branch, not released)
+
+APV: Ares updated on the desktop but not from Sol on the Pixel. Ares's Android app connects as `ares-mobile`, Sol's pinned
+releases know `ares`, and Settings left out what it did not know without a word. On a phone that only plays its own music,
+Ares never connects, so it was missing there too. Reproduced in `TestAresAndroidUpdate` before the fix.
+
+- [x] A pinned app is found by its Android package, not by the id it connects under, and its row, offer and receipt use the
+  release's name (`ares`). Nothing to reconnect. `updateTargets` and `androidTargets` in `internal/daemon/latest.go`.
+- [x] Ares is also offered when it is not connected, only if its APK has the certificate in `androidCert` (read from the
+  published 0.1.45; 0.1.40 and 0.1.41 have the same). `KNOWN` in `UpdateInstaller.java` makes the shell look for it.
+- [x] Unchanged: the publisher's key, the package, the signer the app connected with, the APK's hash, version code and signer.
+- [x] The emulator drill (`android/test/upgrade/run`, on `validation/android-*` and before every release) now also updates a
+  stand-in for Ares through Android's own confirmation.
+- [ ] Release it: a push to main publishes, and APV says when. Then Sol itself has to be updated on the phone first.
+- [ ] Try it on APV's Pixel with the real Ares.
+
 ## Security pass (2026-12-23, shipped in v0.3.31)
 
 Written so that anyone can carry on from here. What changed is described where it belongs:

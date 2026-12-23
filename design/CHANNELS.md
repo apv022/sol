@@ -42,7 +42,9 @@ No app store server and no account: the channel is a key, and the releases are s
   in the app's binding. An update must be signed by that key, carry a higher `seq`, and match
   the hash it names. For an `apk`, the APK's signing certificate must also equal the one Sol
   bound the app to when it connected (API.md §External Android apps), so a channel can't replace
-  an app with someone else's build. Switching a channel or key is an explicit reinstall.
+  an app with someone else's build. An app pinned in `internal/daemon/latest.go` is found by its
+  Android package, whatever id it connected under (Ares connects as `ares-mobile`), and Ares also
+  when it never connected, if its APK has the certificate pinned there. Switching a channel or key is an explicit reinstall.
 - **Installing and updating.**
   - Desktop `sol-app`: the daemon downloads (onion or mirror), checks the hash, unpacks into a
     staging directory, validates the manifest (same id), swaps it in, restarts the app, and keeps

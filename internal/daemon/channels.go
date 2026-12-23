@@ -1052,7 +1052,7 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 		*prev = b
 	}
 	if manual != "" {
-		if cs.d.updateTargets()[r.App] != manual {
+		if cs.d.updateTargets()[r.App].Version != manual {
 			return nil, errors.New("app changed during update")
 		}
 		b, ok := cs.binding(r.App)

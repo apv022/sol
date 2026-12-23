@@ -51,6 +51,29 @@ func expectedPackage(id string) string {
 	return "app." + id
 }
 
+// androidCert is the SHA-256 of the certificate a pinned app's own APK is signed with. With it
+// Sol recognises the app before it is connected, as when Ares only plays from the phone. An app
+// that is connected is held to the certificate it connected with instead.
+var androidCert = map[string]string{
+	"ares": "a1f0d3f7f0a3946b572b34f3fbd7a5adfc14290a2c84b04f44427a7fd6b2e3e3",
+}
+
+// pinnedApp is the pinned release that Android package pkg updates from, or "". Android says
+// which package an app is; the id it connects under is its own choice, and need not be the
+// release's name (Ares connects as "ares-mobile").
+func pinnedApp(pkg string) string {
+	id := strings.TrimPrefix(pkg, "app.")
+	for app, p := range androidPackage {
+		if p == pkg {
+			id = app
+		}
+	}
+	if id == "sol" || id == "sol-mobile" || pinFor(id) == "" || expectedPackage(id) != pkg {
+		return ""
+	}
+	return id
+}
+
 // A drill build points the update check at an isolated test channel instead of GitHub's Latest
 // release, so the whole path (check, offer, download, Android's confirmation) can be practised
 // on a phone without publishing anything. Both are set only with -ldflags -X by a drill build
@@ -203,40 +226,74 @@ func compatibleUpdate(r identity.Release, installed, platform string) (identity.
 	return identity.Artifact{}, errors.New("no compatible asset for " + platform)
 }
 
-func (d *Daemon) updateTargets() map[string]string {
-	installed := map[string]string{"sol": Version}
-	// The shell refreshes this private snapshot before both check and install.
-	var packages map[string]struct{ Version, Cert string }
+// updateTarget is an installed app that can be offered an update. Package and Cert are the
+// Android app's, as PackageManager gave them, and empty elsewhere.
+type updateTarget struct{ Version, Package, Cert string }
+
+// updateTargets returns what can be updated here, by the name of the release it updates from.
+func (d *Daemon) updateTargets() map[string]updateTarget {
 	if AndroidShell() {
-		raw, err := os.ReadFile(filepath.Join(d.dir, "android-versions.json"))
-		if err == nil && json.Unmarshal(raw, &packages) != nil {
-			packages = nil
-		}
+		return d.androidTargets()
 	}
+	installed := map[string]updateTarget{"sol": {Version: Version}}
 	for _, a := range d.Apps() {
 		m, ok := d.Host.Manifest(a.ID)
-		if !ok || a.ID == "sol" || a.ID == "sol-mobile" {
+		// Pinned apps are the historical GitHub Latest clients. An app with its own update
+		// declaration follows its channel instead.
+		if !ok || a.ID == "sol" || a.ID == "sol-mobile" || m.Updates != nil || pinFor(a.ID) == "" {
 			continue
 		}
-		if m.Updates != nil {
-			if !AndroidShell() || !a.External || m.Updates.Format != identity.KindAPK {
-				continue
-			}
-		} else if pinFor(a.ID) == "" {
+		installed[a.ID] = updateTarget{Version: a.Version}
+	}
+	return installed
+}
+
+// androidTargets is updateTargets under the Android shell: separate APKs, whose version and
+// signer come only from the snapshot the shell takes before both check and install.
+func (d *Daemon) androidTargets() map[string]updateTarget {
+	installed := map[string]updateTarget{"sol": {Version: Version, Package: "app.sol"}}
+	var packages map[string]struct{ Version, Cert string }
+	raw, err := os.ReadFile(filepath.Join(d.dir, "android-versions.json"))
+	if err != nil || json.Unmarshal(raw, &packages) != nil {
+		return installed
+	}
+	connected := map[string]bool{}
+	for _, a := range d.Apps() {
+		m, ok := d.Host.Manifest(a.ID)
+		if !ok || !a.External || a.ID == "sol" || a.ID == "sol-mobile" {
 			continue
-		} // historical, pinned GitHub Latest clients
-		if AndroidShell() {
-			binding, ok := d.Host.External(a.ID)
-			pkg, found := packages[a.Package]
-			if !ok || !found || a.Package == "app.sol" || (m.Updates == nil && a.Package != expectedPackage(a.ID)) || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
-				continue
-			}
-			installed[a.ID] = pkg.Version
-		} else {
-			installed[a.ID] = a.Version
+		}
+		connected[a.Package] = true
+		id := a.ID
+		if m.Updates == nil {
+			id = pinnedApp(a.Package)
+		} else if m.Updates.Format != identity.KindAPK {
+			continue
+		}
+		binding, ok := d.Host.External(a.ID)
+		pkg, found := packages[a.Package]
+		if id == "" || !ok || !found || a.Package == "app.sol" || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
+			continue
+		}
+		if m.Updates == nil && d.hasOwnChannel(id) {
+			continue
+		}
+		installed[id] = updateTarget{pkg.Version, a.Package, pkg.Cert}
+	}
+	for id, cert := range androidCert {
+		name := expectedPackage(id)
+		if pkg, found := packages[name]; found && !connected[name] && pkg.Cert == cert && pinFor(id) != "" && !d.hasOwnChannel(id) {
+			installed[id] = updateTarget{pkg.Version, name, cert}
 		}
 	}
 	return installed
+}
+
+// hasOwnChannel reports whether the app registered as id declares its own update channel. That
+// id then means this app, never the pinned release of the same name.
+func (d *Daemon) hasOwnChannel(id string) bool {
+	m, ok := d.Host.Manifest(id)
+	return ok && m.Updates != nil
 }
 
 func (d *Daemon) lookupUpdate(ctx context.Context, src releaseSource, id, installed string) (updateRow, identity.Release, identity.Artifact) {
@@ -302,7 +359,7 @@ func (d *Daemon) checkLatest(ctx context.Context, src releaseSource) []updateRow
 		rows = append(rows, updateRow{ID: id})
 	}
 	for i := range rows {
-		wg.Go(func() { id := rows[i].ID; rows[i], _, _ = d.lookupUpdate(ctx, src, id, targets[id]) })
+		wg.Go(func() { id := rows[i].ID; rows[i], _, _ = d.lookupUpdate(ctx, src, id, targets[id].Version) })
 	}
 	wg.Wait()
 	return rows
@@ -312,7 +369,8 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 	cs := d.chans
 	cs.manualMu.Lock()
 	defer cs.manualMu.Unlock()
-	installed, ok := d.updateTargets()[id]
+	target, ok := d.updateTargets()[id]
+	installed := target.Version
 	if !ok || offer == "" {
 		return nil, errors.New("no installed target or offer")
 	}
@@ -323,22 +381,21 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 	if err := cs.blobs.Fetch(ctx, cs.client, a.Mirrors[0], a.Hash(), int64(a.Size)); err != nil {
 		return nil, err
 	}
-	if d.updateTargets()[id] != installed {
+	if d.updateTargets()[id] != target {
 		return nil, errors.New("installed version changed")
 	}
 	if a.Kind == identity.KindAPK {
 		// Only this verified response may authorize a package handoff.
 		pkg, cert := "app.sol", ""
 		if id != "sol" {
-			b, ok := d.Host.External(id)
-			if !ok || b.Package == "" || b.Cert == "" {
+			if target.Package == "" || target.Cert == "" {
 				return nil, errors.New("app disconnected")
 			}
 			fresh, _, _ := d.lookupUpdate(ctx, src, id, installed)
 			if fresh.Offer != offer {
 				return nil, errors.New("offer changed")
 			}
-			pkg, cert = b.Package, b.Cert
+			pkg, cert = target.Package, target.Cert
 		}
 		receipt, _ := json.Marshal(map[string]string{"app": id, "package": pkg, "cert": cert, "hash": a.Hash(), "version": r.Version})
 		if err := fsutil.WriteFileAtomic(filepath.Join(d.dir, "android-install.json"), receipt, 0600); err != nil {

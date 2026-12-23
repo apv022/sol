@@ -10,12 +10,14 @@ import org.json.JSONObject;
 
 /** Only installed in the disposable emulator, signed by its test keystore. */
 public class Upgrade extends Instrumentation {
-    private String digest;
+    private String digest, app, known;
     private Activity activity;
 
     public void onCreate(Bundle args) {
         super.onCreate(args);
         digest = args.getString("digest");
+        app = args.getString("app", "sol");
+        known = args.getString("known");
         start();
     }
 
@@ -65,12 +67,23 @@ public class Upgrade extends Instrumentation {
         try {
             Intent launch = new Intent().setClassName("app.sol","app.sol.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = startActivitySync(launch);
+            if (known != null) {
+                // What Sol reads about an app that is not connected: known names its package.
+                JSONObject versions = (JSONObject) method("UpdateInstaller", "versions",
+                        android.content.pm.PackageManager.class, String.class, org.json.JSONArray.class)
+                        .invoke(null, activity.getPackageManager(), activity.getPackageName(), new org.json.JSONArray());
+                if (!versions.has(known)) throw new AssertionError("Sol does not see " + known);
+                Bundle out = new Bundle();
+                out.putString("versions", versions.toString());
+                finish(Activity.RESULT_OK, out);
+                return;
+            }
             if (digest == null) {
                 take(launch);
                 return;
             }
             method("UpdateInstaller", "open", Activity.class, String.class, String.class)
-                    .invoke(null, activity, "sol", digest);
+                    .invoke(null, activity, app, digest);
             Thread.sleep(10000);
             finish(0, new Bundle());
         } catch (Exception e) { throw new RuntimeException(e); }

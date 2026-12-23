@@ -41,7 +41,7 @@ func TestSignedAndroidClient(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(d.dir, "android-versions.json"), []byte(fmt.Sprintf(`{"org.example.reader":{"cert":%q,"version":"1.0.0"}}`, extCert)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if d.updateTargets()["reader"] != "1.0.0" {
+	if d.updateTargets()["reader"].Version != "1.0.0" {
 		t.Fatal("not listed")
 	}
 	data := []byte("disposable APK staging fixture")

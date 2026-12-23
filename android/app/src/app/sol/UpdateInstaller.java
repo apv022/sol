@@ -15,30 +15,21 @@ import java.util.zip.ZipFile;
 
 /** Only a staged update for an existing package may reach Android's confirmation UI. */
 final class UpdateInstaller {
+    // Apps the node recognises by package and signing certificate even while they are not
+    // connected (androidCert in internal/daemon/latest.go). Each needs a line in the manifest's
+    // <queries>, or Android hides it from us.
+    private static final String[] KNOWN = {"io.solarae.ares"};
+
     // The external manifest version may be the registration default "1" or
     // stale after a Play/side-load update. Refresh only on a user action.
     static synchronized boolean snapshot(Activity activity) {
         PackageManager pm = activity.getPackageManager();
-        org.json.JSONObject versions = new org.json.JSONObject();
-        org.json.JSONArray apps;
+        org.json.JSONObject versions;
         try {
             String[] r = NodeService.cli(activity, "apps", "--json");
             if (!"0".equals(r[0])) return false;
-            apps = new org.json.JSONArray(r[1]);
+            versions = versions(pm, activity.getPackageName(), new org.json.JSONArray(r[1]));
         } catch (Exception e) { return false; }
-        for (int i = 0; i < apps.length(); i++) {
-            org.json.JSONObject app = apps.optJSONObject(i);
-            if (app == null || !app.optBoolean("external")) continue;
-            String pkg = app.optString("package");
-            if (pkg.isEmpty() || pkg.equals(activity.getPackageName())) continue;
-            try {
-                String name = pm.getPackageInfo(pkg, 0).versionName;
-                if (name != null) versions.put(pkg, new org.json.JSONObject()
-                        .put("version", name).put("cert", ConnectActivity.certOf(pm, pkg)));
-            } catch (PackageManager.NameNotFoundException | IllegalArgumentException ignored) {
-                // Not installed or unsupported signer. Never reuse an old entry.
-            } catch (Exception e) { return false; }
-        }
         android.util.AtomicFile file = new android.util.AtomicFile(
                 new File(NodeService.dataDir(activity), "android-versions.json"));
         FileOutputStream out = null;
@@ -51,6 +42,27 @@ final class UpdateInstaller {
             if (out != null) file.failWrite(out);
             return false;
         }
+    }
+
+    /** The installed version and signer of every connected app in apps and of the known ones. */
+    static org.json.JSONObject versions(PackageManager pm, String self, org.json.JSONArray apps) throws Exception {
+        java.util.Set<String> packages = new java.util.TreeSet<>(Arrays.asList(KNOWN));
+        for (int i = 0; i < apps.length(); i++) {
+            org.json.JSONObject app = apps.optJSONObject(i);
+            if (app != null && app.optBoolean("external")) packages.add(app.optString("package"));
+        }
+        org.json.JSONObject versions = new org.json.JSONObject();
+        for (String pkg : packages) {
+            if (pkg.isEmpty() || pkg.equals(self)) continue;
+            try {
+                String name = pm.getPackageInfo(pkg, 0).versionName;
+                if (name != null) versions.put(pkg, new org.json.JSONObject()
+                        .put("version", name).put("cert", ConnectActivity.certOf(pm, pkg)));
+            } catch (PackageManager.NameNotFoundException | IllegalArgumentException ignored) {
+                // Not installed or unsupported signer. Never reuse an old entry.
+            }
+        }
+        return versions;
     }
 
     @SuppressWarnings("deprecation")
