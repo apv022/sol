@@ -122,8 +122,13 @@ func TestPathMoveKeepsStreams(t *testing.T) {
 	if s.Path().Transport != "direct" {
 		t.Fatalf("first path: %+v", s.Path())
 	}
-	oldA, _ := alice.m.Session(bd)
-	oldB, _ := bob.m.Session(ad)
+	var oldA, oldB *Session
+	eventually(t, "the session on both sides", func() bool { // the dialed side can learn of it a moment later
+		var a, b bool
+		oldA, a = alice.m.Session(bd)
+		oldB, b = bob.m.Session(ad)
+		return a && b
+	})
 	e := openEcho(t, s)
 	e.round(t, 300<<10) // more than one mux window
 	movePath(t, alice, bob)
