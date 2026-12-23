@@ -7,11 +7,61 @@
 - [x] Files never takes a tree it could not read in full for deletions: a start cut short (Sol stopping, or not answering) left the folder empty until the next start. Older than offloading; found by its random stop test.
 - [x] Use Solnet's network stack for WireGuard paths too: a late packet could crash Sol while the tunnel closed.
 - [x] Cancel means what it says: nothing more is freed once it is answered, and the job never calls a file kept whose copy is gone. Cancelled at every step, at random and before a power cut.
-- [ ] Pin Ares's channel in `internal/daemon/latest.go` when its public fingerprint exists.
+- [ ] Pin Ares's channel when its public fingerprint exists. Exact steps below, "The one step left".
 - [x] Warn before removing a device that keeps files offloaded from this one, with the number of files.
 - [ ] Warn on the device that keeps the files too, before Sol is removed from it (its copies move aside with the old identity, nothing is deleted).
 - [ ] Let a device that others rely on hand its promises to a third one.
 - [ ] Try the approval screen for an app's folders and offloading from a phone on a physical Pixel.
+
+### Handoff, 2026-12-22 (nothing is half done; everything is on main)
+
+**Shipped in v0.3.29** (`4973a27`, bundles sol-files `690f054`; SDK: `go get github.com/apv022/sol@v0.3.29`):
+offloading with its check (list above); Files no longer empties a synced folder when Sol stops while it is
+starting; no crash from a late packet while a WireGuard path closes; a warning before removing a device that
+keeps offloaded files; updates know Ares's Android package. The first two of those fixes are for faults that
+0.3.28 has too.
+
+**Where it is**
+- Daemon: `internal/blob/holds.go` (promises and records on disk), `internal/blobnet/offload.go` (ask, check, free,
+  bring back, release), `internal/appapi/offload.go` (the calls), `internal/daemon/offload.go`.
+- SDK: `sdk/go/sol/offload.go`; the fake is `sdk/go/sol/memsol/offload.go`.
+- Files, in the sol-files repo: `offload.go` (jobs, cancel, what leaves the folder), `ui/offload.js`, and `whole()` in
+  `model.go`, which keeps a tree that was not read in full from counting as deletions.
+- Rules worth keeping: a copy goes only after the other device re-read and promised; what is meant to be gone is on
+  disk before the file is; no new app scope (an older Sol skips an app whose manifest names a scope it does not know).
+
+**How it is tested**
+- `go test -race -run Offload ./internal/e2e` (real daemons; `offload_kill_test.go` runs them as processes and kills
+  them at every step and at random). Unit: `internal/blob/holds_test.go`, `sdk/go/sol/offload_test.go`.
+- sol-files: `offload_test.go`, `cancel_test.go` (cancel at every step), `start_test.go` (stop at every step of a start).
+- Ares's update: `TestAresAndroidUpdate` in `internal/daemon/latest_test.go`; `cmd/sol/bulk_update_test.go` on Linux.
+- By hand for 0.3.29, not in the repo: upgrade of two syncing devices from the released 0.3.28 with every file kept, a
+  full disk, an older Sol on the other side, real Ares bundles updated from Settings with a throwaway key.
+- Push `HEAD:refs/heads/validation/android-<sha>` to build the APK and upgrade it on an emulator without releasing.
+  Seven WireGuard/STUN tests in `internal/transport` fail on a machine with only loopback; they pass on GitHub.
+
+**Known limits**
+- The promise is between devices: resetting or losing the device that keeps offloaded files loses them if no other
+  device has a copy. Phones do not keep files for others. The other device needs 0.3.29 or later.
+- Not tried on a physical phone or on APV's own devices.
+- 0.3.28 and older could publish the emptied folder as deleted. Those files are in Files' Trash, 30 days by default.
+
+**The one step left: let Sol offer Ares's updates.** No branch holds it; make it on main once APV has made Ares's
+channel key and the public fingerprint (52 characters, a-z and 2-7) is known. Never commit the private key, and never
+pin a test key.
+1. `internal/daemon/latest.go`: add `"ares": "<fingerprint>",` to the `publisher` map. `androidPackage` has Ares already.
+   The list in `sdk/go/cliupdate/update.go` (`TestCLITrustPins`) is only for `sol update` and `raygent update`: leave it.
+2. `cmd/sol/bulk_update_test.go`: add `"ares"` to the ids whose pins are patched, and `"ares": "1.0.1"` to the releases it
+   serves. Expect `ares 1.0.0: available 1.0.1`, then `updated 1.0.1`, then `ares 1.0.1: up to date`, and 2 downloads
+   in place of 1.
+3. `README.md`, "Explicit updates from a local shell": Ares now updates like Raychat.
+4. `go test ./cmd/sol ./internal/daemon`, then push main. This changes shipped code, so it publishes the next release.
+5. The Ares repo signs its record in `android-release.yml` when the secret `ARES_CHANNEL_KEY_B64` is set. Check with
+   `sol update --app ares --check` after its next release.
+
+**Releasing:** a push to main publishes a signed release, except when only docs, `TASKS.md` or tests changed
+(`paths-ignore` in `.github/workflows/latest.yml`). It waits for that push's CI. When the macOS job is cancelled for lack
+of a runner, re-run the failed jobs. To change Files: push sol-files, then `go get github.com/apv022/sol-files@<sha>` here.
 
 ## Signed update after 0.3.26
 - [x] Keep the daemon alive to flush the successful self-update response when the detached restart worker wins the race. Test normal and worker-first ordering with corrupt downloads, continuity and peer reconnection.
