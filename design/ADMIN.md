@@ -80,7 +80,7 @@ other users on the same computer can reach loopback. So the browser needs a sess
 | `DELETE devices/{id}` | remove from my device list (admin devices only); `conflict` while it keeps blobs offloaded from this device that this device has no copy of (PROTOCOL.md §Offloading blobs), unless `?force=1` |
 | `POST invite` `{join, anonymous}` | a one-time link `{link, expires}` (pair a person, or join a device of mine); `anonymous` makes a pair link with only the onion, whose redeemer becomes an anonymous contact (an error while there is no onion yet; never with `join`) |
 | `POST pair` `{link}` | redeem a link |
-| `GET apps` | installed apps: id, name, version, running, url, icon, description, scopes; an external app (API.md "Apps Sol does not run") also `external`, `package`, and `icon` `/app-icons/<id>?v=…` when it connected with one |
+| `GET apps` | installed apps: id, name, version, running, url, icon, description, scopes; `icon` is a glyph name or `/app-icons/<id>?v=…`; an external app (API.md "Apps Sol does not run") also `external` and `package` |
 | `POST apps/install` `{dir}` · `POST apps/{id}/remove` · `POST apps/{id}/restart` | manage apps |
 | `GET services` | shared local services (port sharing): name, port, http, people |
 | `POST services` `{name, port, http, people}` · `PATCH services/{name}` · `DELETE services/{name}` | share a local port with people |
@@ -91,7 +91,7 @@ other users on the same computer can reach loopback. So the browser needs a sess
 | `GET backup` (pending words, if any) · `POST backup/confirm` | the 24 words |
 | `GET agents` · `POST agents/{name}/revoke` | agent keys issued on this device |
 | `POST agents/new` `{name, scopes, days, person?}` | makes an agent key for the Sol app (browser or CLI): the daemon makes the key pair, signs the certificate, saves the key file as `<dir>/agents/<name>.key` (0600, where `sol agent new` keeps it) and answers `{agent, key_file, path}`; `key_file` is the key file's text, returned this once only (never logged, never kept by the UI). `GET actions` lists the scopes to offer |
-| `GET /app-icons/{id}` (UI root, not under `/admin/v1/`) | an external app's icon (session cookie; `image/png`, `nosniff`) |
+| `GET /app-icons/{id}` (UI root, not under `/admin/v1/`) | an app's own icon (session cookie; `nosniff`, a policy that only draws; API.md "An app's own icon"). With `device=<id>`, that of an app on another of my devices: asked over the path that opens the app, then kept in `<dir>/app-icons/` so it still shows while that device is away |
 | `GET wallpapers` · `POST wallpapers` (raw image body, `Content-Type` png, jpeg or webp, at most 15 MB) · `DELETE wallpapers/{id}` | the person's own wallpapers (below) |
 | `POST network-changed` | re-dial now |
 | `POST nearby/wifi-direct/ad` `{group?}` · `POST nearby/wifi-direct/match` `{state, seen}` · `POST nearby/wifi-direct/report` `{state, detail}` · `POST nearby/interfaces` `{addrs}` | the Android shell's Wi-Fi Direct plumbing (`sol nearby ...`, PROTOCOL.md §Nearby "Wi-Fi Direct"); CLI token only, never a browser session; the ad and match answer `not_implemented` outside the Android app |

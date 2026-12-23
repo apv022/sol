@@ -45,6 +45,17 @@ const hex = (rgb) => '#' + rgb.map((v) => {
 }).join('');
 
 const cache = new Map();
+const lightCache = new Map();
+
+/**
+ * The two gradient stops of the same icon in light mode, where the glyph is black: the hue again,
+ * light enough that black on either stop is easy to read.
+ */
+export function appIconLightColors(h) {
+  const hue = ((Number(h) || 0) % 360 + 360) % 360;
+  if (!lightCache.has(hue)) lightCache.set(hue, [hex(fit(0.86, 0.12, hue)), hex(fit(0.76, 0.15, (hue + 12) % 360))]);
+  return lightCache.get(hue);
+}
 
 /**
  * The two gradient stops of an app icon of hue h (degrees), as #rrggbb: [light, dark]. The light

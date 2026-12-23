@@ -79,17 +79,18 @@ export function hueOf(key) {
 const GLYPHS = { files: 'folder', notes: 'edit', music: 'music', photos: 'image', video: 'video', tasks: 'check', calendar: 'calendar', chat: 'send', browser: 'globe' };
 
 /**
- * What to draw for an app: its manifest icon when it is a safe image (a data: image or a path on
- * this origin) or a known glyph name, else a glyph chosen from the id with a gradient hue from it.
+ * What to draw for an app: its own icon when it is a safe image (a data: image or a path on this
+ * origin), and the tile to draw without one: a glyph its manifest names or its id is known for,
+ * else (glyph '') the first letter of its name, on a gradient whose hue comes from the id.
  * `glyphs` is the set of glyph names the kit has.
  */
 export function appIconSpec(app, glyphs = null) {
   const icon = String(app?.icon || '');
-  if (/^data:image\/(png|jpeg|webp|svg\+xml);/i.test(icon) || /^\/(?!\/)/.test(icon)) return { kind: 'img', src: icon, hue: hueOf(app.id) };
-  const known = (g) => !glyphs || g in glyphs;
-  if (icon && known(icon)) return { kind: 'glyph', glyph: icon, hue: hueOf(app.id) };
-  const g = GLYPHS[app?.id] || 'grid';
-  return { kind: 'glyph', glyph: known(g) ? g : 'grid', hue: hueOf(app?.id || '') };
+  const known = (g) => !!g && (!glyphs || g in glyphs);
+  const letter = ([...String(app?.name || app?.id || '').trim()][0] || '').toUpperCase();
+  const tile = (named) => ({ kind: 'glyph', glyph: [named, GLYPHS[app?.id]].find(known) || '', letter, hue: hueOf(app?.id || '') });
+  if (/^data:image\/(png|jpeg|webp|svg\+xml);/i.test(icon) || /^\/(?!\/)/.test(icon)) return { ...tile(''), kind: 'img', src: icon };
+  return tile(icon);
 }
 
 /** Parses the route from a location hash: "#/people/bob" -> {name: 'people', id: 'bob'}. */

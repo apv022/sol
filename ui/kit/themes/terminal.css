@@ -4,7 +4,7 @@
    Monospace, flat, dark, high contrast. No glass, no rounding, no soft shadows. Dark unless the
    person forces light, so the dark values sit in :root and the light ones under
    :root[data-theme="light"]. */
-:root:not([data-theme]) { color-scheme: dark; }
+:root:not([data-theme]) { color-scheme: dark; --dark: ; --icon-edge: rgba(255, 255, 255, .22); }
 :root, :root:not([data-theme="light"]), :root[data-theme="dark"] {
   --canvas: #000000;
   --surface: #0A0A0A;

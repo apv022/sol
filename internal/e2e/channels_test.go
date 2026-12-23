@@ -124,6 +124,9 @@ func version(d *sold.Daemon, app string) string {
 	return ""
 }
 
+// demoIcon is what the demo app's page names as its icon.
+const demoIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"/>`
+
 // TestChannelDemoProcess serves the signed test bundle as a real child of the host.
 func TestChannelDemoProcess(t *testing.T) {
 	if os.Getenv("CHANNEL_TEST_BINARY") == "" || os.Getenv("SOL_APP_LISTEN") == "" {
@@ -150,6 +153,10 @@ func TestChannelDemoProcess(t *testing.T) {
 	mux.HandleFunc("GET /escape", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "//example.invalid/", http.StatusFound)
 	})
+	mux.HandleFunc("GET /landing", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<link rel="icon" href="mark.svg">`)
+	})
+	mux.HandleFunc("GET /mark.svg", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, demoIcon) })
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		v, _ := os.ReadFile("VERSION")
 		w.Write(v)

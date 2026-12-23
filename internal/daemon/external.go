@@ -125,17 +125,12 @@ var glyphName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 // externalIconURL is where the UI root serves external app id's icon (serveExternalIcon). The
 // version (the icon's modification time) changes the URL when a re-connect brings a new icon.
 func externalIconURL(id string, mod time.Time) string {
-	return "/app-icons/" + url.PathEscape(id) + "?v=" + strconv.FormatInt(mod.UnixNano(), 36)
+	return appIconPath + url.PathEscape(id) + "?v=" + strconv.FormatInt(mod.UnixNano(), 36)
 }
 
-// serveExternalIcon serves GET /app-icons/<id> on the UI root: an external app's icon.png. It
-// needs the session cookie like the wallpapers (the home page's own request carries it); the
-// bytes were validated as a PNG when the app connected and go out as image/png with nosniff.
+// serveExternalIcon serves an external app's icon.png (serveAppIcon). The bytes were validated as
+// a PNG when the app connected and go out as image/png with nosniff.
 func (d *Daemon) serveExternalIcon(w http.ResponseWriter, r *http.Request) {
-	if !d.hasSession(r) {
-		sol.WriteError(w, sol.Errorf("unauthorized", "This browser isn't signed in to Sol."))
-		return
-	}
 	p, mod, ok := d.Host.ExternalIcon(r.PathValue("id"))
 	if !ok {
 		sol.WriteError(w, sol.Errorf("not_found", "no such icon"))

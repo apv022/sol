@@ -55,6 +55,14 @@ the private key, which is the secret `ARES_CHANNEL_KEY_B64` in the Ares repo; ne
 (`paths-ignore` in `.github/workflows/latest.yml`). It waits for that push's CI. When the macOS job is cancelled for lack
 of a runner, re-run the failed jobs. To change Files: push sol-files, then `go get github.com/apv022/sol-files@<sha>` here.
 
+## App icons, Dec 22 (APV: "use the actual apps icon", "for the ones that are bundled in, they just use black or white")
+
+- [x] Sidebars (Home's and the Sol group inside each app), the grid, the menu and the phone's sheet show an installed app's own icon: the image app.json names, else the one its page declares. Raygent, Raychat, SolCrypt, Ares, Gitbox and RayCut all had one that Sol ignored. `internal/apphost/appicon.go`.
+- [x] The same for apps on my other devices, asked over the path that opens the app, so an older Sol there is fine. Kept in `<dir>/app-icons/` for when that device is away. `internal/daemon/app_icons.go`.
+- [x] Bundled apps: a white glyph in dark mode, a black one on a lighter tile in light mode, never the accent. `--dark` in `ui/kit/tokens.css` is the switch; an always dark theme sets it.
+- [x] A connection reset before Solnet accepted it crashed all of Sol (`TestAcceptReset`); CI hit it once and it was there before 0.3.29.
+- [ ] Look at the icons on APV's own devices and a phone. Installed launchers and notifications still draw a plain square for an app that has only an SVG (`ownIcon` in `internal/apphost/pwa.go`).
+
 ## Nostr: finding people and apps you are not paired with (proposal, not started)
 
 **Asked for by APV, 2026-12-22, on a call:** "the peer based like connections, right? They should

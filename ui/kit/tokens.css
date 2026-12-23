@@ -79,6 +79,8 @@
   --radius-sheet: 16px;     /* top corners of sheets, corners of dialogs */
   --radius-pill: 999px;
   --radius-icon: 22.37%;    /* app icons: a squircle */
+  --icon-edge: rgba(0, 0, 0, .12); /* the hairline round an app's own icon */
+  --dark: initial;          /* a switch, not a colour: empty (`--dark: ;`) wherever dark values apply. `--x: var(--dark) A` is then A in dark mode and unset in light mode */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 72px;
   --control-h: 28px;        /* buttons, fields, segmented controls */
@@ -133,6 +135,8 @@
     --orange-subtle: rgba(255, 159, 10, .18);
     --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
     --shadow-float: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .5);
+    --dark: ;
+    --icon-edge: rgba(255, 255, 255, .22);
   }
 }
 :root[data-theme="dark"] {
@@ -165,6 +169,8 @@
   --orange-subtle: rgba(255, 159, 10, .18);
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-float: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .5);
+  --dark: ;
+  --icon-edge: rgba(255, 255, 255, .22);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }

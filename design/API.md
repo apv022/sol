@@ -520,7 +520,8 @@ this, so apps do nothing.
 
 `GET /_sol/nav` on every app origin is the way back to Sol, so no app builds navigation of its own:
 `{"home": "http://localhost:<port>/", "apps": [{"id", "name", "icon", "url", "current"}]}`.
-`current` marks the app asked. Connected Android apps have `android: true` in place of a `url`.
+`current` marks the app asked. `icon` is a kit glyph name, or where this origin serves the app's own icon
+(`/_sol/app-icons/<id>?v=<version>`, below). Connected Android apps have `android: true` in place of a `url`.
 The Android shell opens them by Sol app ID through the same bridge as Home. It is read-only, behind the same
 origin and sign-in checks as the rest of `/_sol/`, and never reaches the API. `ui/kit`'s
 `<sol-app-shell>` fetches it once per load (cached in localStorage for the first paint) and adds a
@@ -537,6 +538,12 @@ PNG/SVG `icon` file, else a generated coloured square; the UI root serves the So
 the daemon is down, and never caches API data. `sol.js` adds the `<link rel="manifest">` and icon and registers
 the worker, so apps do nothing. `sol open <app>` opens an app's origin; `sol launcher on` adds an app-menu
 entry per app.
+
+**An app's own icon** in the sidebars, the grid and the phone's sheet is the image file `icon` names in app.json (SVG, PNG,
+JPEG or WebP inside the app's directory, at most 512 KB). An app that names none is asked for its page once per version, and
+the icon that page declares (`<link rel="icon">`, an SVG first) is used, so a web app normally has nothing to do. Without
+either, or while the app isn't running, its tile shows the first letter of its name. Bundled apps use a kit glyph. The type
+comes from the bytes, and an icon is served with a policy that lets an SVG draw and nothing else.
 
 A peer's app is opened locally the same way: `http://<app>.<petname>.localhost:<port>/` is
 proxied to that person's app over Sol.

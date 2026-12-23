@@ -48,7 +48,10 @@ test('app icons: safe manifest image, known glyph, or generated from the id', ()
   assert.equal(appIconSpec({ id: 'x', icon: '//evil.example/i.png' }, glyphs).kind, 'glyph');
   assert.equal(appIconSpec({ id: 'x', icon: 'edit' }, glyphs).glyph, 'edit');
   assert.equal(appIconSpec({ id: 'files' }, glyphs).glyph, 'folder');
-  assert.equal(appIconSpec({ id: 'zzz' }, glyphs).glyph, 'grid');
+  assert.equal(appIconSpec({ id: 'zzz', name: 'zed' }, glyphs).glyph, '');
+  assert.equal(appIconSpec({ id: 'zzz', name: 'zed' }, glyphs).letter, 'Z');
+  assert.equal(appIconSpec({ id: 'x', name: 'Ex', icon: 'icon.svg' }, glyphs).glyph, '', 'a file name is not a glyph');
+  assert.equal(appIconSpec({ id: 'x', name: 'Ex', icon: '/app-icons/x?v=1' }, glyphs).letter, 'E', 'the tile to fall back to');
   assert.equal(appIconSpec({ id: 'zzz' }, glyphs).hue, hueOf('zzz'));
 });
 

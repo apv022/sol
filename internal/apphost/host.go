@@ -203,7 +203,8 @@ type Host struct {
 
 	mu      sync.Mutex
 	apps    map[string]*app
-	ctx     context.Context // set by Start: apps run while it lives
+	icons   map[string]cachedIcon // icons read from apps' pages, by app id (AppIcon)
+	ctx     context.Context       // set by Start: apps run while it lives
 	stopped bool
 }
 
@@ -221,7 +222,7 @@ func New(cfg Config) (*Host, error) {
 			return nil, err
 		}
 	}
-	h := &Host{cfg: cfg, log: cfg.Log, apps: map[string]*app{}}
+	h := &Host{cfg: cfg, log: cfg.Log, apps: map[string]*app{}, icons: map[string]cachedIcon{}}
 	ents, err := os.ReadDir(cfg.AppsDir)
 	if err != nil {
 		return nil, err

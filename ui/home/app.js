@@ -804,7 +804,7 @@ async function refreshPairedLauncher(d) {
   if (d.this) return;
   const key = 'host.' + d.id;
   let rows = [];
-  try { rows = JSON.parse(readLocation(key) || '[]').map(({id,name,version}) => ({id,name,version})); } catch {}
+  try { rows = JSON.parse(readLocation(key) || '[]').map(({id,name,version,icon}) => ({id,name,version,icon})); } catch {}
   const entry = {rows, error: d.online ? 'Checking…' : 'Offline'};
   pairedLaunchers.set(d.id, entry);
   if (!d.online) return;
@@ -813,7 +813,7 @@ async function refreshPairedLauncher(d) {
     if (pairedLaunchers.get(d.id) !== entry) return;
     entry.rows = list(fresh);
     entry.error = '';
-    try { localStorage.setItem('sol.instances.' + key, JSON.stringify(entry.rows.map(({id,name,version}) => ({id,name,version})))); } catch {}
+    try { localStorage.setItem('sol.instances.' + key, JSON.stringify(entry.rows.map(({id,name,version,icon}) => ({id,name,version,icon})))); } catch {}
   } catch (e) {
     entry.error = e.code === 'forbidden' ? 'Not authorized' : 'Unavailable';
   }

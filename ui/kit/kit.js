@@ -1,7 +1,7 @@
 // Sol kit: plain custom elements (light DOM, styled by kit.css) plus a few helpers. No framework.
 // Text is always set with textContent; nothing here parses API data as markup.
 import { icons } from './icons.js';
-import { appIconColors } from './appicon.js';
+import { appIconColors, appIconLightColors } from './appicon.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const phone = () => matchMedia('(max-width: 760px)').matches;
@@ -78,23 +78,50 @@ export function avatarSrc(v) {
   return '';
 }
 
-/** <sol-app-icon glyph="folder" hue="210" size="60px">: a squircle with a gradient and a glyph. No hue means the accent. */
+/** An app icon's address when it is one a page may show: an image on this origin, or inline. */
+function iconSrc(v) {
+  v = (v || '').trim();
+  return /^\/(?![/\\])/.test(v) || /^data:image\/(png|jpeg|webp|svg\+xml)[;,]/i.test(v) ? v : '';
+}
+
+// Icons that did not load, and when: a page redraws often, so one is asked for again only after a while.
+const noIcon = new Map();
+const NO_ICON_FOR = 60_000;
+
+/**
+ * <sol-app-icon glyph="folder" hue="210" size="60px">: a squircle with a gradient and a glyph,
+ * white in dark mode and black in light mode. No hue means the accent. `src` is the app's own
+ * icon, shown in the same shape instead; while an app has none to give, its tile shows the glyph,
+ * or `letter` when no glyph fits.
+ */
 class SolAppIcon extends HTMLElement {
-  static observedAttributes = ['glyph', 'hue', 'size'];
+  static observedAttributes = ['glyph', 'hue', 'size', 'src', 'letter'];
   connectedCallback() { this.render(); }
-  attributeChangedCallback() { if (this.isConnected) this.render(); }
+  attributeChangedCallback(_, was, now) { if (this.isConnected && was !== now) this.render(); }
   render() {
     const hue = this.getAttribute('hue');
-    if (hue !== null && hue !== '') {
-      const [a, b] = appIconColors(hue);
-      this.style.setProperty('--icon-a', a);
-      this.style.setProperty('--icon-b', b);
-    } else { this.style.removeProperty('--icon-a'); this.style.removeProperty('--icon-b'); this.toggleAttribute('data-dark-glyph', true); }
-    if (hue !== null && hue !== '') this.removeAttribute('data-dark-glyph');
+    const own = hue !== null && hue !== '';
+    const set = (k, v) => (v ? this.style.setProperty(k, v) : this.style.removeProperty(k));
+    const [a, b] = own ? appIconColors(hue) : [], [la, lb] = own ? appIconLightColors(hue) : [];
+    set('--icon-a', a); set('--icon-b', b); set('--icon-la', la); set('--icon-lb', lb);
+    this.toggleAttribute('data-accent', !own);
     if (this.hasAttribute('size')) this.style.setProperty('--size', this.getAttribute('size'));
-    const ic = el('sol-icon');
-    ic.setAttribute('name', this.getAttribute('glyph') || 'file');
-    this.replaceChildren(ic);
+    const src = iconSrc(this.getAttribute('src'));
+    const img = !!src && !(performance.now() - noIcon.get(src) < NO_ICON_FOR);
+    this.toggleAttribute('data-img', img);
+    if (img) {
+      const pic = el('img');
+      pic.alt = ''; pic.draggable = false;
+      pic.addEventListener('error', () => { noIcon.set(src, performance.now()); if (pic.isConnected) this.render(); });
+      pic.src = src;
+      this.replaceChildren(pic);
+    } else if (!this.getAttribute('glyph') && this.getAttribute('letter')) {
+      this.replaceChildren(el('span', 'app-letter', this.getAttribute('letter')));
+    } else {
+      const ic = el('sol-icon');
+      ic.setAttribute('name', this.getAttribute('glyph') || 'file');
+      this.replaceChildren(ic);
+    }
     this.setAttribute('role', 'img');
     if (!this.hasAttribute('aria-label')) this.setAttribute('aria-hidden', 'true');
   }
@@ -116,7 +143,7 @@ class SolRing extends HTMLElement {
 
 // ---- the way back to Sol: GET /_sol/nav (design/API.md section 10) ----
 const NAV_KEY = 'sol-nav';
-const NAV_GLYPHS = { files: 'folder', notes: 'edit', music: 'music', photos: 'image', video: 'video', tasks: 'check', calendar: 'clock', chat: 'send', browser: 'globe' };
+const NAV_GLYPHS = { files: 'folder', notes: 'edit', music: 'music', photos: 'image', video: 'video', tasks: 'check', calendar: 'calendar', chat: 'send', browser: 'globe' };
 const isHttp = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 /** Keeps only well-formed entries: URLs are http(s) and names are strings, whatever the cache or server held. */
 function cleanNav(d) {
@@ -153,7 +180,18 @@ export function setNav(d) {
   for (const f of navSubs) f();
   return true;
 }
-const navGlyph = (a) => (a.icon && a.icon in icons ? a.icon : NAV_GLYPHS[a.id] || 'grid');
+/** An app of the nav list as its icon: its own when it has one, else its tile. */
+function navArt(app, size) {
+  const ic = el('sol-app-icon');
+  const glyph = app.icon in icons ? app.icon : NAV_GLYPHS[app.id] || '';
+  if (app.icon.startsWith('/_sol/app-icons/')) ic.setAttribute('src', app.icon);
+  ic.setAttribute('glyph', glyph);
+  ic.setAttribute('letter', letterOf(app.name));
+  ic.setAttribute('hue', String(navHue(app.id)));
+  ic.setAttribute('size', size);
+  return ic;
+}
+const letterOf = (name) => ([...String(name).trim()][0] || '').toUpperCase();
 const visibleNavApps = () => navState.apps.filter((a) => !a.android || typeof window.SolAndroid?.openApp === 'function');
 
 function goNav(app) {
@@ -173,7 +211,9 @@ function navControl(app, cls) {
   return item;
 }
 
-const navHue = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
+// The bundled apps' colours, the same as on Home (ui/home/util.js hueOf); others get one from the id.
+const HUES = { files: 250, notes: 300, tasks: 150, calendar: 25, music: 0, photos: 330, video: 50, chat: 200, browser: 225 };
+const navHue = (id) => { if (Object.hasOwn(HUES, id)) return HUES[id]; let h = 0; for (const c of String(id)) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
 
 /** Opens the "Sol" sheet (phone) or menu (desktop): Home and the apps, the current one marked. */
 function openNav(anchor) {
@@ -182,16 +222,17 @@ function openNav(anchor) {
   const apps = visibleNavApps();
   if (!phone()) {
     showMenu([{ label: 'Home', icon: 'home', onSelect: () => location.assign(home) }, { label: 'Appearance', icon: 'settings', onSelect: () => location.assign(new URL('#/settings', home)) }, { separator: true },
-      ...apps.map((a) => ({ label: a.name, icon: navGlyph(a), disabled: a.current, onSelect: () => goNav(a) }))], { anchor });
+      ...apps.map((a) => ({ label: a.name, art: navArt(a, '18px'), disabled: a.current, onSelect: () => goNav(a) }))], { anchor });
     return;
   }
   const d = el('sol-sheet');
   d.setAttribute('heading', 'Sol');
   d.setAttribute('data-sol-switcher', '');
   const list = el('nav', 'nav-sheet'); list.setAttribute('aria-label', 'Sol');
-  const row = (app, glyph, hue) => {
+  const row = (app, glyph) => {
     const a = navControl(app, 'nav-sheet-item');
-    const ic = el('sol-app-icon'); ic.setAttribute('glyph', glyph); if (hue !== null) ic.setAttribute('hue', String(hue)); ic.setAttribute('size', '36px');
+    let ic;
+    if (glyph) { ic = el('sol-app-icon'); ic.setAttribute('glyph', glyph); ic.setAttribute('size', '36px'); } else ic = navArt(app, '36px');
     a.append(ic, el('span', '', app.name));
     a.addEventListener('click', (event) => {
       if (app.current) event.preventDefault();
@@ -199,7 +240,7 @@ function openNav(anchor) {
     });
     return a;
   };
-  list.append(row({ url: home, name: 'Home' }, 'home', null), ...apps.map((a) => row(a, navGlyph(a), navHue(a.id))), row({url: new URL('#/settings', home).href, name: 'Appearance'}, 'settings', null));
+  list.append(row({ url: home, name: 'Home' }, 'home'), ...apps.map((a) => row(a)), row({url: new URL('#/settings', home).href, name: 'Appearance'}, 'settings'));
   d.append(list);
   d.addEventListener('close', () => d.remove());
   document.body.append(d);
@@ -234,10 +275,12 @@ function renderNavGroup(group) {
   group.append(el('div', 'nav-label', 'Sol'));
   const item = (app, glyph) => {
     const a = navControl(app, 'nav-item nav-sol');
-    const ic = el('sol-icon'); ic.setAttribute('name', glyph); a.append(ic, el('span', '', app.name));
+    let ic;
+    if (glyph) { ic = el('sol-icon'); ic.setAttribute('name', glyph); } else ic = navArt(app, '24px');
+    a.append(ic, el('span', '', app.name));
     return a;
   };
-  group.append(item({ url: navState.home, name: 'Home' }, 'home'), ...visibleNavApps().map((a) => item(a, navGlyph(a))), item({url: new URL('#/settings', navState.home).href, name: 'Appearance'}, 'settings'));
+  group.append(item({ url: navState.home, name: 'Home' }, 'home'), ...visibleNavApps().map((a) => item(a)), item({url: new URL('#/settings', navState.home).href, name: 'Appearance'}, 'settings'));
 }
 
 /**
@@ -493,8 +536,8 @@ function openLayer(node, pos, { onKey } = {}) {
 }
 
 /**
- * Shows a context menu at {x, y} or under {anchor}. Items: {label, icon, danger, disabled,
- * onSelect} or {separator: true}. Returns a function that closes it. Arrow keys move, Enter
+ * Shows a context menu at {x, y} or under {anchor}. Items: {label, icon (a kit glyph) or art (an
+ * element), danger, disabled, onSelect} or {separator: true}. Returns a function that closes it. Arrow keys move, Enter
  * selects, Esc closes.
  */
 export function showMenu(items, pos) {
@@ -505,7 +548,7 @@ export function showMenu(items, pos) {
     if (it.separator) { const s = el('div'); s.setAttribute('role', 'separator'); menu.append(s); continue; }
     const b = el('button', it.danger ? 'danger' : '', it.label);
     b.type = 'button'; b.setAttribute('role', 'menuitem'); b.disabled = !!it.disabled;
-    if (it.icon) { const ic = el('sol-icon'); ic.setAttribute('name', it.icon); b.append(ic); }
+    if (it.icon) { const ic = el('sol-icon'); ic.setAttribute('name', it.icon); b.append(ic); } else if (it.art) b.append(it.art);
     b.addEventListener('click', () => { closeLayer(); it.onSelect?.(); });
     btns.push(b); menu.append(b);
   }

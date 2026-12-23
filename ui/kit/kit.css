@@ -195,7 +195,8 @@ sol-app-shell > [slot="nav"] .spacer { flex: 1; }
   padding: 0 var(--space-2); border: 0; border-radius: calc(var(--radius-control) - 2px); background: none; justify-content: flex-start;
   color: var(--label); text-decoration: none; font-weight: 400;
 }
-.nav-item sol-icon { --size: 18px; color: var(--tint-text); }
+.nav-item > sol-icon { --size: 18px; color: var(--tint-text); }
+.nav-sol > sol-icon { margin: 0 3px; } /* in line with the 24px app icons */
 .nav-item .badge { margin-left: auto; }
 @media (hover: hover) { .nav-item:hover { background: var(--surface-2); } }
 .nav-item[aria-current="page"] { background: var(--tint-subtle); font-weight: 500; }
@@ -257,7 +258,7 @@ button.nav-sheet-item, button.nav-sol { width: 100%; background: none; justify-c
   }
   sol-app-shell > [slot="nav"] .brand, sol-app-shell > [slot="nav"] .spacer { display: none; }
   .nav-item { flex-direction: column; justify-content: center; gap: 2px; padding: 0 var(--space-1); font-size: 10px; line-height: 12px; min-height: 0; flex: 1; text-align: center; border-radius: 0; color: var(--label-2); }
-  .nav-item sol-icon { --size: 24px; color: inherit; }
+  .nav-item > sol-icon { --size: 24px; color: inherit; }
   .nav-item .badge { position: absolute; top: 4px; left: 54%; margin: 0; }
   .nav-item[aria-current="page"] { background: none; color: var(--tint-text); font-weight: 500; }
 }
@@ -275,9 +276,10 @@ button.nav-sheet-item, button.nav-sol { width: 100%; background: none; justify-c
   display: flex; align-items: center; gap: var(--space-2); width: 100%; justify-content: flex-start; min-height: var(--control-h); padding: 0 var(--space-2) 0 var(--space-3);
   background: none; border-radius: calc(var(--radius-control) - 2px); font-weight: 400; text-align: left;
 }
-.menu [role="menuitem"] sol-icon { --size: 16px; color: var(--label-2); margin-left: auto; order: 2; }
+.menu [role="menuitem"] > sol-icon { --size: 16px; color: var(--label-2); margin-left: auto; order: 2; }
+.menu [role="menuitem"] > sol-app-icon { margin-left: auto; order: 2; }
 .menu [role="menuitem"]:focus-visible, .menu [role="menuitem"]:hover { background: var(--tint); color: var(--on-tint); outline: none; }
-.menu [role="menuitem"]:focus-visible sol-icon, .menu [role="menuitem"]:hover sol-icon { color: inherit; }
+.menu [role="menuitem"]:focus-visible > sol-icon, .menu [role="menuitem"]:hover > sol-icon { color: inherit; }
 .menu [role="menuitem"].danger { color: var(--red); background: none; }
 .menu [role="menuitem"].danger:focus-visible, .menu [role="menuitem"].danger:hover { background: var(--red); color: #fff; }
 .menu [role="separator"] { height: var(--hairline); margin: 5px 8px; background: var(--separator); }
@@ -337,13 +339,21 @@ sol-avatar { --size: 32px; position: relative; display: inline-grid; place-items
 sol-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 sol-avatar img[hidden] { display: none; }
 sol-avatar[online] { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--green); margin: 4px; }
-sol-app-icon { --size: 60px; --glyph: calc(var(--size) * .5); position: relative; display: inline-grid; place-items: center; flex: none; width: var(--size); height: var(--size); color: #fff;
-  border-radius: var(--radius-icon); background: linear-gradient(160deg, var(--icon-a, var(--tint)), var(--icon-b, var(--tint-pressed)));
+sol-app-icon { --size: 60px; --glyph: calc(var(--size) * .5); position: relative; display: inline-grid; place-items: center; flex: none; width: var(--size); height: var(--size);
+  /* --dark is empty in dark mode and unset in light mode (tokens.css), so one of the two is used */
+  --glyph-dark: var(--dark) #fff; --tile-dark: var(--dark) linear-gradient(160deg, var(--icon-a), var(--icon-b));
+  color: var(--glyph-dark, #000); background: var(--tile-dark, linear-gradient(160deg, var(--icon-la), var(--icon-lb)));
+  border-radius: var(--radius-icon);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .18), inset 0 0 0 var(--hairline) rgba(255, 255, 255, .25), inset 0 1px 0 rgba(255, 255, 255, .22); }
-sol-app-icon sol-icon { --size: var(--glyph); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .18)); }
+sol-app-icon sol-icon { --size: var(--glyph); color: inherit; }
 /* A heavier stroke than UI glyphs: at icon size a 1.75 line reads as a hairline (ICON_STROKE in appicon.js). */
 sol-app-icon sol-icon svg { stroke-width: 2.25; }
-sol-app-icon[data-dark-glyph] { color: var(--on-tint); }
+sol-app-icon[data-accent] { color: var(--on-tint); background: linear-gradient(160deg, var(--tint), var(--tint-pressed)); }
+.app-letter { font-size: calc(var(--size) * .54); line-height: 1; font-weight: 650; }
+/* an app's own icon: the same shape and edge, with nothing of the tile behind it */
+sol-app-icon[data-img] { background: none; box-shadow: none; overflow: hidden; }
+sol-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+sol-app-icon[data-img]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--hairline) var(--icon-edge); pointer-events: none; }
 .widget { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4); border-radius: var(--radius-sheet); min-width: 8rem; background: var(--glass); backdrop-filter: var(--glass-filter); -webkit-backdrop-filter: var(--glass-filter); box-shadow: var(--shadow-1), inset 0 0 0 var(--hairline) var(--glass-edge); }
 .widget-title { display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-subhead); line-height: var(--lh-subhead); font-weight: 600; color: var(--label-2); }
 .widget-title sol-icon { --size: 14px; color: var(--tint-text); }

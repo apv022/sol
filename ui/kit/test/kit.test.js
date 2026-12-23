@@ -2,7 +2,7 @@
 import { test, assert } from '../testing.js';
 import { setNav, contextMenu, followAppearance } from '../kit.js';
 import { qrMatrix, qrPath } from '../qr.js';
-import { appIconColors, MIN_CONTRAST } from '../appicon.js';
+import { appIconColors, appIconLightColors, MIN_CONTRAST } from '../appicon.js';
 
 test('qr encodes a long join link at medium error correction', async () => {
   const link = 'sol://join?v=2&' + 'x'.repeat(600);
@@ -36,6 +36,7 @@ test('the app shell shows Home and the apps from /_sol/nav, and drops unsafe URL
     { id: 'files', name: 'Files', icon: '', url: 'http://files.localhost:7777/', current: true },
     { id: 'notes', name: '<b>Notes</b>', icon: '', url: 'http://notes.localhost:7777/', current: false },
     { id: 'evil', name: 'Evil', icon: '', url: 'javascript:alert(1)', current: false }] }));
+  assert.equal(shell.querySelectorAll('.sol-group sol-app-icon').length, 2, 'apps show app icons');
   const links = [...shell.querySelectorAll('.sol-group a')];
   assert.deepEqual(links.map((a) => a.textContent), ['Home', 'Files', '<b>Notes</b>', 'Appearance'], 'escaped names, no unsafe app');
   assert.equal(links[0].getAttribute('href'), 'http://localhost:7777/');
@@ -80,6 +81,45 @@ test('app icon gradients keep a white glyph readable at every hue', () => {
     // Rounding to 8 bits can move the ratio by a hair; 4.4 still means the light stop was fitted.
     assert.ok(whiteOn(a) >= MIN_CONTRAST - 0.1, `hue ${h}: white on ${a} is ${whiteOn(a).toFixed(2)}:1`);
     assert.ok(whiteOn(b) > whiteOn(a), `hue ${h}: the dark stop is darker`);
+  }
+});
+
+test('light mode tiles keep a black glyph readable at every hue', () => {
+  for (let h = 0; h < 360; h += 5) for (const c of appIconLightColors(h)) assert.ok(21 / whiteOn(c) >= 7, `hue ${h}: black on ${c} is ${(21 / whiteOn(c)).toFixed(2)}:1`);
+});
+
+test('an app icon: black or white by mode, never the accent; the app\'s own picture; a letter without one', async () => {
+  const root = document.documentElement, was = root.getAttribute('data-theme');
+  const css = await Promise.all(['tokens.css', 'kit.css'].map((f) => new Promise((ok, bad) => {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = new URL('../' + f, import.meta.url).href; l.onload = () => ok(l); l.onerror = bad;
+    document.head.append(l);
+  })));
+  const box = document.createElement('div');
+  box.className = 'nav-item';
+  document.body.append(box);
+  const make = (attrs) => { const i = document.createElement('sol-app-icon'); for (const [k, v] of Object.entries(attrs)) i.setAttribute(k, v); box.replaceChildren(i); return i; };
+  try {
+    root.style.setProperty('--tint', '#ff0000');
+    for (const [mode, ink] of [['light', 'rgb(0, 0, 0)'], ['dark', 'rgb(255, 255, 255)']]) {
+      root.setAttribute('data-theme', mode);
+      const i = make({ glyph: 'folder', hue: '250' });
+      assert.equal(getComputedStyle(i.querySelector('sol-icon')).color, ink, mode);
+      assert.ok(getComputedStyle(i).backgroundImage.startsWith('linear-gradient'), mode);
+    }
+    const dot = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8"/>');
+    assert.ok(make({ src: dot, glyph: '', letter: 'A', hue: '1' }).querySelector('img'));
+    assert.equal(make({ src: 'https://evil.example/i.png', letter: 'A', hue: '1' }).textContent, 'A', 'only this origin');
+    assert.equal(make({ src: '//evil.example/i.png', letter: 'A', hue: '1' }).textContent, 'A');
+    const broken = make({ src: 'data:image/png;base64,AAAA', letter: 'B', hue: '1' });
+    for (let n = 0; n < 50 && broken.querySelector('img'); n++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(broken.textContent, 'B', 'a picture that does not load');
+    assert.equal(make({ src: 'data:image/png;base64,AAAA', letter: 'B', hue: '1' }).querySelector('img'), null, 'and is not asked for again at once');
+  } finally {
+    root.style.removeProperty('--tint');
+    if (was === null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', was);
+    box.remove();
+    css.forEach((l) => l.remove());
   }
 });
 

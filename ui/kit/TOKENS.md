@@ -100,7 +100,7 @@ The `theme` event payload may carry them: `{"settings": {"scheme": "dark", "acce
 Elements: `<sol-app-shell>` (children `nav[slot=nav]`, `main`; generated `.shell-bar`
 with `.bar-title`, `.bar-actions`, `.sidebar-toggle`), `<sol-nav>` (the Sol home button; the shell adds one, plus a `.sol-group` of `.nav-sol` links atop the sidebar; `[data-nonav]` on the shell means no sidebar; `.nav-sheet-item` in the phone sheet), `<sol-list>`, `<sol-dialog>`/`<sol-sheet>`
 (`.grabber`, `.dlg-head`, `.dlg-body`, `.dlg-actions`), `<sol-toast>` (`.toast[data-kind]`),
-`<sol-avatar online>`, `<sol-app-icon glyph hue>`, `<sol-ring value>`, `<sol-icon name>`.
+`<sol-avatar online>`, `<sol-app-icon glyph hue src letter>`, `<sol-ring value>`, `<sol-icon name>`.
 
 Classes: `.glass`, `.card`, `.list`, `.group-title`, `.group-footer`, `.nav-item[aria-current=page]`,
 `.large-title`, `.toolbar`, `.row-title`, `.row-sub`, `.row-value`, `.row-icon`, `.swipe-actions`, `.segmented`,

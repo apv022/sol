@@ -23,10 +23,10 @@ export function appOpenKind(a, win = globalThis) {
   return 'none';
 }
 
-/** An app's icon: its image (a manifest image, or a connected app's launcher icon), or a glyph on a gradient. */
+/** An app's icon: its own (the kit falls back to the tile when it can't be loaded), or a glyph on a gradient. */
 export function appArt(a) {
   const spec = appIconSpec(a, icons);
-  return spec.kind === 'img' ? html`<span class="app-img"><img src="${spec.src}" alt=""></span>` : html`<sol-app-icon glyph="${spec.glyph}" hue="${spec.hue}"></sol-app-icon>`;
+  return html`<sol-app-icon src="${spec.src || ''}" glyph="${spec.glyph}" letter="${spec.letter}" hue="${spec.hue}"></sol-app-icon>`;
 }
 
 /** One tile of the grid; i staggers the first paint's animation. */
@@ -42,7 +42,7 @@ export function appTile(a, i, win = globalThis) {
 
 /** One app of the sidebar's Apps group. */
 export function sideApp(a, win = globalThis) {
-  if (a.status && !a.url) return html`<span class="side-item side-app" aria-disabled="true">${a.name}</span>`;
+  if (a.status && !a.url) return html`<span class="side-item side-app" aria-disabled="true">${appArt(a)}${a.name}</span>`;
   switch (appOpenKind(a, win)) {
     case 'web': return html`<a class="side-item side-app" data-location="${a.device || ''}" data-instance-id="${a.id}" href="${a.url}" ${a.running === false ? raw('data-off') : ''}>${appArt(a)}${a.name}</a>`;
     case 'native': return html`<a class="side-item side-app" href="#" role="button" data-act="open-native" data-id="${a.id}">${appArt(a)}${a.name}</a>`;
@@ -70,7 +70,7 @@ export function instances(local, devices, hosts, preference) {
   return Array.from(groups, ([id, choices]) => {
     const saved = preference(id);
     const choice = saved ? choices.find(a => a.device === saved) : choices.length === 1 && choices[0];
-    if (!choice) return {id, choices, name: choices[0].name + ' · Choose location', url: '#/apps'};
+    if (!choice) return {id, choices, name: choices[0].name + ' · Choose location', icon: choices.find(a => a.icon)?.icon, url: '#/apps'};
     const name = choice.device === 'local' && choices.length === 1 ? choice.name :
       choice.name + ' · ' + choice.location;
     return {...choice, choices, name: choice.status && choice.status !== 'Online' ? name + ' · ' + choice.status : name};

@@ -24,6 +24,9 @@ type hostedApp struct {
 	Version  string           `json:"version"`
 	Running  bool             `json:"running"`
 	URL      string           `json:"url,omitempty"`
+	// Icon is where this device's UI root serves the app's icon. The asking device fills it in;
+	// what the host says is ignored.
+	Icon string `json:"icon,omitempty"`
 }
 
 func (d *Daemon) pairedURL(app, device string) string {

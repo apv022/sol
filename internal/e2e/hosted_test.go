@@ -28,8 +28,8 @@ func TestHostedAppDirectory(t *testing.T) {
 	waitSession(t, host, client)
 	outsider := startChanNode(t, p, http.DefaultClient, sold.InitOptions{Name: "Other", Device: "other"}, nil)
 	type row struct {
-		ID, Name, URL string
-		Running       bool
+		ID, Name, URL, Icon string
+		Running             bool
 	}
 	list := func(d *sold.Daemon) []row {
 		t.Helper()
@@ -85,6 +85,23 @@ func TestHostedAppDirectory(t *testing.T) {
 			t.Fatal("phone must retain local app without offering it")
 		}
 	})
+	// The app's own icon, asked for over the same path that opens it, and kept for later.
+	cookie := map[string]string{"Cookie": signedIn(t, client)}
+	icon := func(path string) (int, string) { return ui(t, client, "", "GET", path, "", "", cookie) }
+	if code, b := icon(apps[0].Icon); code != 200 || b != demoIcon {
+		t.Fatalf("icon %q: %d %s", apps[0].Icon, code, b)
+	}
+	if code, _ := ui(t, client, "", "GET", apps[0].Icon, "", "", nil); code == 200 {
+		t.Fatal("icon without a sign-in")
+	}
+	for _, path := range []string{
+		strings.Replace(apps[0].Icon, "/demo?", "/localonly?", 1),              // not offered to my other devices
+		strings.Replace(apps[0].Icon, host.DeviceID(), outsider.DeviceID(), 1), // not my device
+	} {
+		if code, _ := icon(path); code != 404 {
+			t.Errorf("icon %s: %d", path, code)
+		}
+	}
 	var label string
 	for _, a := range apps {
 		if version(client, a.ID) != "" {
@@ -161,6 +178,11 @@ func TestHostedAppDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "offline app origin", func() bool { code, _ := ui(t, client, "demo"+label, "GET", "/start", "", "", nil); return code == 503 })
+	for _, v := range []string{"1.0.0", "2.0.0"} { // the saved icon, also when a newer one can't be had
+		if code, b := icon(strings.Replace(apps[0].Icon, "v=1.0.0", "v="+v, 1)); code != 200 || b != demoIcon {
+			t.Errorf("icon while the host is away: %d", code)
+		}
+	}
 	if _, err := act(client, "sol.apps.hosted", map[string]string{"device": host.DeviceID()}); errCode(err) != "unavailable" {
 		t.Fatalf("offline discovery: %v", err)
 	}

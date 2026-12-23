@@ -106,8 +106,8 @@ type AppInfo struct {
 	Android []string `json:"android,omitempty"` // Local Android UI capabilities.
 	apphost.Status
 	URL string `json:"url,omitempty"`
-	// Icon is the manifest's icon; for an external app a kit glyph name or the URL of the icon
-	// it connected with (/app-icons/<id>?v=..., on the UI root, which needs the session).
+	// Icon is a kit glyph name, or the URL of the app's own icon (/app-icons/<id>?v=..., on the
+	// UI root, which needs the session). A bundled app keeps its manifest's icon.
 	Icon        string   `json:"icon,omitempty"`
 	Description string   `json:"description,omitempty"`
 	Scopes      []string `json:"scopes"`
@@ -204,7 +204,7 @@ func (d *Daemon) appInfo(s apphost.Status) AppInfo {
 		if m.PairedUI && appapi.SafeLanding(m.UI) && a.URL != "" {
 			a.URL = strings.TrimSuffix(a.URL, "/") + m.UI
 		}
-		a.Icon, a.Description = m.Icon, m.Description
+		a.Icon, a.Description = d.Host.OwnIconURL(appIconPath, s.ID), m.Description
 		if _, installed := d.Host.Dir(s.ID); installed && s.UI && m.UI != "" && !slices.Contains(m.Scopes, "raypass-v1") {
 			a.Android = m.Android
 		}

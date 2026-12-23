@@ -13,14 +13,14 @@ body { overflow: hidden; background: var(--canvas); }
 .brand-sun, .hero-sol-logo { color: var(--tint); width: 28px; height: 28px; flex: none; }
 .hero-sol-logo { display: none; }
 .side-item { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-h); padding: 0 var(--space-2); border-radius: var(--radius-control); color: var(--label); text-decoration: none; font-weight: 500; }
-.side-item sol-icon { color: var(--tint-text); }
+.side-item > sol-icon { color: var(--tint-text); }
 @media (hover: hover) { .side-item:hover { background: var(--surface-hover); } }
 .side-item[aria-current="page"] { background: var(--tint-subtle); }
 .side-item .badge { margin-left: auto; }
 .side-group { display: flex; flex-direction: column; gap: 2px; }
 .side-label { padding: var(--space-1) var(--space-2); font-size: var(--fs-footnote); font-weight: 600; color: var(--label-2); text-transform: uppercase; letter-spacing: .04em; }
 .side-app { min-height: 36px; }
-.side-app sol-app-icon, .side-app .app-img { --size: 24px; flex: none; }
+.side-app sol-app-icon { --size: 24px; flex: none; }
 .side-app[data-off] { opacity: .6; }
 .side-none { padding: 0 var(--space-2); color: var(--label-2); font-size: var(--fs-subhead); }
 .side-sep { height: var(--hairline); margin: var(--space-2) var(--space-2); background: var(--separator); flex: none; }
@@ -57,11 +57,9 @@ main { position: relative; min-width: 0; scrollbar-width: thin; scrollbar-color:
 .app-grid.in-page .app { color: var(--label); text-shadow: none; }
 .app { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); color: var(--wp-ink); text-decoration: none; font-size: var(--fs-subhead); font-weight: 500; text-shadow: 0 1px 6px var(--wp-shadow); text-align: center; min-width: 0; }
 .app span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app sol-app-icon, .app .app-img { --size: 56px; transition: transform var(--dur-press) var(--ease-spring); }
-.app:active sol-app-icon, .app:active .app-img { transform: scale(var(--press-scale)); }
+.app sol-app-icon { --size: 56px; transition: transform var(--dur-press) var(--ease-spring); }
+.app:active sol-app-icon { transform: scale(var(--press-scale)); }
 .app[data-off] { opacity: .6; }
-.app-img { display: inline-block; width: var(--size); height: var(--size); border-radius: var(--radius-icon); overflow: hidden; background: var(--surface); box-shadow: var(--shadow-1); }
-.app-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .home-empty { color: var(--wp-ink); text-align: center; padding: var(--space-6) 0; text-shadow: 0 1px 6px var(--wp-shadow); }
 .inbox-card { padding: var(--space-2); border-radius: var(--radius-sheet); box-shadow: var(--shadow-float), inset 0 0 0 var(--hairline) var(--glass-edge); color: var(--label); }
 .inbox-card h2 { margin: var(--space-2) var(--space-3); font-size: var(--fs-headline); line-height: var(--lh-headline); display: flex; align-items: center; justify-content: space-between; }
@@ -176,7 +174,7 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
   .home-cols .inbox-card { order: 2; width: 100%; }
   .app-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4) var(--space-2); }
   .app { font-size: var(--fs-footnote); }
-  .app sol-app-icon, .app .app-img { --size: 60px; }
+  .app sol-app-icon { --size: 60px; }
   .page { padding: calc(var(--space-3) + var(--safe-top)) var(--space-4) var(--space-6); }
   .page-head h1 { font-size: var(--fs-title-1); line-height: var(--lh-title-1); letter-spacing: var(--tr-title-1); }
   .wps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -212,4 +210,4 @@ select.fit { width: auto; }
 /* A connected Android app seen from a browser: shown, but nothing here can open it (grid.js). */
 .app[data-native][aria-disabled="true"], .side-app[data-native] { opacity: .6; cursor: default; }
 .app .app-where { font-size: var(--fs-caption); font-weight: 400; opacity: .85; margin-top: calc(-1 * var(--space-1)); }
-.ext-icon sol-app-icon, .ext-icon .app-img { --size: 28px; }
+.ext-icon sol-app-icon { --size: 28px; }

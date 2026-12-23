@@ -151,6 +151,8 @@ func (h *Host) serveApp(w http.ResponseWriter, r *http.Request, a *app, origin s
 	switch p := r.URL.Path; {
 	case p == "/_sol/nav":
 		h.nav(w, r, a)
+	case strings.HasPrefix(p, IconPath):
+		h.navIcon(w, r)
 	case strings.HasPrefix(p, "/_sol/v1/"):
 		h.bridge(w, r, a, origin)
 	case strings.HasPrefix(p, "/_sol/"):
@@ -246,7 +248,7 @@ func (h *Host) nav(w http.ResponseWriter, r *http.Request, a *app) {
 	androidPackages := map[string]bool{}
 	h.mu.Lock()
 	for _, s := range h.statusLocked() {
-		entry := navApp{ID: s.ID, Name: s.Name, Icon: h.apps[s.ID].m.Icon, Current: s.ID == a.m.ID}
+		entry := navApp{ID: s.ID, Name: s.Name, Icon: ownIconURL(IconPath, h.apps[s.ID]), Current: s.ID == a.m.ID}
 		switch {
 		case s.UI:
 			entry.URL = AppURL(s.ID, p)
@@ -266,6 +268,21 @@ func (h *Host) nav(w http.ResponseWriter, r *http.Request, a *app) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
 	_ = json.NewEncoder(w).Encode(map[string]any{"home": "http://localhost:" + port + "/", "apps": apps})
+}
+
+// navIcon serves the icon of an app the nav list names, on the asking app's own origin: a page
+// may load images from nowhere else.
+func (h *Host) navIcon(w http.ResponseWriter, r *http.Request) {
+	ic, ok := IconImage{}, false
+	if r.Method == http.MethodGet {
+		_, port, _ := net.SplitHostPort(r.Host)
+		ic, ok = h.AppIcon(r.Context(), strings.TrimPrefix(r.URL.Path, IconPath), port)
+	}
+	if !ok {
+		sol.WriteError(w, sol.Errorf("not_found", "no such icon"))
+		return
+	}
+	ServeIcon(w, ic)
 }
 
 // theme serves /_sol/theme.css: <files>/.sol/theme names the active theme; it is looked up in

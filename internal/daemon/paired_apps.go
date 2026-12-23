@@ -309,6 +309,7 @@ func (d *Daemon) queryPairedApps(ctx context.Context, target string, c *pairedAp
 			seen[a.ID] = true
 			rows[i].URL = ""
 			rows[i].Fallback = ""
+			rows[i].Icon = remoteIconURL(target, a.ID, a.Version, a.Landing)
 			if a.Running {
 				rows[i].URL = strings.TrimSuffix(d.pairedURL(a.ID, target), "/") + a.Landing
 				if sn, _ := d.solnetNow(); sn != nil {

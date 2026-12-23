@@ -98,6 +98,10 @@ calm overview on the wallpaper: a small greeting and the date (no giant clock), 
 where Apps is a page listing the apps; the header is compact (no large empty band; it respects
 `--safe-top` and `--safe-bottom`). Custom wallpapers (Settings) stay the page background.
 
+**App icons.** `<sol-app-icon>` draws every one, in one shape. An installed app shows its own icon (API.md "An app's own
+icon"). A bundled app shows its glyph on a coloured tile: white in dark mode, black in light mode on a lighter tile of the
+same hue, never the accent colour. `--dark` in tokens.css is the switch, so a theme that is always dark sets it.
+
 **The way back from an app.** Every app origin serves `GET /_sol/nav` (API.md section 10) and
 `<sol-app-shell>` uses it, so an app does nothing: on desktop a "Sol" group (Home and the apps,
 the current one marked) tops the app's sidebar; on a phone, or when the shell has no sidebar or

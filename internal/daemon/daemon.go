@@ -331,6 +331,7 @@ type Daemon struct {
 	menuKey         string // the last app set OnApps was given
 	dir             string
 	hostedJobs      hostedJobs
+	iconMisses      sync.Map // saved icon file -> when its host last had none to give (app_icons.go)
 	pairedAppGrants sync.Map // device ID -> one host-local, exact release approval
 	cfg             Config
 	opt             Options

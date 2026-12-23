@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -281,4 +282,33 @@ func TestPortableAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "reset on both", func() bool { s := b.Themes(); return s.Settings["scheme"] == "light" && s.Settings["accent"] == "" })
+}
+
+// signedIn signs a browser in to d's UI and returns its Cookie header.
+func signedIn(t *testing.T, d *sold.Daemon) string {
+	t.Helper()
+	c, err := sold.Connect(d.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lc struct{ URL string }
+	if err := c.Do(context.Background(), "POST", "/admin/v1/login-code", nil, &lc); err != nil {
+		t.Fatal(err)
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	_, query, _ := strings.Cut(lc.URL, "/login?")
+	req, _ := http.NewRequest("GET", "http://127.0.0.1:"+strconv.Itoa(d.UIPort())+"/login?"+query, nil)
+	req.Host = "localhost:" + strconv.Itoa(d.UIPort())
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	for _, ck := range resp.Cookies() {
+		if ck.Name == sold.SessionCookie {
+			return ck.Name + "=" + ck.Value
+		}
+	}
+	t.Fatalf("no session: %d", resp.StatusCode)
+	return ""
 }
