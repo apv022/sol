@@ -1,5 +1,5 @@
 # TASKS.md
-## Ares updates from the phone's Settings (2026-12-23, on a branch, not released)
+## Ares updates from the phone's Settings (2026-12-23, shipped in v0.3.32)
 
 APV: Ares updated on the desktop but not from Sol on the Pixel. Ares's Android app connects as `ares-mobile`, Sol's pinned
 releases know `ares`, and Settings left out what it did not know without a word. On a phone that only plays its own music,
@@ -12,7 +12,8 @@ Ares never connects, so it was missing there too. Reproduced in `TestAresAndroid
 - [x] Unchanged: the publisher's key, the package, the signer the app connected with, the APK's hash, version code and signer.
 - [x] The emulator drill (`android/test/upgrade/run`, on `validation/android-*` and before every release) now also updates a
   stand-in for Ares through Android's own confirmation.
-- [ ] Release it: a push to main publishes, and APV says when. Then Sol itself has to be updated on the phone first.
+- [x] Released in v0.3.32 on APV's yes. The published arm64 build offers and downloads the real Ares 0.1.45, connected or not,
+  and 0.3.31 is offered 0.3.32. The phone needs the new Sol before it lists Ares.
 - [ ] Try it on APV's Pixel with the real Ares.
 - [ ] Not from this change: `TestMaxPeerStreams` in `internal/mux` fails now and then, on main too. A write just after the
   peer's reset arrives says "use of closed network connection" instead of `ErrReset`. A re-run of the failed job passes.
