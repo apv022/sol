@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -95,13 +96,13 @@ func (d *Daemon) remoteIcon(ctx context.Context, device, id, version, landing st
 	if ss == nil {
 		return saved.Icon, have
 	}
-	ic, ok := apphost.PageIcon(ctx, landing, func(req *http.Request) (*http.Response, error) {
+	ic, err := apphost.PageIcon(ctx, landing, func(req *http.Request) (*http.Response, error) {
 		req.URL.Scheme, req.URL.Host, req.Host = "http", "peer", "peer"
 		req.URL.Path, req.URL.RawPath = pairedAppUIPath+id+req.URL.Path, ""
 		return ss.HTTPClient().Transport.RoundTrip(req)
 	})
-	if !ok {
-		if ctx.Err() == nil { // not when the browser went away
+	if err != nil {
+		if errors.Is(err, apphost.ErrNoIcon) {
 			d.iconMisses.Store(file, time.Now())
 		}
 		return saved.Icon, have

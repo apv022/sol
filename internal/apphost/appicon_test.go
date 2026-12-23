@@ -2,6 +2,7 @@ package apphost
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/apv022/sol/sdk/go/sol"
 )
@@ -72,8 +74,8 @@ func TestPageIcon(t *testing.T) {
 		"none":            {map[string]string{"/": link(`<link rel=stylesheet href=/a.svg>`)}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, ok := PageIcon(context.Background(), "/", do(c.pages)); ok != c.ok {
-				t.Fatalf("got %v, asked %v", ok, asked)
+			if _, err := PageIcon(context.Background(), "/", do(c.pages)); (err == nil) != c.ok || err != nil && !errors.Is(err, ErrNoIcon) {
+				t.Fatalf("got %v, asked %v", err, asked)
 			}
 			for _, a := range asked {
 				if strings.Contains(a, "example") || strings.HasPrefix(a, "/_sol") {
@@ -81,6 +83,34 @@ func TestPageIcon(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An app that is only just starting is waited for, and one that never answers is not taken for
+// an app without an icon.
+func TestPageIconStarting(t *testing.T) {
+	n := 0
+	ic, err := PageIcon(context.Background(), "/", func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		switch n++; {
+		case n == 1:
+			return nil, errors.New("connection refused")
+		case n == 2:
+			w.WriteHeader(503)
+		case r.URL.Path == "/":
+			_, _ = w.WriteString(`<link rel=icon href=/i.svg>`)
+		default:
+			_, _ = w.WriteString(testSVG)
+		}
+		return w.Result(), nil
+	})
+	if err != nil || string(ic.Body) != testSVG {
+		t.Fatalf("%v after %d", err, n)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := PageIcon(ctx, "/", func(*http.Request) (*http.Response, error) { return nil, errors.New("refused") }); err == nil || errors.Is(err, ErrNoIcon) {
+		t.Fatalf("an app that is down: %v", err)
 	}
 }
 

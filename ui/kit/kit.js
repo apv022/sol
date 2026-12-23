@@ -86,7 +86,7 @@ function iconSrc(v) {
 
 // Icons that did not load, and when: a page redraws often, so one is asked for again only after a while.
 const noIcon = new Map();
-const NO_ICON_FOR = 60_000;
+const NO_ICON_FOR = 15_000;
 
 /**
  * <sol-app-icon glyph="folder" hue="210" size="60px">: a squircle with a gradient and a glyph,

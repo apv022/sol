@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"image"
 	_ "image/jpeg" // app icons may be JPEG
@@ -31,12 +32,17 @@ const (
 	// iconRetry is how long a failed look at an app's page is remembered, so that a page
 	// drawn often does not ask an app without an icon each time.
 	iconRetry = time.Minute
-	// iconTimeout bounds asking an app for its page and icon.
+	// iconTimeout bounds asking an app for its page and icon, and iconStart how long of that an
+	// app that is only just starting is waited for.
 	iconTimeout = 8 * time.Second
+	iconStart   = 3 * time.Second
 )
 
 // IconPath is the path under which an app origin serves other apps' icons (AppIcon).
 const IconPath = "/_sol/app-icons/"
+
+// ErrNoIcon means the app answered and has no icon to show.
+var ErrNoIcon = errors.New("the app has no icon")
 
 // IconImage is an app's icon as an image a browser can show.
 type IconImage struct {
@@ -156,7 +162,7 @@ func (h *Host) AppIcon(ctx context.Context, id, port string) (ic IconImage, ok b
 		var d net.Dialer
 		return d.DialContext(ctx, network, target)
 	}}
-	ic, ok = PageIcon(ctx, m.UI, func(req *http.Request) (*http.Response, error) {
+	ic, err := PageIcon(ctx, m.UI, func(req *http.Request) (*http.Response, error) {
 		req.URL.Scheme, req.URL.Host = "http", "app"
 		req.Host = net.JoinHostPort(id+".localhost", port)
 		req.Header.Set("Sol-Person", person)
@@ -164,8 +170,11 @@ func (h *Host) AppIcon(ctx context.Context, id, port string) (ic IconImage, ok b
 		req.Header.Set("Sol-Self", "1")
 		return tr.RoundTrip(req)
 	})
+	if err != nil && !errors.Is(err, ErrNoIcon) {
+		return IconImage{}, false
+	}
 	c = cachedIcon{version: m.Version, icon: ic}
-	if !ok {
+	if err != nil {
 		c.until = time.Now().Add(iconRetry)
 	}
 	h.mu.Lock()
@@ -173,7 +182,7 @@ func (h *Host) AppIcon(ctx context.Context, id, port string) (ic IconImage, ok b
 		h.icons[id] = c
 	}
 	h.mu.Unlock()
-	return ic, ok
+	return ic, err == nil
 }
 
 // readIcon reads an icon file, never through a link out of the app's directory.
@@ -191,12 +200,24 @@ func readIcon(p string) (IconImage, bool) {
 
 // PageIcon asks an app for its page at landing and returns the icon that page declares. do sends
 // one request to the app, given a path and headers only. Nothing but the app itself is ever asked.
-func PageIcon(ctx context.Context, landing string, do func(*http.Request) (*http.Response, error)) (IconImage, bool) {
+// An app that isn't answering yet is asked again for a moment; ErrNoIcon is the answer of one that is.
+func PageIcon(ctx context.Context, landing string, do func(*http.Request) (*http.Response, error)) (IconImage, error) {
 	ctx, cancel := context.WithTimeout(ctx, iconTimeout)
 	defer cancel()
 	page, at, err := fetchFrom(ctx, landing, "text/html", do)
+	for start := time.Now(); errors.Is(err, errNotUp) && time.Since(start) < iconStart; {
+		select {
+		case <-ctx.Done():
+			return IconImage{}, ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+		page, at, err = fetchFrom(ctx, landing, "text/html", do)
+	}
+	if errors.Is(err, errNotUp) || ctx.Err() != nil {
+		return IconImage{}, err
+	}
 	if err != nil {
-		return IconImage{}, false
+		return IconImage{}, ErrNoIcon
 	}
 	for _, href := range pageIcons(page) {
 		p, ok := iconRef(at, href)
@@ -208,11 +229,14 @@ func PageIcon(ctx context.Context, landing string, do func(*http.Request) (*http
 			continue
 		}
 		if ic, ok := CheckIcon(b); ok {
-			return ic, true
+			return ic, nil
 		}
 	}
-	return IconImage{}, false
+	return IconImage{}, ErrNoIcon
 }
+
+// errNotUp means nothing answered: the app is starting, stopped or out of reach.
+var errNotUp = errors.New("the app is not answering")
 
 // fetchFrom gets one path of the app, following a few redirects inside it, and says where it ended.
 func fetchFrom(ctx context.Context, p, accept string, do func(*http.Request) (*http.Response, error)) ([]byte, string, error) {
@@ -224,7 +248,7 @@ func fetchFrom(ctx context.Context, p, accept string, do func(*http.Request) (*h
 		req.Header.Set("Accept", accept)
 		resp, err := do(req)
 		if err != nil {
-			return nil, "", err
+			return nil, "", fmt.Errorf("%w: %w", errNotUp, err)
 		}
 		b, err := io.ReadAll(io.LimitReader(resp.Body, maxIconBytes+1))
 		resp.Body.Close()
@@ -238,6 +262,10 @@ func fetchFrom(ctx context.Context, p, accept string, do func(*http.Request) (*h
 			}
 			p = next
 			continue
+		}
+		switch resp.StatusCode {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return nil, "", fmt.Errorf("%w: %s", errNotUp, resp.Status)
 		}
 		if resp.StatusCode != http.StatusOK {
 			return nil, "", errors.New(resp.Status)
