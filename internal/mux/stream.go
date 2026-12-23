@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"os"
 	"sync"
@@ -146,7 +147,7 @@ func (st *Stream) Write(p []byte) (int, error) {
 		n := min(len(p), int(st.sendWindow), ChunkSize)
 		st.sendWindow -= uint32(n)
 		st.mu.Unlock()
-		if err := st.s.writeData(frame(st.id, typeData, p[:n]), st.wdl.wait()); err != nil {
+		if err := st.s.writeData(st, frame(st.id, typeData, p[:n]), st.wdl.wait()); err != nil {
 			st.mu.Lock()
 			st.sendWindow += uint32(n) // never sent
 			st.mu.Unlock()
@@ -156,6 +157,13 @@ func (st *Stream) Write(p []byte) (int, error) {
 		p = p[n:]
 	}
 	return total, nil
+}
+
+// sentFin reports whether this side closed or reset the stream.
+func (st *Stream) sentFin() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.localFin || st.reset
 }
 
 func (st *Stream) writeErrLocked() error {
@@ -279,7 +287,7 @@ func (st *Stream) grant(n uint32) error {
 	st.mu.Lock()
 	defer st.notify()
 	defer st.mu.Unlock()
-	if uint64(st.sendWindow)+uint64(n) > 1<<31 {
+	if uint64(st.sendWindow)+uint64(n) > math.MaxInt32 { // an int on every platform
 		return errors.New("window overflow")
 	}
 	st.sendWindow += n

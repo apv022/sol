@@ -398,6 +398,25 @@ func (sh *Shares) set(app, name string, people []string, mode string) error {
 	return nil
 }
 
+// Drop ends all sharing with person, both ways: my feeds are no longer shared with them, and what
+// they announced as readable to me is forgotten. A contact added again starts with nothing shared.
+func (sh *Shares) Drop(person string) error {
+	for _, r := range sh.l.all() {
+		if r.Person != person || r.Mode == "" {
+			continue
+		}
+		if err := sh.l.put(shareRecord{Feed: r.Feed, Person: person}); err != nil {
+			return err
+		}
+	}
+	sh.setMu.Lock()
+	defer sh.setMu.Unlock()
+	if r, ok := sh.in.get(person); ok && len(r.Shares) > 0 {
+		return sh.in.put(incomingRecord{Person: person, Ver: r.Ver})
+	}
+	return nil
+}
+
 // Mode returns how my feed app/name is shared with person ("" if not).
 func (sh *Shares) Mode(app, name, person string) string {
 	r, _ := sh.l.get(app + "/" + name + "|" + person)

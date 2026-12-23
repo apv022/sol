@@ -33,7 +33,8 @@ func (d *Daemon) SetAnonymous(id string, anonymous bool) (PersonInfo, error) {
 	return p, nil
 }
 
-// notePrivacy records who is anonymous now, without acting on it (at start).
+// notePrivacy records who is anonymous now, without acting on it (at start, before the network is
+// up: whatever arrives after it is a change).
 func (d *Daemon) notePrivacy() {
 	d.privMu.Lock()
 	defer d.privMu.Unlock()
@@ -55,7 +56,7 @@ func (d *Daemon) privacyChanged() {
 	d.privMu.Lock()
 	defer d.privMu.Unlock()
 	known, anon, shown := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	var changed []identity.Ref
+	var changed, gone []identity.Ref
 	reshow := 0
 	for _, id := range d.Contacts.List() {
 		pub, err := identity.ParseID(id)
@@ -72,9 +73,17 @@ func (d *Daemon) privacyChanged() {
 			reshow++
 		}
 	}
+	for id := range d.known {
+		if pub, err := identity.ParseID(id); err == nil && !known[id] {
+			gone = append(gone, pub)
+		}
+	}
 	d.known, d.anon, d.shown = known, anon, shown
 	if d.ctx.Err() != nil {
 		return
+	}
+	for _, p := range gone {
+		d.forgetPerson(p)
 	}
 	if reshow > 0 {
 		d.devicesShownChanged(reshow)

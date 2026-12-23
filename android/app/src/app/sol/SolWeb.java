@@ -37,8 +37,8 @@ import java.net.URL;
  * (Chromium resolves *.localhost to loopback itself). The page draws under transparent system
  * bars and is told their size as --sol-inset-* CSS properties (WebView does not supply them to
  * the kit as env()). Paired pages get a native safe viewport instead. Pages reach the shell through
- * window.SolAndroid (Bridge), which answers only while the top page is a local Sol origin. The
- * WebView never shows other sites: they open in the browser. CookieManager is process-wide, so
+ * window.SolAndroid (Bridge), which answers only while the top page is Home or an app installed
+ * here (PagePolicy). The WebView never shows other sites: they open in the browser. CookieManager is process-wide, so
  * every window shares the one Sol session and each app origin's cookie.
  */
 final class SolWeb {
@@ -265,8 +265,15 @@ final class SolWeb {
                     openApp(u); // an app origin asks the root to sign this WebView in there
                     return true;
                 }
-                if (isLocal(u)) return false; // launcher and app origins stay in this WebView
-                try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (RuntimeException ignored) { }
+                if (isLocal(u)) { // launcher and app origins stay in this WebView
+                    // the next page's scripts can start before onPageStarted: end this page's say first
+                    if (r.isForMainFrame() && !PagePolicy.own(u.toString(), NodeService.PORT)) pageUrl = null;
+                    return false;
+                }
+                if (PagePolicy.leave(v.getUrl(), u.getScheme(), r.isForMainFrame(), r.hasGesture(), NodeService.PORT)) {
+                    Intent out = new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE);
+                    try { act.startActivity(out); } catch (RuntimeException ignored) { }
+                }
                 return true;
             }
 
@@ -353,6 +360,8 @@ final class SolWeb {
             }
         });
         web.setDownloadListener((url, ua, cd, mime, len) -> {
+            if (pageUrl == null) pageUrl = web.getUrl(); // the link was a file, the page stays
+            if (!PagePolicy.save(web.getUrl(), url, NodeService.PORT)) return;
             if (explicitDownload(url, cd)) download(url, cd, mime);
             else openNative(url, mime, null); // an inline preview (a PDF in an iframe): view, do not save
         });
@@ -875,12 +884,13 @@ final class SolWeb {
      * WebView never shows other sites itself, but an embedded frame could call it.
      */
     private final class Bridge {
-        private boolean local() {
-            String u = pageUrl;
-            if (u == null) return false;
-            Uri uri = Uri.parse(u);
-            return isLocal(uri) && !uri.getHost().endsWith(".paired-app.localhost");
-        }
+        /** Home or an app installed here: never a contact's page or another device's site. */
+        private boolean local() { return PagePolicy.own(pageUrl, NodeService.PORT); }
+
+        /** Sol Home: what changes the phone or the node is its alone. */
+        private boolean home() { return PagePolicy.home(pageUrl, NodeService.PORT); }
+
+        private boolean calendar() { return PagePolicy.homeOr("calendar", pageUrl, NodeService.PORT); }
 
         /** True inside the Android app: the page can hide what makes no sense here (Sign out). */
         @android.webkit.JavascriptInterface
@@ -997,7 +1007,7 @@ final class SolWeb {
             Uri u;
             try { u = Uri.parse(new java.net.URL(new URL(page), url).toString()); }
             catch (java.net.MalformedURLException e) { return false; }
-            if (!isLocal(u)) return false;
+            if (!PagePolicy.sameOrigin(page, u.toString(), NodeService.PORT)) return false;
             act.runOnUiThread(() -> openNative(u.toString(), mime, name));
             return true;
         }
@@ -1024,7 +1034,7 @@ final class SolWeb {
         @android.webkit.JavascriptInterface
         public void reset() {
             Runnable r = onReset;
-            if (local() && r != null) act.runOnUiThread(r);
+            if (home() && r != null) act.runOnUiThread(r);
         }
 
         /**
@@ -1041,7 +1051,7 @@ final class SolWeb {
          */
         @android.webkit.JavascriptInterface
         public boolean calendarSync(boolean on) {
-            if (!local()) return false;
+            if (!calendar()) return false;
             act.runOnUiThread(() -> setCalendarSync(on));
             return true;
         }
@@ -1060,14 +1070,12 @@ final class SolWeb {
          */
         @android.webkit.JavascriptInterface
         public boolean refreshUpdateVersions() {
-            return local() && ORIGIN_SUFFIX.equals(Uri.parse(pageUrl).getHost())
-                    && UpdateInstaller.snapshot(act);
+            return home() && UpdateInstaller.snapshot(act);
         }
 
         @android.webkit.JavascriptInterface
         public boolean installUpdate(String id, String hash) {
-            if (!local() || !ORIGIN_SUFFIX.equals(Uri.parse(pageUrl).getHost())
-                    || id == null || !id.matches("[a-z][a-z0-9-]{1,31}")
+            if (!home() || id == null || !id.matches("[a-z][a-z0-9-]{1,31}")
                     || hash == null || !hash.matches("[0-9a-f]{64}")) return false;
             new Thread(() -> UpdateInstaller.open(act, id, hash), "verified-install").start();
             return true;
@@ -1075,25 +1083,25 @@ final class SolWeb {
 
         @android.webkit.JavascriptInterface
         public boolean solnetVpn(boolean on) {
-            if (!local()) return false;
+            if (!home()) return false;
             act.runOnUiThread(() -> setSolnetVpn(on));
             return true;
         }
 
         @android.webkit.JavascriptInterface
         public boolean wifiDirect(boolean on) {
-            if (!local()) return false;
+            if (!home()) return false;
             act.runOnUiThread(() -> setWifiDirect(on));
             return true;
         }
 
         /** Whether Wi-Fi Direct is switched on (config.json; state: `sol do sol.nearby`). */
         @android.webkit.JavascriptInterface
-        public boolean wifiDirectEnabled() { return local() && WifiDirect.wanted(act); }
+        public boolean wifiDirectEnabled() { return home() && WifiDirect.wanted(act); }
 
         /** Whether the Nearby devices permission Wi-Fi Direct needs is granted. */
         @android.webkit.JavascriptInterface
-        public boolean wifiDirectPermitted() { return local() && WifiDirect.permitted(act); }
+        public boolean wifiDirectPermitted() { return home() && WifiDirect.permitted(act); }
 
         /**
          * The Bluetooth LE switch (find nearby devices with Wi-Fi off; small syncs with no network
@@ -1103,22 +1111,22 @@ final class SolWeb {
          */
         @android.webkit.JavascriptInterface
         public boolean ble(boolean on) {
-            if (!local()) return false;
+            if (!home()) return false;
             act.runOnUiThread(() -> setBle(on));
             return true;
         }
 
         /** Whether Bluetooth LE is switched on (config.json; state: `sol do sol.nearby`). */
         @android.webkit.JavascriptInterface
-        public boolean bleEnabled() { return local() && Ble.wanted(act); }
+        public boolean bleEnabled() { return home() && Ble.wanted(act); }
 
         /** Whether the permissions Bluetooth LE needs are granted. */
         @android.webkit.JavascriptInterface
-        public boolean blePermitted() { return local() && Ble.permitted(act); }
+        public boolean blePermitted() { return home() && Ble.permitted(act); }
 
         /** Whether Sol's calendars are in the phone's calendar apps now. */
         @android.webkit.JavascriptInterface
-        public boolean calendarSyncEnabled() { return local() && CalendarSync.wanted(act); }
+        public boolean calendarSyncEnabled() { return calendar() && CalendarSync.wanted(act); }
 
         /**
          * Opens an Android app connected to Sol (the Apps grid's tile for an external app). The
@@ -1146,9 +1154,7 @@ final class SolWeb {
 
         @android.webkit.JavascriptInterface
         public boolean pinHostedApp(String appId, String hostKey, String label) {
-            String u = pageUrl;
-            if (!local() || u == null || !"localhost".equals(Uri.parse(u).getHost())
-                    || !Shortcuts.validId(appId) || !Shortcuts.validHostKey(hostKey)) return false;
+            if (!home() || !Shortcuts.validId(appId) || !Shortcuts.validHostKey(hostKey)) return false;
             return Shortcuts.pinHosted(act, appId, hostKey, label);
         }
 
@@ -1168,7 +1174,7 @@ final class SolWeb {
 
         @android.webkit.JavascriptInterface
         public boolean addToHomeScreen(String appId, String name) {
-            if (!local() || !pageUrl.startsWith(HOME) || !Shortcuts.validId(appId) || Shortcuts.appName(act, appId) == null) return false;
+            if (!home() || !Shortcuts.validId(appId) || Shortcuts.appName(act, appId) == null) return false;
             return Shortcuts.pin(act, appId, name == null || name.trim().isEmpty() ? appId : name.trim());
         }
     }
@@ -1260,6 +1266,7 @@ final class SolWeb {
     private void openNative(String url, String mime, String name) {
         Uri u = Uri.parse(url);
         if (!isLocal(u)) return;
+        String page = pageUrl;
         long now = System.currentTimeMillis();
         Long last = recentOpens.get(url);
         if (last != null && now - last < 4000) return;
@@ -1279,6 +1286,7 @@ final class SolWeb {
                             : c.getContentType() != null ? c.getContentType().split(";")[0].trim() : "application/octet-stream";
                     String n = name != null && !name.isEmpty() ? sanitize(name)
                             : fileName(url, c.getHeaderField("Content-Disposition"), type);
+                    if (!PagePolicy.view(page, url, type, n, NodeService.PORT)) throw new java.io.IOException("not for this page");
                     String key = OpenProvider.key(url + "|" + c.getContentLengthLong() + "|" + c.getHeaderField("ETag")
                             + "|" + c.getHeaderField("Last-Modified"));
                     f = OpenProvider.file(act, key, n);

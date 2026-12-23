@@ -25,7 +25,7 @@ public final class NoticeActivity extends Activity {
     }
 
     private void inbox() {
-        startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_URL, SolWeb.HOME + "#/inbox"));
+        startActivity(MainActivity.own(this).putExtra(MainActivity.EXTRA_URL, SolWeb.HOME + "#/inbox"));
     }
 
     private Intent resolve(String id) {

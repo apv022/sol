@@ -189,7 +189,8 @@ logged, and wrong words leave nothing behind.
 1. On the laptop open Sol (`sol open`), go to **Add my device**, and keep the QR code on screen.
 2. On the phone choose **Add to my Sol** and give the phone a name (the model is the default).
 3. Scan the QR code with the phone's camera app and tap the `sol://join` link it shows. Sol opens
-   and joins at once. Without a camera, copy the link to the phone and paste it into the field.
+   with the link filled in; tap **Join**. Without a camera, copy the link to the phone and paste it
+   into the field.
 4. When it says "Joined", the Sol app opens. Files and notes now sync with the laptop. While a
    phone waits for its link, the notification says "Joining…".
 
@@ -266,7 +267,13 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   it is fetched once into `cache/open/` (keyed by URL, length, ETag and Last-Modified; reused when
   unchanged, pruned after a day) and opened in the system viewer through `OpenProvider`
   (`content://app.sol.open/...`, read-only, per-intent grant). The same URL opens once per 4 s.
-- **Page bridge** `window.SolAndroid` (answers only while the top page is a local Sol origin):
+- **Links to other programs** open outside the WebView only from the top page: any scheme from Home
+  and the apps here, the common ones (web, mail, phone, map) after a tap from any other page.
+- **Page bridge** `window.SolAndroid` (answers only while the top page is Home or an app
+  installed on this phone, `PagePolicy`; a contact's app and another device's site get no answer.
+  What changes the phone or the node is Home's alone: `reset`, `solnetVpn`, `wifiDirect`, `ble`,
+  `installUpdate`, `addToHomeScreen`, `pinHostedApp`, the shortcut and access controls. Calendar
+  sync is for Home and Calendar):
   - Use the [SDK](../design/API.md#android-client-capabilities) `shareFile(url, mime, name)` from a user gesture in a local app declaring `share-file`. The older direct bridge is for Files compatibility. Both require one-use approval for one same-origin
     `/raw?path=…` URL (optionally `v`, `download=1`; no other host, path, parameter or earlier
     version). The shell fetches just that file into `cache/share/<id>/<name>` (at most 256 MB, one
@@ -278,11 +285,11 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   - `SolAndroid.isApp()` → `true` inside the Android app (`window.SolAndroid?.isApp` is truthy),
     so a page can hide what makes no sense here, such as Sign out (the app signs itself in again).
   - `SolAndroid.open(url, mime, name)` opens a file of this node in the system viewer as above;
-    `url` may be relative to the page and must resolve to a local Sol origin; `mime`/`name` may be
+    `url` may be relative to the page and must resolve to the page's own origin; `mime`/`name` may be
     empty. Returns false when refused. Files can call it for PDFs instead of an `<iframe>`.
   - `SolAndroid.addToHomeScreen(appId, name)` asks the launcher to pin the app (`files`,
     "Files") to the home screen with its icon; the launcher shows its own confirmation. Returns
-    false when refused (not a local page, a bad id, or a launcher without pinned shortcuts).
+    false when refused (not Home, a bad id, or a launcher without pinned shortcuts).
     Guard it with `window.SolAndroid?.addToHomeScreen`; the Apps page (`#/apps`) does.
   - `SolAndroid.openApp(appId)` opens an Android app connected to Sol (an external app, below)
     from the Apps grid. The page passes only the Sol app id; the shell looks the package up in

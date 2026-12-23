@@ -362,3 +362,42 @@ func TestPeerRequestBoundToCarrier(t *testing.T) {
 		t.Fatal("peer on a local request")
 	}
 }
+
+// TestPairKeyOfTheRightPerson: the key a peer's onion is opened with comes from its own person's
+// device list. Anyone can sign a list of their own that names someone else's device.
+func TestPairKeyOfTheRightPerson(t *testing.T) {
+	alice, bob, eve := person(t, "alice"), person(t, "bob"), person(t, "eve")
+	pairNodes(t, bob, alice)
+	pairNodes(t, eve, alice)
+	b := mustBundle(t, bob.kr)
+	want := b.Devices.Devices[0].Pair
+	forged := bytes.Repeat([]byte{9}, len(want))
+	if _, err := eve.kr.AddDevice(b.Devices.Devices[0].Key, forged, "mine", 0, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := alice.m.cache.Fold(mustBundle(t, eve.kr), eve.kr.DevicePublic()); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 { // whatever order the people are kept in
+		if got := alice.m.PairOf(bob.kr.Person(), bob.kr.DevicePublic()); !bytes.Equal(got, want) {
+			t.Fatalf("Bob's device has the key %x, want %x", got, want)
+		}
+	}
+}
+
+// TestLatePicture: a picture that arrives after its profile changed, or after its person was
+// forgotten, is not kept.
+func TestLatePicture(t *testing.T) {
+	p, err := NewProfiles(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
+	h := identity.AvatarHash(pic)
+	if ok, err := p.putNamed(h, pic); ok || err != nil {
+		t.Fatalf("kept a picture nobody has: %v %v", ok, err)
+	}
+	if _, _, ok := p.Avatar(h); ok {
+		t.Fatal("the picture is on disk")
+	}
+}

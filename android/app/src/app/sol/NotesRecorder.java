@@ -184,6 +184,21 @@ public final class NotesRecorder extends Service {
         return true;
     }
 
+    /** Removing Sol: stops the take that is recording and deletes every file of the recorder. */
+    static void wipe(Context c) {
+        NotesRecorder s;
+        synchronized (LOCK) { s = live; }
+        if (s != null && s.handler != null) {
+            s.handler.post(() -> s.finish(true, ""));
+            for (int i = 0; i < 30; i++) {
+                synchronized (LOCK) { if (live != s) break; }
+                try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+            }
+        }
+        File[] left = dir(c).listFiles();
+        if (left != null) for (File f : left) f.delete();
+    }
+
     /** Throws away take id: stops it first if it is recording. */
     static boolean discard(Context c, String id) {
         if (!RecFiles.validId(id)) return false;

@@ -46,6 +46,28 @@ public class MainActivity extends Activity {
     static final String EXTRA_BLE_ASK = "ble_ask";
     /** String extra: a local Sol URL to open (a notification's "Sol inbox"). */
     static final String EXTRA_URL = "url";
+    /** Marks an intent as Sol's own: this activity is exported, so any app can send it the extras. */
+    private static final String EXTRA_OWN = "own";
+
+    /** An intent for this activity whose extras it will act on (EXTRA_URL, the permission asks). */
+    static Intent own(Context c) {
+        return new Intent(c, MainActivity.class).putExtra(EXTRA_OWN, ownKey(c));
+    }
+
+    /** A random value only this app can read; a pending notification outlives the process, so it is kept. */
+    private static synchronized String ownKey(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences("sol-own", MODE_PRIVATE);
+        String k = p.getString("key", "");
+        if (k.isEmpty()) {
+            byte[] b = new byte[16];
+            new java.security.SecureRandom().nextBytes(b);
+            k = new java.math.BigInteger(1, b).toString(16);
+            p.edit().putString("key", k).commit();
+        }
+        return k;
+    }
+
+    private boolean isOwn(Intent in) { return ownKey(this).equals(in.getStringExtra(EXTRA_OWN)); }
 
     private FrameLayout root;
     private SolWeb sw;
@@ -76,11 +98,11 @@ public class MainActivity extends Activity {
      * without the page (the same path as window.SolAndroid.calendarSync).
      */
     private void debugCalendarSync(Intent in) {
-        if (in.getBooleanExtra(EXTRA_WIFI_DIRECT_ASK, false)) { // the permission notification
+        if (isOwn(in) && in.getBooleanExtra(EXTRA_WIFI_DIRECT_ASK, false)) { // the permission notification
             in.removeExtra(EXTRA_WIFI_DIRECT_ASK);
             sw.setWifiDirect(true);
         }
-        if (in.getBooleanExtra(EXTRA_BLE_ASK, false)) { // the Bluetooth permission notification
+        if (isOwn(in) && in.getBooleanExtra(EXTRA_BLE_ASK, false)) { // the Bluetooth permission notification
             in.removeExtra(EXTRA_BLE_ASK);
             sw.setBle(true);
         }
@@ -123,7 +145,7 @@ public class MainActivity extends Activity {
     /** Takes a local URL to open from the intent (a notification's "Sol inbox"); true if there was one. */
     private boolean takeUrl(Intent in) {
         String u = in.getStringExtra(EXTRA_URL);
-        if (u == null || !SolWeb.isLocal(Uri.parse(u))) return false;
+        if (u == null || !isOwn(in) || !PagePolicy.own(u, NodeService.PORT)) return false;
         in.removeExtra(EXTRA_URL);
         pendingUrl = u;
         return true;
@@ -154,7 +176,7 @@ public class MainActivity extends Activity {
                 return;
             }
             if (link != null && "join".equals(link.getHost())) {
-                showJoin(link.toString(), true); // a fresh install opened from a join link: straight in
+                showJoin(link.toString()); // a fresh install opened from a join link: filled in, for a tap on Join
             } else {
                 if (link != null) pendingLink = link.toString(); // a pair link waits for setup
                 showWelcome();
@@ -162,8 +184,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (joinPending()) {
-            showJoin(link != null && "join".equals(link.getHost()) ? link.toString() : null,
-                    link != null && "join".equals(link.getHost()));
+            showJoin(link != null && "join".equals(link.getHost()) ? link.toString() : null);
             return;
         }
         startNode(null, null, null);
@@ -200,7 +221,7 @@ public class MainActivity extends Activity {
     private void handleLink(Uri link) {
         setIntent(new Intent());
         if ("join".equals(link.getHost())) {
-            if (joinPending()) showJoin(link.toString(), true);
+            if (joinPending()) showJoin(link.toString());
             else toast("This device already belongs to a Sol. Join links are for a new device.");
             return;
         }
@@ -358,7 +379,7 @@ public class MainActivity extends Activity {
         fresh.setOnClickListener(v -> showNewName());
         Button join = new Button(this);
         join.setText("Add to my Sol");
-        join.setOnClickListener(v -> showJoin(null, false));
+        join.setOnClickListener(v -> showJoin(null));
         Button restore = new Button(this);
         restore.setText("Restore from backup words");
         restore.setOnClickListener(v -> showRestore());
@@ -520,9 +541,10 @@ public class MainActivity extends Activity {
 
     /**
      * "Add to my Sol": a device name (default the phone model) and the join link, pasted or
-     * delivered by a sol://join tap or QR scan. With a link in hand it starts at once.
+     * delivered by a sol://join tap or QR scan. It starts when the person taps Join: a web page or
+     * another app can open such a link too, and joining gives this phone to whoever made it.
      */
-    private void showJoin(String link, boolean auto) {
+    private void showJoin(String link) {
         LinearLayout col = column("Add to my Sol", "On your other device open Sol, choose Add my device, and scan the QR code with the camera app, or paste the link here.");
         deviceField = new EditText(this);
         deviceField.setSingleLine();
@@ -575,7 +597,6 @@ public class MainActivity extends Activity {
         col.addView(joinStatus);
         col.addView(back);
         show(col);
-        if (auto) submit.run();
     }
 
     /**
@@ -678,9 +699,12 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 100 && NodeService.isAlive(); i++) {
                 try { Thread.sleep(100); } catch (InterruptedException e) { return; }
             }
+            SolnetVpn.drop(this); // else a VPN whose node is gone keeps the phone offline
             deleteTree(NodeService.dataDir(this));
             deleteTree(NodeService.driveDir(this));
             deleteTree(new File(getCacheDir(), "open"));
+            deleteTree(ShareProvider.dir(this));
+            NotesRecorder.wipe(this);
             Shortcuts.clearIcons(this);
             CalendarSync.disable(getApplicationContext()); // Sol's calendars leave the phone's calendar apps
             getSharedPreferences("sol", MODE_PRIVATE).edit().clear().apply();
@@ -711,11 +735,17 @@ public class MainActivity extends Activity {
             dir.mkdirs();
             int n = 0;
             for (Uri u : uris) {
-                try (InputStream is = getContentResolver().openInputStream(u);
-                     OutputStream os = new FileOutputStream(unique(dir, displayName(u)))) {
-                    is.transferTo(os);
+                if (!PagePolicy.shared(u.getScheme(), u.getAuthority())) continue;
+                File f = unique(dir, displayName(u));
+                try (InputStream is = getContentResolver().openInputStream(u); OutputStream os = new FileOutputStream(f)) {
+                    byte[] buf = new byte[64 * 1024];
+                    long all = 0;
+                    for (int k; (k = is.read(buf)) > 0; ) {
+                        if ((all += k) > PagePolicy.MAX_SHARED) throw new java.io.IOException("too large");
+                        os.write(buf, 0, k);
+                    }
                     n++;
-                } catch (Exception ignored) { }
+                } catch (Exception e) { f.delete(); }
             }
             if (uris.isEmpty() && text != null) {
                 try (OutputStream os = new FileOutputStream(unique(dir, "Shared text.txt"))) {

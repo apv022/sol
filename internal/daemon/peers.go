@@ -134,6 +134,47 @@ func (p *peerBook) putAll(bundles []identity.Bundle) error {
 	if !changed {
 		return nil
 	}
+	return p.saveLocked(next)
+}
+
+// dropStrangers forgets whoever is neither me nor a contact any more (removed on another device
+// of mine while this one was off).
+func (p *peerBook) dropStrangers(kr *identity.Keyring, cache *identity.Cache, contacts *feeds.Contacts) {
+	me := kr.Person()
+	if me == nil {
+		return
+	}
+	_ = p.prune(func(b identity.Bundle) bool {
+		if bytes.Equal(b.Person.Person, me) || contacts.IsContact(b.Person.Person) {
+			return true
+		}
+		cache.Forget(b.Person.Person)
+		return false
+	})
+}
+
+// forget drops every bundle of a person.
+func (p *peerBook) forget(person identity.Ref) error {
+	return p.prune(func(b identity.Bundle) bool { return !bytes.Equal(b.Person.Person, person) })
+}
+
+// prune drops the bundles want refuses.
+func (p *peerBook) prune(want func(identity.Bundle) bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := map[string][]byte{}
+	for id, raw := range p.m {
+		if b, err := identity.ParseBundle(raw); err != nil || want(b) {
+			next[id] = raw
+		}
+	}
+	if len(next) == len(p.m) {
+		return nil
+	}
+	return p.saveLocked(next)
+}
+
+func (p *peerBook) saveLocked(next map[string][]byte) error {
 	out, err := json.Marshal(next)
 	if err != nil {
 		return err

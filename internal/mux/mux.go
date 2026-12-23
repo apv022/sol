@@ -66,6 +66,9 @@ var (
 	// AcceptBacklog is how many opened streams may wait for Accept; more
 	// are reset.
 	AcceptBacklog = 256
+	// MaxPeerStreams is how many streams the peer opened may be live at
+	// once; more are reset.
+	MaxPeerStreams = 1024
 	// ChunkSize is the largest data frame a stream writes, so one large
 	// write doesn't hold up the other streams for long.
 	ChunkSize = 16 << 10
@@ -120,6 +123,7 @@ func readFrame(r io.Reader, hdr []byte) (header, []byte, error) {
 }
 
 type writeReq struct {
+	st    *Stream
 	frame []byte
 	done  chan error
 }
@@ -134,6 +138,7 @@ type Session struct {
 	nextID     uint32 // next ID this side opens
 	lastRemote uint32 // highest ID the peer opened
 	missed     int    // pings sent since the last pong
+	peerLive   int    // streams the peer opened that are still tracked
 	closing    bool   // CloseIfIdle decided to close: no new streams
 
 	pingEvery time.Duration // PingInterval and MaxMissedPongs at creation
@@ -336,8 +341,8 @@ func (s *Session) queue(f []byte) {
 }
 
 // writeData hands a data frame to the writer and waits until it is written.
-func (s *Session) writeData(f []byte, deadline <-chan struct{}) error {
-	req := writeReq{frame: f, done: make(chan error, 1)}
+func (s *Session) writeData(st *Stream, f []byte, deadline <-chan struct{}) error {
+	req := writeReq{st: st, frame: f, done: make(chan error, 1)}
 	select {
 	case s.dataCh <- req:
 	case <-s.done:
@@ -384,6 +389,12 @@ func (s *Session) writeLoop() {
 				req.done <- err
 				fail(err)
 				return
+			}
+			// The stream closed while this write waited: its close may be out
+			// already, and data after it would end the session.
+			if req.st.sentFin() {
+				req.done <- net.ErrClosed
+				continue
 			}
 			_, err := s.conn.Write(req.frame)
 			req.done <- err
@@ -466,8 +477,14 @@ func (s *Session) handle(h header, p []byte) error {
 			s.mu.Unlock()
 			return nil // closing for being idle: the connection goes down with it
 		}
+		if s.peerLive >= MaxPeerStreams { // refuse this one; its late frames are ignored
+			s.mu.Unlock()
+			s.queue(frame(h.id, typeReset, nil))
+			return nil
+		}
 		st := newStream(s, h.id)
 		s.streams[h.id] = st
+		s.peerLive++
 		s.mu.Unlock()
 		select {
 		case s.accept <- st:
@@ -508,6 +525,9 @@ func (s *Session) handle(h header, p []byte) error {
 
 func (s *Session) remove(id uint32) {
 	s.mu.Lock()
+	if _, ok := s.streams[id]; ok && s.remoteParity(id) {
+		s.peerLive--
+	}
 	delete(s.streams, id)
 	empty := len(s.streams) == 0
 	s.mu.Unlock()

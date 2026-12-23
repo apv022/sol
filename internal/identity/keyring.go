@@ -527,9 +527,6 @@ func (k *Keyring) Adopt(pc PersonCert, dl DeviceList) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, ok := dl.Find(k.st.device.Ref()); !ok {
-		return ErrNotInList
-	}
 	if k.st.pc != nil {
 		if !bytes.Equal(pc.Person, k.st.pc.Person) {
 			return invalid("certificate is for another person")
@@ -541,6 +538,10 @@ func (k *Keyring) Adopt(pc PersonCert, dl DeviceList) error {
 		if !newer {
 			return ErrStale
 		}
+	}
+	// Asked after the order: a list older than mine may simply be from before this device joined.
+	if _, ok := dl.Find(k.st.device.Ref()); !ok {
+		return ErrNotInList
 	}
 	s := k.st
 	s.pc, s.dl = &pc, &dl

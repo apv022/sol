@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -518,5 +519,109 @@ func TestIdleAndCloseIfIdle(t *testing.T) {
 	<-s.Done() // the peer sees the connection go
 	if s.Opened() != 0 {
 		t.Fatalf("callee opened: %d", s.Opened())
+	}
+}
+
+// More live streams than MaxPeerStreams are reset, the others keep working,
+// and a stream that ends makes room for another.
+func TestMaxPeerStreams(t *testing.T) {
+	old := MaxPeerStreams
+	MaxPeerStreams = 8
+	defer func() { MaxPeerStreams = old }()
+	c, s := pair(t)
+	go echo(s)
+	ctx := t.Context()
+	open := func() *Stream {
+		st, err := c.Open(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	ping := func(st *Stream) error {
+		if _, err := st.Write([]byte("hi")); err != nil {
+			return err
+		}
+		_, err := io.ReadFull(st, make([]byte, 2))
+		return err
+	}
+	var live []*Stream
+	for range 8 {
+		st := open()
+		if err := ping(st); err != nil {
+			t.Fatal(err)
+		}
+		live = append(live, st)
+	}
+	if err := ping(open()); !errors.Is(err, ErrReset) {
+		t.Fatalf("one stream too many: %v, want ErrReset", err)
+	}
+	for _, st := range live {
+		if err := ping(st); err != nil {
+			t.Fatal("a live stream broke:", err)
+		}
+	}
+	live[0].Close()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if err := ping(open()); err == nil {
+			return
+		} else if time.Now().After(deadline) {
+			t.Fatal("no room after a stream closed:", err)
+		}
+	}
+}
+
+// Closing a stream another goroutine is writing on ends that stream, never
+// the session.
+func TestCloseWhileWriting(t *testing.T) {
+	c, s := pair(t)
+	go func() {
+		for {
+			st, err := s.Accept()
+			if err != nil {
+				return
+			}
+			go io.Copy(io.Discard, st)
+		}
+	}()
+	for range 300 {
+		var sts []*Stream
+		var wg sync.WaitGroup
+		for range 4 {
+			st, err := c.Open(t.Context())
+			if err != nil {
+				t.Fatal("session died:", err, s.Err())
+			}
+			sts = append(sts, st)
+			wg.Go(func() {
+				for buf := make([]byte, 100); ; {
+					if _, err := st.Write(buf); err != nil {
+						return
+					}
+				}
+			})
+		}
+		for _, st := range sts {
+			st.CloseWrite()
+		}
+		wg.Wait()
+	}
+	if s.Err() != nil || c.Err() != nil {
+		t.Fatal("session died:", c.Err(), s.Err())
+	}
+}
+
+// A window grant past what an int holds on any platform ends the session.
+func TestWindowOverflow(t *testing.T) {
+	c, _ := pair(t)
+	st, err := c.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.grant(math.MaxInt32 - InitialWindow); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.grant(1); err == nil {
+		t.Fatal("window grew past the largest int32")
 	}
 }

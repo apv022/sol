@@ -340,3 +340,27 @@ func TestAgentAllows(t *testing.T) {
 		t.Error("person limits")
 	}
 }
+
+// A list older than mine is out of date, not a removal, even when it is from before I joined.
+func TestAdoptOldListIsNotARemoval(t *testing.T) {
+	now := time.Now()
+	a, err := Create(t.TempDir(), "A", "laptop", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := mustBundle(t, a)
+	phone, err := NewDevice(t.TempDir(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dl, err := a.AddDevice(phone.DeviceKey(), phone.PairKey(), "phone", 0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.Adopt(before.Person, dl); err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.Adopt(before.Person, before.Devices); err == nil || errors.Is(err, ErrNotInList) {
+		t.Fatalf("an old list: %v", err)
+	}
+}

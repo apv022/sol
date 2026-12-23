@@ -384,7 +384,7 @@ final class WifiDirect {
     private void askPermission() {
         NotificationManager nm = svc.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Nearby", NotificationManager.IMPORTANCE_DEFAULT));
-        Intent open = new Intent(svc, MainActivity.class).putExtra(MainActivity.EXTRA_WIFI_DIRECT_ASK, true)
+        Intent open = MainActivity.own(svc).putExtra(MainActivity.EXTRA_WIFI_DIRECT_ASK, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent pi = PendingIntent.getActivity(svc, 3, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(NOTE_PERMISSION, new Notification.Builder(svc, CHANNEL)

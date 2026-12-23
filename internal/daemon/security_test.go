@@ -146,6 +146,23 @@ func TestCannotShareOwnPort(t *testing.T) {
 	if _, err := d.ports.AddService(Service{Name: "sol", Port: d.UIPort()}); err == nil {
 		t.Fatal("shared Sol's own UI port")
 	}
+	// The app API other Android apps use, and the Solnet proxy.
+	api, err := d.externalAPIURL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(api)
+	port, _ := strconv.Atoi(u.Port())
+	if _, err := d.ports.AddService(Service{Name: "api", Port: port}); err == nil {
+		t.Fatal("shared the external app API's port")
+	}
+	d.proxyPort.Store(1080)
+	if _, err := d.ports.AddService(Service{Name: "proxy", Port: 1080}); err == nil {
+		t.Fatal("shared the Solnet proxy's port")
+	}
+	if d.apiPort(1080) {
+		t.Fatal("the proxy cannot keep its own port")
+	}
 	if _, err := d.ports.AddService(Service{Name: "web", Port: 1}); err != nil {
 		t.Fatal(err)
 	}

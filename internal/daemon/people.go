@@ -241,13 +241,27 @@ func (d *Daemon) Unpair(ctx context.Context, id string) error {
 	return d.dropContact(pub)
 }
 
-// dropContact forgets a contact here: the contact record, sessions and redials, tunnels and
-// service shares, the local petname.
+// dropContact removes a contact: what we share with each other and the contact record, on all
+// my devices, then everything this device keeps about them.
 func (d *Daemon) dropContact(pub []byte) error {
-	id := identity.ID(pub)
+	if err := d.Shares.Drop(identity.ID(pub)); err != nil {
+		return err
+	}
 	if err := d.Contacts.RemoveContact(pub); err != nil {
 		return err
 	}
+	d.forgetPerson(pub)
+	return nil
+}
+
+// forgetPerson drops what this device keeps about someone who is no contact any more: sessions
+// and redials, tunnels and service shares, the local petname, their certificate, device list and
+// addresses. It runs here when I remove them, and on my other devices when that arrives.
+func (d *Daemon) forgetPerson(pub []byte) {
+	if d.Contacts.IsContact(pub) {
+		return // added again meanwhile
+	}
+	id := identity.ID(pub)
 	seen := []string{id}
 	if _, dl, ok := d.Cache.Latest(pub); ok {
 		for _, dv := range dl.Devices {
@@ -264,8 +278,11 @@ func (d *Daemon) dropContact(pub []byte) error {
 	d.ports.forget(id)
 	d.Sessions.ForgetProfile(pub)
 	_ = d.pets.set(id, "")
+	d.Cache.Forget(pub)
+	if err := d.peers.forget(pub); err != nil {
+		d.log.Warn("could not forget a removed contact's addresses", "err", err)
+	}
 	d.emit(EvPerson, removed("id", id))
-	return nil
 }
 
 // peerUnpair serves POST /p/unpair: a contact unpaired me, so I drop them too.

@@ -426,7 +426,7 @@ func (r *Replicator) pullOnce(ctx context.Context, s *session.Session) (live boo
 			if self {
 				continue
 			}
-			if owner, _, _, err := feeds.ParseAddress(m.Feed); err != nil || owner != pid {
+			if !announceable(pid, m) {
 				continue
 			}
 			if m.Readable {
@@ -482,6 +482,16 @@ func (r *Replicator) pullOnce(ctx context.Context, s *session.Session) (live boo
 		return live, err
 	}
 	return live, io.EOF
+}
+
+// announceable reports whether a contact may announce m: a feed of an app of theirs, shared in a
+// way this build knows.
+func announceable(pid string, m Message) bool {
+	owner, app, _, err := feeds.ParseAddress(m.Feed)
+	if err != nil || owner != pid || app == feeds.InternalApp {
+		return false
+	}
+	return !m.Readable || m.Mode == feeds.ModeRead || m.Mode == feeds.ModeWrite || m.Mode == feeds.ModeCoauthor
 }
 
 // setIncoming records what the contact pid announced as readable to me,

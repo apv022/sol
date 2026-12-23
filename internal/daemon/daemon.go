@@ -376,6 +376,7 @@ type Daemon struct {
 	browser    *browserAuth
 	pets       *petnames
 	ports      *portShare
+	proxyPort  atomic.Int64    // the Solnet proxy's configured port on loopback, 0 when off
 	onions     *publicOnions   // public onion services (onions.go)
 	chans      *chanState      // app channels: hosting, following, installing (channels.go)
 	near       *nearby.Service // LAN discovery (nearby.go)
@@ -501,6 +502,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	}
 	d.finishUpgradeFeeds() // my old app data, before any app reads its feeds
 	d.Contacts = feeds.NewContacts(d.Store)
+	d.peers.dropStrangers(kr, d.Cache, d.Contacts)
 	if d.Shares, err = feeds.NewShares(d.Store, d.Contacts); err != nil {
 		return nil, err
 	}
@@ -577,6 +579,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	}
 	peerMux.HandleFunc(pairedAppUIPath, d.servePairedAppUI)
 	peerMux.Handle("/p/", d.API.PeerHandler())
+	d.notePrivacy()
 	if err := d.startNet(); err != nil {
 		return nil, err
 	}
@@ -619,13 +622,13 @@ func Start(o Options) (_ *Daemon, err error) {
 		d.Host.Start(d.ctx)
 	}
 	d.menuChanged()
-	d.notePrivacy()
 	d.watchThemes()
 	if d.cfg.Files != "" {
 		d.folder.get(d.cfg.Files, d.ctx, &d.wg) // measure once now; status refreshes it lazily
 	}
 	d.watchNetwork()
 	d.watchContacts()
+	d.privacyChanged() // what arrived since notePrivacy, before anyone watched
 	d.watchAccess()
 	d.chans.start()
 	d.finishUpgradeProfile()

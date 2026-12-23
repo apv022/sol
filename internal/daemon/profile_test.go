@@ -98,7 +98,7 @@ func TestProfileAdminAndActions(t *testing.T) {
 	webp := []byte("RIFF\x00\x00\x00\x00WEBPVP8 x")
 	_ = os.WriteFile(file, webp, 0o600)
 	args, _ = json.Marshal(map[string]string{"path": file})
-	if out, err := call("sol.profile.avatar", string(args), true); err != nil || !strings.Contains(string(out), identity.AvatarHash(webp)) || d.Me().AvatarHash != identity.AvatarHash(jpeg) {
+	if out, err := call("sol.profile.avatar", string(args), true); err != nil || !strings.Contains(string(out), file) || strings.Contains(string(out), "sha256:") || d.Me().AvatarHash != identity.AvatarHash(jpeg) {
 		t.Fatalf("dry run: %s %v", out, err)
 	}
 	if _, err := call("sol.profile.avatar", string(args), false); err != nil || d.Me().AvatarHash != identity.AvatarHash(webp) {

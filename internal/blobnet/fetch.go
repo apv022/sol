@@ -178,6 +178,13 @@ func (j *job) discover(ctx context.Context) []*source {
 	return out
 }
 
+// parseSize reads the size a device claims for a blob: it decides how much this device sets
+// aside, so an impossible one is refused.
+func parseSize(s string) (int64, bool) {
+	n, err := strconv.ParseInt(s, 10, 64)
+	return n, err == nil && n >= 0 && n <= blob.MaxSize
+}
+
 // head asks one device what it holds of the blob; nil if it has nothing or
 // refuses.
 func head(ctx context.Context, sess *session.Session, hash string) *source {
@@ -195,8 +202,8 @@ func head(ctx context.Context, sess *session.Session, hash string) *source {
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
-	size, err := strconv.ParseInt(resp.Header.Get(HeaderSize), 10, 64)
-	if err != nil || size < 0 {
+	size, ok := parseSize(resp.Header.Get(HeaderSize))
+	if !ok {
 		return nil
 	}
 	src := &source{sess: sess, id: identity.ID(sess.Peer().Device), size: size,

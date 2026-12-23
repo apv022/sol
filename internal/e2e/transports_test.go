@@ -369,6 +369,9 @@ func TestAnonymousContact(t *testing.T) {
 	eventually(t, "Bob anonymous on both of Alice's devices", func() bool {
 		return laptop.Contacts.Anonymous(bobID) && phone.Contacts.Anonymous(bobID)
 	})
+	if dl := heldList(t, laptop, bob.PersonID()); !dl.IsRedacted() {
+		t.Fatalf("redeeming the link showed Bob's device list with its %d names", len(dl.Devices))
+	}
 	waitSession(t, bob, laptop)
 	waitSession(t, bob, phone) // the phone learned Bob from the laptop and dials him over Tor
 	waitSession(t, phone, bob)

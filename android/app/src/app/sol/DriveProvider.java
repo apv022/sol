@@ -234,6 +234,9 @@ public class DriveProvider extends DocumentsProvider {
             if (!mode.equals("r") && !DriveListing.canWrite(e)) throw new FileNotFoundException(id + " is read only");
             if (files("files.keep", args("path", rel, "keep", true)) == null || !f.isFile())
                 throw new FileNotFoundException(id + ": could not download it (is the device that has it online?)");
+        } else if (!mode.equals("r")) {
+            DriveListing.Entry e = remoteStat(rel); // a contact's file shared with me to read
+            if (e != null && !DriveListing.canWrite(e)) throw new FileNotFoundException(id + " is read only");
         }
         int m = ParcelFileDescriptor.parseMode(mode);
         ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f, m);

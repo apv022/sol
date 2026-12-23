@@ -302,10 +302,15 @@ func (ps *portShare) checkService(s *Service) error {
 	return nil
 }
 
-// ownPort reports whether port is one Sol itself serves on loopback: the UI, or the app API
-// when it is on TCP.
+// ownPort reports whether port is one Sol itself serves on loopback: the UI, the app API when
+// it is on TCP, or the Solnet proxy.
 func (d *Daemon) ownPort(port int) bool {
-	if port == d.UIPort() {
+	return d.apiPort(port) || port != 0 && int64(port) == d.proxyPort.Load()
+}
+
+// apiPort reports whether port is the UI's or the app API's.
+func (d *Daemon) apiPort(port int) bool {
+	if port == d.UIPort() || port != 0 && int64(port) == d.ext.port.Load() {
 		return true
 	}
 	if u, err := url.Parse(d.apiURL); err == nil && u.Scheme == "http" && u.Port() == strconv.Itoa(port) {

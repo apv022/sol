@@ -76,8 +76,18 @@ func ParseRef(ref string) (string, bool) {
 // Ref returns the blob name of a hex digest: "sha256:" + hex.
 func Ref(hash string) string { return RefPrefix + hash }
 
+// MaxSize is the largest blob a peer may claim to have: 16 TiB, whose range
+// map is still small.
+const MaxSize = 1 << 44
+
 // Chunks returns how many ChunkSize ranges a blob of size bytes has.
-func Chunks(size int64) int { return int((size + ChunkSize - 1) / ChunkSize) }
+func Chunks(size int64) int {
+	n := size / ChunkSize
+	if size%ChunkSize > 0 {
+		n++
+	}
+	return int(max(0, n))
+}
 
 // ChunkRange returns the offset and length of range i of a blob of size
 // bytes.

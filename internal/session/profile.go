@@ -226,12 +226,28 @@ func (p *Profiles) has(h string) bool {
 
 // putAvatar checks and stores a picture and returns its hash.
 func (p *Profiles) putAvatar(b []byte) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.putAvatarLocked(b)
+}
+
+// putNamed stores a fetched picture (its hash is h) unless no profile names it any more: the
+// person changed it, or was forgotten, while it was on its way.
+func (p *Profiles) putNamed(h string, b []byte) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.namedLocked(h) {
+		return false, nil
+	}
+	_, err := p.putAvatarLocked(b)
+	return err == nil, err
+}
+
+func (p *Profiles) putAvatarLocked(b []byte) (string, error) {
 	if _, err := identity.AvatarType(b); err != nil {
 		return "", err
 	}
 	h := identity.AvatarHash(b)
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.dir == "" {
 		p.avatars[h] = bytes.Clone(b)
 		return h, nil
@@ -867,7 +883,7 @@ func (m *Manager) fetchAvatar(s *Session, person identity.Ref, h string) {
 		m.log.Debug("a fetched picture does not match its hash", "peer", short(s.peer.Device))
 		return
 	}
-	if _, err := m.profiles.putAvatar(b); err != nil {
+	if ok, err := m.profiles.putNamed(h, b); err != nil || !ok {
 		return
 	}
 	if m.cfg.OnProfile != nil {

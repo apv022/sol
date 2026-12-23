@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apv022/sol/internal/fsutil"
@@ -40,9 +41,10 @@ type ExternalApp struct {
 
 // extAPI is the loopback listener external apps reach the app API on.
 type extAPI struct {
-	mu  sync.Mutex
-	url string // "http://127.0.0.1:PORT" once serving
-	srv *http.Server
+	mu   sync.Mutex
+	url  string // "http://127.0.0.1:PORT" once serving
+	srv  *http.Server
+	port atomic.Int64 // of url, 0 until it serves
 }
 
 // externalAPIURL starts the external API listener if it is not running and returns its URL.
@@ -79,6 +81,7 @@ func (d *Daemon) externalAPIURL() (string, error) {
 		api.ServeHTTP(w, r)
 	})}
 	go func() { _ = d.ext.srv.Serve(ln) }()
+	d.ext.port.Store(int64(ln.Addr().(*net.TCPAddr).Port))
 	d.ext.url = "http://" + ln.Addr().String()
 	return d.ext.url, nil
 }

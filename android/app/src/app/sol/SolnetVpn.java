@@ -296,6 +296,12 @@ public final class SolnetVpn extends VpnService {
         if (keep || ((wanted(c) || exitWanted(c)) && VpnService.prepare(c) == null)) sync(c);
     }
 
+    /** Removing Sol: lets go of any VPN, the exit's too, and ends the service. */
+    static void drop(Context c) {
+        synchronized (LOCK) { teardown(); }
+        c.stopService(new Intent(c, SolnetVpn.class));
+    }
+
     /** Asks this service to reconcile with the node's wish. */
     static void sync(Context c) {
         try {

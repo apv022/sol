@@ -269,7 +269,7 @@ func (d *Daemon) setSolnet(on *bool, proxy *int, system *bool, dry bool) (any, e
 	if proxy != nil && (*proxy < 0 || *proxy > 65535) {
 		return nil, sol.Errorf("bad_request", "proxy must be a port (1-65535), or 0 for off")
 	}
-	if proxy != nil && *proxy != 0 && d.ownPort(*proxy) {
+	if proxy != nil && *proxy != 0 && d.apiPort(*proxy) {
 		return nil, sol.Errorf("bad_request", "that port is Sol's own")
 	}
 	if dry {
@@ -527,6 +527,7 @@ func (sn *solnetNet) close() {
 	}
 	sn.mu.Lock()
 	sn.closed = true
+	sn.d.proxyPort.Store(0)
 	if sn.proxy != nil {
 		sn.proxy.Close()
 		sn.proxy = nil
@@ -789,6 +790,7 @@ func (sn *solnetNet) syncProxy(port int) {
 		sn.proxy = nil
 	}
 	sn.proxyPort, sn.proxyErr = port, ""
+	sn.d.proxyPort.Store(int64(port))
 	if port == 0 {
 		return
 	}

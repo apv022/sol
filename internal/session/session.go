@@ -1154,7 +1154,7 @@ func (m *Manager) Pair(ctx context.Context, l pairing.Link) (*Session, error) {
 	rec := l.Endpoints
 	if l.Anonymous {
 		rec = onlyAnonymous(rec)
-		b, err := m.kr.AnonymousBundle()
+		b, _, err := m.kr.ContactBundle(true, false) // as every later handshake with them shows it
 		if err != nil {
 			return nil, err
 		}
