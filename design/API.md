@@ -180,7 +180,7 @@ Server-sent events. Event types:
 Photos with the actions and feeds scopes may opt into `files=1`. A `files` event
 with data `{}` invalidates its listing when the owner's Files tree changes. No
 path, feed contents or permissions are passed. Reload through Files actions.
-Other subscriptions are unchanged.
+Unauthorized Files subscriptions return `forbidden` before the stream opens.
 
 Every event has an `id`; reconnecting with `Last-Event-ID` resumes without gaps. **There is no
 polling anywhere in Sol.**

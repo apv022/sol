@@ -227,15 +227,19 @@ func (s *Server) visible(r rec, f sub) bool {
 
 // filesNotice is a listing invalidation only. Never pass the Files entry
 // through to Photos or subscribe it to another person's activity.
-func filesNotice(q req, owner string, ev rec) bool {
-	return q.app == "photos" && q.has("actions") && q.has("feeds") &&
-		owner != "" && ev.kind == sol.EventEntry && ev.app == "files" &&
+func filesNotice(owner string, ev rec) bool {
+	return owner != "" && ev.kind == sol.EventEntry && ev.app == "files" &&
 		ev.entry.Feed == sol.Address(owner, "files", "tree")
 }
 
 // eventStream serves GET /v1/events as text/event-stream.
 func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any, error) {
 	v := r.URL.Query()
+	themeOnly := v.Get("theme") == "1"
+	watchFiles := !themeOnly && v.Get("files") == "1"
+	if watchFiles && (q.app != "photos" || !q.has("actions") || !q.has("feeds")) {
+		return nil, sol.Errorf("forbidden", "Files notices require Photos with actions and feeds")
+	}
 	f := sub{q: q, feeds: map[string]bool{}, people: v.Get("people") == "1", inbox: v.Get("inbox") == "1"}
 	if f.people && !q.has("people") || f.inbox && !q.has("inbox") {
 		return nil, sol.Errorf("forbidden", "the app's manifest lacks the scope for these events")
@@ -261,8 +265,6 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
 	fmt.Fprint(w, ": ok\n\n")
-	themeOnly := v.Get("theme") == "1"
-	watchFiles := !themeOnly && v.Get("files") == "1"
 	var owner string
 	if watchFiles {
 		owner, _ = s.me()
@@ -282,7 +284,7 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 			default:
 			}
 			cur = ev.n
-			if watchFiles && filesNotice(q, owner, ev) {
+			if watchFiles && filesNotice(owner, ev) {
 				if _, err := fmt.Fprintf(w, "id: %s\nevent: files\ndata: {}\n\n", s.events.id(ev.n)); err != nil {
 					return nil, done
 				}

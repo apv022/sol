@@ -9,7 +9,7 @@
 
 ## Screenshot dates and live Photos
 
-- [x] Preserve Android screenshot wall time when MediaStore and EXIF have no capture. Repair recognized backed-up screenshots from selected albums by hash without rewriting files. Notify Photos of owner tree changes without exposing Files entries.
+- [x] Preserve Android screenshot wall time when MediaStore and EXIF have no capture. Repair recognized backed-up screenshots from selected albums by hash without rewriting files. Notify Photos of owner tree changes without exposing Files entries. Reject unauthorized Files subscriptions before opening a stream.
 
 ## Ares updates from the phone's Settings (2026-12-23, shipped in v0.3.32)
 
