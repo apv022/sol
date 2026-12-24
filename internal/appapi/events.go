@@ -225,6 +225,14 @@ func (s *Server) visible(r rec, f sub) bool {
 	return false
 }
 
+// filesNotice is a listing invalidation only. Never pass the Files entry
+// through to Photos or subscribe it to another person's activity.
+func filesNotice(q req, owner string, ev rec) bool {
+	return q.app == "photos" && q.has("actions") && q.has("feeds") &&
+		owner != "" && ev.kind == sol.EventEntry && ev.app == "files" &&
+		ev.entry.Feed == sol.Address(owner, "files", "tree")
+}
+
 // eventStream serves GET /v1/events as text/event-stream.
 func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any, error) {
 	v := r.URL.Query()
@@ -254,6 +262,11 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 	rc := http.NewResponseController(w)
 	fmt.Fprint(w, ": ok\n\n")
 	themeOnly := v.Get("theme") == "1"
+	watchFiles := !themeOnly && v.Get("files") == "1"
+	var owner string
+	if watchFiles {
+		owner, _ = s.me()
+	}
 	if themeOnly && s.cfg.Appearance != nil {
 		fmt.Fprintf(w, "event: theme\ndata: %s\n\n", s.cfg.Appearance())
 	}
@@ -269,6 +282,12 @@ func (s *Server) eventStream(q req, w http.ResponseWriter, r *http.Request) (any
 			default:
 			}
 			cur = ev.n
+			if watchFiles && filesNotice(q, owner, ev) {
+				if _, err := fmt.Fprintf(w, "id: %s\nevent: files\ndata: {}\n\n", s.events.id(ev.n)); err != nil {
+					return nil, done
+				}
+				continue
+			}
 			if themeOnly && ev.kind != "theme" || !s.visible(ev, f) {
 				continue
 			}

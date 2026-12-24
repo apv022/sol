@@ -30,6 +30,20 @@ public class PhotoPolicyTest {
             || !PhotoPolicy.exif("2018:06:09 07:35:21",null).equals("2018-06-09T07:35:21.000")
             || !PhotoPolicy.exif("2018:02:30 00:00:00",null).isEmpty() || !PhotoPolicy.captured(0).isEmpty())
             throw new AssertionError("capture time");
+        String midnight="2026-12-23T00:01:02.000";
+        for (String name : new String[]{"Screenshot_20261223-000102.png","Screenshot_20261223_000102_Chrome.jpg",
+                "screenshot_2026-12-23-00-01-02-123_com.example.png"}) {
+            String capture=PhotoPolicy.capture(PhotoPolicy.captured(0),name);
+            String ext=name.substring(name.lastIndexOf('.'));
+            if (!midnight.equals(capture) || !date.equals(PhotoPolicy.capture(date,name))
+                || !PhotoPolicy.sourceKey("ok:1",0,name).equals("shot1:ok:1")
+                || !PhotoPolicy.sourceKey("ok:1",1528554921000L,name).equals("source:ok:1")
+                || !PhotoPolicy.path(capture,name,a,0).equals("Photos/2026-12-23T00-01-02.000--"+a.substring(7)+ext))
+                throw new AssertionError(name);
+        }
+        for (String name : new String[]{"Screenshot_20260229-010101.png","Screenshot_20261223-240000.png",
+                "Screenshot_20261223-0001023.png","IMG_20261223_000102.jpg","Undated--a.png"})
+            if (!PhotoPolicy.screenshot(name).isEmpty()) throw new AssertionError(name);
         String path=PhotoPolicy.path(date,"sample.JPG",a,0);
         if(!path.equals("Photos/2018-06-09T14-35-21.000Z--"+a.substring(7)+".jpg")
             || path.equals(PhotoPolicy.path(date,"sample.jpg",b,0))

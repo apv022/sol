@@ -67,6 +67,34 @@ final class PhotoPolicy {
         } catch (java.time.DateTimeException badDate) { return ""; }
     }
 
+    // Android screenshots often have neither DATE_TAKEN nor EXIF. Preserve
+    // their local clock before the backup replaces the name with a hash.
+    private static final java.util.regex.Pattern SHOT = java.util.regex.Pattern.compile(
+        "(?i)^Screenshot_(?:([0-9]{8})[-_]([0-9]{6})|([0-9]{4}-[0-9]{2}-[0-9]{2})[-_]([0-9]{2}-[0-9]{2}-[0-9]{2}))(?=[^0-9]|$)");
+    private static final DateTimeFormatter SHOT_TIME = DateTimeFormatter
+        .ofPattern("uuuuMMddHHmmss",Locale.ROOT).withResolverStyle(java.time.format.ResolverStyle.STRICT);
+
+    static String screenshot(String name) {
+        if (name==null) return "";
+        java.util.regex.Matcher m=SHOT.matcher(name);
+        if (!m.find()) return "";
+        String digits=m.group(1)!=null ? m.group(1)+m.group(2) : (m.group(3)+m.group(4)).replace("-","");
+        try {
+            java.time.LocalDateTime dt=java.time.LocalDateTime.parse(digits,SHOT_TIME);
+            if (dt.getYear()<1990 || dt.getYear()>2100) return "";
+            return dt.format(DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS",Locale.ROOT));
+        } catch (java.time.DateTimeException invalid) { return ""; }
+    }
+
+    static String capture(String metadata, String name) {
+        return metadata.isEmpty() ? screenshot(name) : metadata;
+    }
+
+    static String sourceKey(String receipt, long taken, String name) {
+        boolean repair=taken<=0 && !screenshot(name).isEmpty();
+        return (repair ? "shot1:" : "source:")+receipt;
+    }
+
     static String captured(long millis) {
         if (millis <= 0 || millis > 253402300799999L) return "";
         return DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT)

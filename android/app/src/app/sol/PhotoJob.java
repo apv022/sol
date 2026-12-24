@@ -182,7 +182,7 @@ public final class PhotoJob extends JobService {
                 try {
                     backup(job,keys,rows,known,legacy);
                     if (!allowed(job,keys)) return;
-                    if (!p.edit().putBoolean(id,true).putBoolean("source:"+id,true)
+                    if (!p.edit().putBoolean(id,true).putBoolean(sourceKey(rows),true)
                         .putInt("queued",--queued).putInt("done",p.getInt("done",0)+(legacy?0:1)).commit())
                         throw new IOException();
                 } catch (SharedDestination ex) {
@@ -197,7 +197,13 @@ public final class PhotoJob extends JobService {
 
     private static boolean pending(Cursor r, SharedPreferences p, Set<String> keys) {
         return PhotoPolicy.selected(keys,PhotoMedia.album(r)) && PhotoPolicy.accepts(r.getString(1),r.getString(2))
-            && !p.contains("source:"+receipt(r));
+            && !p.contains(sourceKey(r));
+    }
+
+    // Revisit only recognizable, potentially undated screenshots once. The
+    // original ok: receipt still forces metadata-only repair by exact hash.
+    private static String sourceKey(Cursor r) {
+        return PhotoPolicy.sourceKey(receipt(r),r.getLong(7),r.getString(1));
     }
 
     private static String receipt(Cursor r) {
@@ -243,7 +249,7 @@ public final class PhotoJob extends JobService {
         String path=known.get(hash);
         // Legacy receipts never trigger another upload, even if the user deleted the backup.
         if (legacy && path==null) return;
-        String capture=PhotoMedia.capture(this,row,doc);
+        String capture=PhotoPolicy.capture(PhotoMedia.capture(this,row,doc),name);
         if (path==null) {
             path=PhotoPolicy.path(capture,name,hash,0);
             checkDestination(path);

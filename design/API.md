@@ -177,6 +177,11 @@ Server-sent events. Event types:
 | `person` | a contact changed (online, devices, shares) |
 | `inbox` | an Inbox item for this app changed |
 
+Photos with the actions and feeds scopes may opt into `files=1`. A `files` event
+with data `{}` invalidates its listing when the owner's Files tree changes. No
+path, feed contents or permissions are passed. Reload through Files actions.
+Other subscriptions are unchanged.
+
 Every event has an `id`; reconnecting with `Last-Event-ID` resumes without gaps. **There is no
 polling anywhere in Sol.**
 
