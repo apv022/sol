@@ -37,6 +37,31 @@ public class Upgrade extends Instrumentation {
         throw new AssertionError("Expected recorder phase " + expected);
     }
 
+    // Render the installed launcher activity icon with Android's own mask.
+    // Home uses a 256 square, a radius-16 dot and a radius-82 ring, width 12.
+    private String launcherMark(Intent launch) throws Exception {
+        android.graphics.drawable.Drawable icon = activity.getPackageManager().getActivityIcon(launch);
+        android.graphics.Bitmap pixels = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888);
+        icon.setBounds(0, 0, 256, 256);
+        icon.draw(new android.graphics.Canvas(pixels));
+        StringBuilder preview = new StringBuilder();
+        for (int y = 0; y < 256; y++) {
+            if (y % 8 == 4) preview.append('\n');
+            for (int x = 0; x < 256; x++) {
+                double radius = Math.hypot(x - 127.5, y - 127.5);
+                int color = pixels.getPixel(x, y);
+                boolean gold = android.graphics.Color.red(color) > 150;
+                if (x % 8 == 4 && y % 8 == 4) preview.append(gold ? '#' : '.');
+                // Ignore the outer mask and antialiasing at each edge.
+                if (radius > 104 || Math.abs(radius - 16) < 2 || Math.abs(radius - 76) < 2
+                        || Math.abs(radius - 88) < 2) continue;
+                if (gold != (radius < 16 || (radius > 76 && radius < 88)))
+                    throw new AssertionError("Launcher mark at " + x + "," + y);
+            }
+        }
+        return preview.toString();
+    }
+
     private void take(Intent launch) throws Exception {
         // Service lifecycle only. The page capability and consent gates have independent tests.
         String mic = android.Manifest.permission.RECORD_AUDIO;
@@ -59,6 +84,7 @@ public class Upgrade extends Instrumentation {
         if (!id.equals(done.getString("id")) || done.getLong("duration") < 4000 || done.getLong("bytes") <= 0)
             throw new AssertionError("Recording lost");
         Bundle out = new Bundle();
+        out.putString("launcher", launcherMark(launch));
         out.putString("take", "returned with " + done.getLong("duration") + "ms");
         finish(Activity.RESULT_OK, out);
     }

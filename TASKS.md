@@ -1,4 +1,8 @@
 # TASKS.md
+## Android Sol mark
+
+- [x] Match the launcher and notification geometry to the Home favicon. Check the installed launcher drawable during the disposable Android upgrade.
+
 ## Files sorting
 
 - [x] Bundle Files c7859b493290 alongside Photos 02a7b8c38bd5. Folders and search remember the browser’s name, modified date or size order without writing to the drive.
