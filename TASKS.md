@@ -1,4 +1,8 @@
 # TASKS.md
+## Files sorting
+
+- [x] Bundle Files c7859b493290 alongside Photos 02a7b8c38bd5. Folders and search remember the browser’s name, modified date or size order without writing to the drive.
+
 ## Screenshot dates and live Photos
 
 - [x] Preserve Android screenshot wall time when MediaStore and EXIF have no capture. Repair recognized backed-up screenshots from selected albums by hash without rewriting files. Notify Photos of owner tree changes without exposing Files entries.

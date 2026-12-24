@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/apv022/sol-calendar v0.0.0-20261220014257-84a55a0dd184
-	github.com/apv022/sol-files v0.0.0-20261223051800-328a910ab133
+	github.com/apv022/sol-files v0.0.0-20261224015439-c7859b493290
 	github.com/apv022/sol-notes v0.0.0-20261219221900-6ade43612eac
 	github.com/apv022/sol-photos v0.0.0-20261224012603-02a7b8c38bd5
 	github.com/apv022/sol-tasks v0.0.0-20261220014250-e2abb7556578
