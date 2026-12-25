@@ -82,7 +82,7 @@ export function instanceControls(a) {
   const offer = a.offer;
   return html`<section class="section" data-instance="${a.id}"><h3>${a.name}</h3>
     ${a.choices.length > 1 || !a.device ? html`<p>Each location has separate data. Choose where to open this app.</p>
-      ${a.choices.map(c => html`<button data-act="choose-instance" data-app="${a.id}" data-device="${c.device}" aria-pressed="${a.device === c.device}">${c.location} · ${c.status || 'Local'} · ${c.device.slice(0,8)}</button>`)}` : ''}
+      ${a.choices.map(c => html`<button data-act="choose-instance" data-app="${a.id}" data-device="${c.device}" aria-pressed="${a.device === c.device}">${c.location} · ${c.status || 'Local'}</button>`)}` : ''}
     <p role="status">${a.version || ''} ${a.status || ''} ${a.progress || ''}</p>
     ${a.device && a.url ? html`<a class="btn" data-location="${a.device || ''}" data-instance-id="${a.id}" href="${a.url}">Open</a>` : ''}
     ${a.device && a.url && a.fallback ? html`<a class="btn" href="${a.fallback}">Open without DNS</a>` : ''}
@@ -90,4 +90,69 @@ export function instanceControls(a) {
     ${offer && a.status === 'Online' ? html`<p>Version ${offer.to} briefly interrupts access.</p>
       <button data-act="update-instance" data-app="${a.id}" data-id="${a.device}" data-to="${offer.to}" data-from="${offer.from}" data-channel="${offer.channel}" data-seq="${offer.seq}">Update on ${a.location}</button>` : ''}
   </section>`;
+}
+
+// A shortcut is a browser display preference. Resolve it against the live
+// registration every time. A preferred instance or another host is never a substitute.
+export function readPins(value) {
+  try {
+    const pins = JSON.parse(value);
+    if (Array.isArray(pins)) {
+      const seen = new Set();
+      return pins.filter(p => {
+        if (!Array.isArray(p) || p.length !== 2 || !p.every(s => typeof s === 'string' && s.length > 0)) return false;
+        const key = JSON.stringify(p);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+  } catch { /* A damaged preference cannot supply a launch target. */ }
+  return [];
+}
+
+export function resolvePins(pins, groups, devices) {
+  return pins.map(([id, device]) => {
+    const app = groups.find(g => g.id === id)?.choices.find(a => a.device === device);
+    if (app) return app;
+    const location = device === 'local' ? 'This device' : devices.find(d => d.id === device)?.name || 'Paired device';
+    return {id, device, location, name: id, status: 'Unavailable'};
+  });
+}
+
+// Only a daemon-generated paired origin identifies a launcher shortcut.
+// DNS mode has a separate loopback fallback. The landing path may be non-root.
+export function shortcutHost(a) {
+  if (a.device === 'local' || a.status !== 'Online' || !a.url) return '';
+  const m = /^http:\/\/([a-z0-9-]+)\.([0-9a-f]{16})\.paired-app\.localhost:\d+\//.exec(a.fallback || a.url);
+  return m && m[1] === a.id ? m[2] : '';
+}
+
+export function pinActions(a, pinned, win = globalThis) {
+  const actions = [];
+  const kind = appOpenKind(a, win);
+  const available = kind !== 'none' && a.running !== false;
+  if (pinned) actions.push({act:'unpin', label:'Remove from Sol Home', icon:'minus'});
+  else if (available) actions.push({act:'pin', label:'Add to Sol Home', icon:'pin'});
+  if (available && kind === 'web' && (a.device === 'local' ? win.SolAndroid?.addToHomeScreen :
+    shortcutHost(a) && win.SolAndroid?.pinHostedApp)) {
+    actions.push({act:'phone-pin', label:'Add to Android home screen', icon:'phone'});
+  }
+  return actions;
+}
+
+export function registrationRow(a, pinned, win = globalThis) {
+  const kind = appOpenKind(a, win);
+  const available = kind !== 'none' && a.running !== false;
+  const status = a.status || (kind === 'native' || !a.url ? 'Android app' : a.running === false ? 'Stopped' : '');
+  const info = html`${appArt(a)}<span class="grow"><strong>${a.name}</strong>
+    <span class="row-sub wraps">${a.location}${status ? ' · ' + status : ''}${pinned ? ' · On Sol Home' : ''}</span></span>`;
+  return html`<div data-item class="registration" data-filter="${a.name} ${a.id} ${a.location} ${status}">
+    ${!available ? html`<span class="app-info" aria-disabled="true">${info}</span>` :
+        kind === 'native' ? html`<button type="button" class="app-info" data-act="open-native" data-id="${a.id}">${info}</button>` :
+        html`<a class="app-info" href="${a.url}" data-location="${a.device}" data-instance-id="${a.id}">${info}</a>`}
+    ${pinActions(a, pinned, win).length ? html`<button type="button" class="ghost" data-act="app-actions"
+      data-app="${a.id}" data-device="${a.device}" aria-haspopup="menu" aria-label="Actions for ${a.name} on ${a.location}">
+      <sol-icon name="more"></sol-icon></button>` : ''}
+  </div>`;
 }

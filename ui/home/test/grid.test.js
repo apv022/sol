@@ -134,3 +134,59 @@ test('native selection is keyed by app and device across both arrival orders', (
   const onlyServices = [{...a,services:[{name:'editor',port:3000,http:true},{name:'metrics',port:5000,http:true}]}];
   assert.equal(instances([],onlyServices,new Map(),() => null).length,0);
 });
+
+import { pinActions, readPins, registrationRow, resolvePins, shortcutHost } from '../grid.js';
+
+test('Sol Home keeps exact registrations across duplicate IDs, offline, removal and lost permission', () => {
+  const a = {id:'a', name:'Homelab', online:true}, b = {id:'b', name:'Studio', online:true};
+  const reader = {id:'reader', name:'Reader', running:true, url:'http://reader.0123456789abcdef.paired-app.localhost:7777/start'};
+  const other = {...reader, url:'http://reader.1111111111111111.paired-app.localhost:7777/start'};
+  const hosts = new Map([[a.id,{rows:[reader]}],[b.id,{rows:[other]}]]);
+  const pins = readPins(JSON.stringify([['reader','a'],['reader','b']]));
+  const devices = [b,a];
+  const home = () => resolvePins(pins, instances([],devices,hosts,() => b.id), devices);
+  assert.deepEqual(home().map(a => a.url), [reader.url, other.url]);
+  const el = document.createElement('div');
+  const phone = {SolAndroid:{pinHostedApp:()=>true}};
+  render(el,registrationRow(home()[0], false, phone));
+  assert.equal(el.querySelector('[data-act="app-actions"]').getAttribute('aria-label'),'Actions for Reader on Homelab');
+  assert.deepEqual(pinActions(home()[0],false,phone).map(p=>p.label),['Add to Sol Home','Add to Android home screen']);
+  assert.ok(!el.textContent.includes('0123456789abcdef'));
+  assert.equal(shortcutHost(home()[0]),'0123456789abcdef');
+  assert.equal(shortcutHost({...home()[0],url:'https://reader.example/',fallback:reader.url}),'0123456789abcdef');
+  assert.equal(shortcutHost({...home()[0],id:'different'}),'');
+  assert.equal(shortcutHost({...home()[0],url:'https://reader.example/'}),'');
+  const disabled = (status) => {
+    const [saved, live] = home();
+    assert.equal(saved.status,status);
+    assert.ok(!saved.url);
+    assert.equal(shortcutHost(saved),'');
+    assert.equal(live.url,other.url);
+    render(el,registrationRow(saved,true,phone));
+    assert.deepEqual(pinActions(saved,true,phone).map(p=>p.act),['unpin']);
+    assert.ok(!el.querySelector('a'));
+  };
+  a.online=false;
+  disabled('Offline');
+  a.online=true;
+  hosts.get(a.id).error='Not authorized';
+  disabled('Not authorized');
+  hosts.set(a.id,{rows:[]});
+  disabled('Unavailable');
+  devices.pop();
+  disabled('Unavailable');
+  assert.deepEqual(readPins('invalid'),[]);
+  assert.deepEqual(readPins('[null, ["app"], {"url":"https://invalid"}]'),[]);
+});
+
+test('browser and Android shortcuts use different actions and escape registration names', () => {
+  const el = document.createElement('div');
+  const local = {...files, device:'local', location:'This device', name:'<em>Files</em>'};
+  render(el,registrationRow(local,false,{}));
+  assert.ok(!el.querySelector('em'));
+  assert.deepEqual(pinActions(local,false,{}).map(p=>p.act),['pin']);
+  const phone = {SolAndroid:{addToHomeScreen:()=>true}};
+  assert.deepEqual(pinActions(local,true,phone).map(p=>p.act),['unpin','phone-pin']);
+  render(el,registrationRow({...local,running:false},false,{}));
+  assert.ok(!el.querySelector('button,a'));
+});

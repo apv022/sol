@@ -213,11 +213,11 @@ func TestSolAppAgainstRealDaemon(t *testing.T) {
 		t.Errorf("Storage widget %q %q", v, sub)
 	}
 	for _, want := range []string{"Files", "Notes", "Tasks", "Calendar"} {
-		if !anyHas(home.Apps, want) {
-			t.Errorf("app grid %v lacks %s", home.Apps, want)
+		if !anyHas(rep.Screens["apps"].Rows, want) {
+			t.Errorf("app directory %v lacks %s", rep.Screens["apps"].Rows, want)
 		}
 	}
-	if home.Empty != "" {
+	if home.Empty != "Choose shortcuts in Apps" || len(home.Apps) != 0 {
 		t.Errorf("home says %q", home.Empty)
 	}
 	if !anyHas(people.Rows, "Bob", "Online") { // the name, not the lowercase address label
