@@ -11,7 +11,31 @@
  import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
  import { websiteLinks, servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
  import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, dashboardWallpaper, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
-@@ -77,6 +78,7 @@
+@@ -25,6 +26,7 @@
+ const KEYS = ['status', 'people', 'devices', 'apps', 'services', 'onions', 'tunnels', 'inbox', 'theme', 'themes', 'backup', 'agents', 'wallpapers', 'notifications'];
+ const state = Object.fromEntries(KEYS.map((k) => [k, null]));
+ let locked = false;
++const freshKeys = new Set();
+ // A cached theme can belong to an earlier setting (or a different origin's session).
+ // The dashboard waits for this origin's authenticated theme reply before showing art.
+ let wallpaperReady = false;
+@@ -39,6 +41,7 @@
+ // Signed out: nothing of the person's stays behind in this browser or on the page.
+ function lock() {
+   locked = true;
++  freshKeys.clear();
+   pairedLaunchers.clear();
+   try {
+     for (const k of Object.keys(localStorage)) {
+@@ -66,6 +69,7 @@
+   try {
+     const v = await fetchers[key]();
+     if (locked || n !== loadSeq[key]) return; // a newer load of this key is on its way
++    freshKeys.add(key);
+     state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
+     if (key === 'theme') { wallpaperReady = !!v?.settings; applyTheme(); }
+     if (key === 'status') refreshSites(v?.solnet);
+@@ -77,6 +81,7 @@
          }
        }
        for (const d of list(v)) refreshPairedLauncher(d);
@@ -19,7 +43,7 @@
      }
      saveCache(); draw();
    } catch (e) { if (e.status !== 401) console.warn('load', key, e.message); }
-@@ -692,6 +694,7 @@
+@@ -692,6 +697,7 @@
  function settingsView() {
    const s = settings(), st = state.status || {};
    const bk = state.backup || {};
@@ -27,7 +51,7 @@
    const acc = accentChoice(s.accent, ACCENTS);
    const wp = wallpaperOf(s.wallpaper, state.wallpapers);
    const customs = list(state.wallpapers).filter((c) => /^[a-f0-9]{16}$/.test(c.id));
-@@ -723,10 +726,10 @@
+@@ -723,10 +729,10 @@
        ${customs.map((c, n) => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${c.setting}" aria-pressed="${wp.id === c.id}"><span class="wp" data-wallpaper="custom" data-var-wp-image="url(/wallpapers/${c.id})"></span>Mine ${n + 1}</button><button type="button" class="wp-del" data-act="del-wallpaper" data-id="${c.id}" aria-label="Delete this wallpaper">${ic('close')}</button></div>`)}</div>
        <div data-item><span class="grow">Add your own<span class="row-sub">PNG, JPEG or WebP, up to 15 MB</span></span><button type="button" class="tinted" data-act="add-wallpaper">${ic('plus')}Choose image</button></div></div></section>
      `, 'accent density compact comfortable corners glass light dark look colour background')}
@@ -41,7 +65,7 @@
      `, 'privacy remove revoke microphone files security ' + list(state.apps).filter(a => a.external).map(a => a.name || a.id).join(' ')) : ''}
      ${category('recovery', 'storage', 'Storage & data', 'Local storage, backup words and recovery', html`
      ${storageView(st.storage) ? html`<p>${storageView(st.storage).value} · ${storageView(st.storage).sub}</p>` : ''}
-@@ -787,6 +790,10 @@
+@@ -787,6 +793,10 @@
  let firstPaint = true;
  /** The installed apps that have a UI to open. */
 
@@ -52,7 +76,7 @@
  function homeView() {
    const now = new Date();
    const ppl = list(state.people), online = ppl.filter(isOnline), ds = list(state.devices);
-@@ -808,7 +815,7 @@
+@@ -808,7 +818,7 @@
      </div>
      <div class="home-cols">
        <section aria-label="Apps"><h2 class="home-apps">Shortcuts<a href="#/apps">Apps${ic('chevron')}</a></h2>
@@ -61,21 +85,21 @@
            html`<a class="home-empty glass" href="#/apps">${ic('plus')}Choose shortcuts in Apps</a>`}
          ${siteTiles()}</section>
        <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">${items.length > preview.length ? `See all (${items.length})` : 'See all'}</a></h2>${preview.length ? preview.map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
-@@ -852,6 +859,13 @@
+@@ -852,6 +862,13 @@
  function launcherApps() {
    return instances(state.apps, list(state.devices), pairedLaunchers, readLocation);
  }
-+function syncShortcuts() {
++function syncShortcuts(immediate = false) {
 +  if (window.SolAndroid?.syncHostedShortcuts && state.devices) {
 +    // Publish a single snapshot after discovery, avoiding a launcher rewrite per device.
-+    if (state.devices.some(d => !d.this && pairedLaunchers.get(d.id)?.error === 'Checking…')) return;
++    if (!immediate && state.devices.some(d => !d.this && pairedLaunchers.get(d.id)?.error === 'Checking…')) return;
 +    window.SolAndroid.syncHostedShortcuts(JSON.stringify(hostedShortcuts(state.devices, pairedLaunchers)));
 +  }
 +}
  async function refreshPairedLauncher(d) {
    if (d.this) return;
    const key = 'host.' + d.id;
-@@ -862,6 +876,7 @@
+@@ -862,6 +879,7 @@
    draw();
    if (!d.online) return;
    try {
@@ -83,7 +107,7 @@
      const fresh = await admin.hostedApps(d.id);
      if (pairedLaunchers.get(d.id) !== entry) return;
      entry.rows = list(fresh);
-@@ -875,6 +890,7 @@
+@@ -875,6 +893,7 @@
      }
      entry.error = e.code === 'forbidden' ? 'Not authorized' : 'Unavailable';
    }
@@ -91,35 +115,105 @@
    draw();
  }
  let hostApps = null;
-@@ -953,10 +969,15 @@
+@@ -942,24 +961,70 @@
+ }
+
+ function pinKey() {
+-  const local = list(state.devices).find(d => d.this);
+-  return local && 'sol.home.pins.' + local.id;
++  const me = state.status?.me;
++  if (!freshKeys.has('status') || !freshKeys.has('apps') || !freshKeys.has('devices') || !me?.person?.id || !me.device?.id) return '';
++  return 'sol.home.pins.' + me.person.id + '.' + me.device.id;
+ }
+ function pins() {
+-  try { return readPins(localStorage.getItem(pinKey())); } catch { return []; }
++  try {
++    const key = pinKey();
++    if (!key) return [];
++    const raw = JSON.parse(localStorage.getItem(key) || '[]');
++    return readPins(JSON.stringify(raw.map(id => typeof id === 'string' ? id.split(':').reverse() : id)));
++  } catch { return []; }
+ }
+ function appMenu(anchor) {
+   const {app, device} = anchor.dataset;
++  const scope = pinKey();
    const pinned = pins().some(([id, host]) => app === id && device === host);
    const [item] = resolvePins([[app, device]], launcherApps(), list(state.devices));
    const actions = pinActions(item, pinned);
 +  if (window.SolAndroid?.editShortcuts) actions.push({act:'edit', label:'Manage long-press shortcuts', icon:'list'});
    if (actions.length) showMenu(actions.map(action => ({
 -    ...action, onSelect: () => changePin(action.act, app, device),
-+    ...action, onSelect: () => action.act === 'edit' ? window.SolAndroid.editShortcuts() : changePin(action.act, app, device),
++    ...action, onSelect: () => action.act === 'edit' ? window.SolAndroid.editShortcuts() : changePin(action.act, app, device, scope),
    })), {anchor, placement:'bottom-end'});
  }
-+document.addEventListener('contextmenu', e => {
-+  const anchor = e.target.closest('.registration, .android-tile')?.querySelector('[data-act="app-actions"]');
-+  if (anchor && e.isTrusted) { e.preventDefault(); appMenu(anchor); }
+-function changePin(act, app, device) {
++// WebView versions differ in whether a long touch on a link emits contextmenu.
++// Cancel on scroll or multi-touch and suppress the release click after a hold.
++let hold, consumed;
++const optionsFor = target => target.closest('.android-tile, .registration')?.querySelector('[data-act="app-actions"]');
++function cancelHold() { clearTimeout(hold?.timer); hold = null; }
++document.addEventListener('pointerdown', e => {
++  cancelHold();
++  consumed = null;
++  const button = optionsFor(e.target);
++  if (!button || !e.isPrimary || e.pointerType !== 'touch') return;
++  hold = {x:e.clientX, y:e.clientY, timer:setTimeout(() => {
++    if (!button.isConnected) return;
++    consumed = button;
++    appMenu(button);
++  }, 550)};
 +});
- function changePin(act, app, device) {
++document.addEventListener('pointermove', e => {
++  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) cancelHold();
++});
++for (const type of ['pointerup','pointercancel','scroll']) document.addEventListener(type, cancelHold, true);
++document.addEventListener('click', e => {
++  // The release may land on the newly opened menu. A fresh
++  // pointerdown clears consumed, and keyboard clicks have zero detail.
++  if (consumed && e.detail) {
++    e.preventDefault();
++    e.stopImmediatePropagation();
++  }
++  consumed = null;
++}, true);
++document.addEventListener('contextmenu', e => {
++  const button = optionsFor(e.target);
++  if (!button) return;
++  e.preventDefault();
++  cancelHold();
++  if (button !== consumed) appMenu(button);
++  consumed = button;
++});
++
++function changePin(act, app, device, scope) {
    const key = pinKey();
-   if (!key || locked) return toast('Waiting for this device', {kind:'error'});
-@@ -968,7 +989,9 @@
+-  if (!key || locked) return toast('Waiting for this device', {kind:'error'});
++  if (!key || key !== scope || locked) return toast('Waiting for this device', {kind:'error'});
+   const choice = launcherApps().find(g => g.id === app)?.choices.find(c => c.device === device);
+   const same = ([id, host]) => id === app && host === device;
+   try {
+@@ -968,15 +1033,17 @@
        return;
      }
      if (act === 'phone-pin') {
 -      const host = shortcutHost(choice);
-+      syncShortcuts();
++      syncShortcuts(true);
 +      const host = hostedShortcuts(list(state.devices), pairedLaunchers)
 +        .find(a => a.id === app && a.host === pairedLaunchers.get(device)?.key)?.host;
        const ok = device === 'local' ? window.SolAndroid?.addToHomeScreen?.(app, choice.name) :
          host && window.SolAndroid?.pinHostedApp?.(app, host, choice.name + ' · ' + choice.location);
        if (!ok) toast('Could not request a phone shortcut', {kind:'error'});
-@@ -1124,7 +1147,8 @@
+       return;
+     }
+-    const next = readPins(localStorage.getItem(key)).filter(p => !same(p));
++    const next = pins().filter(p => !same(p));
+     if (act === 'pin') next.push([app, device]);
+-    localStorage.setItem(key, JSON.stringify(next));
++    localStorage.setItem(key, JSON.stringify(next.map(([id, host]) => host + ':' + id)));
+     draw();
+     toast(act === 'pin' ? 'Added to Sol Home' : 'Removed from Sol Home');
+   } catch { toast('Could not save the shortcut', {kind:'error'}); }
+@@ -1124,7 +1191,8 @@
    deny: (el) => act(() => admin.deny(el.dataset.id), 'Denied'),
    dismiss: (el) => act(() => admin.dismiss(el.dataset.id), 'Dismissed'),
    'clear-inbox': () => act(() => admin.clearInbox(), 'Cleared'),
@@ -129,7 +223,7 @@
    'rm-service': stopService,
    'close-tunnel': (el) => act(() => admin.closeTunnel(el.dataset.id), 'Closed'),
    'revoke-agent': (el) => confirmDialog({ title: `Revoke ${el.dataset.id}?`, text: 'Its key stops working right away.', action: 'Revoke', run: async () => { await admin.revokeAgent(el.dataset.id); await load('agents'); toast('Revoked'); } }),
-@@ -1455,7 +1479,25 @@
+@@ -1455,7 +1523,25 @@
    } catch { /* Missing split DNS, browser trust or support leaves localhost usable. */ }
    return false;
  }

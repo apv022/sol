@@ -22,13 +22,13 @@ Run `make check`, `make browser-test` and `make ui-e2e`. For the two-host fixtur
 
 ## Integration handoff
 
-The desktop code commit is `3c64cd08addae9e669a303d96277d0b5bf46fa6b` on base `692932d`. The [shared-file resolution](android-integration.patch) targets Android commit `ad38e426dd3c54771400f987bde3197926b6a86b`. Only use this resolution for those exact revisions. The patch requires the Android lane's embedded android.js and launcher changes. The desktop branch works independently with the existing bridge.
+The desktop code commit is `3c64cd08addae9e669a303d96277d0b5bf46fa6b` on base `692932d`. The [shared-file resolution](android-integration.patch) targets Android commit `af9ea29b13995687ca85cffce22af3be00691a86`. Only use this resolution for those exact revisions. The patch requires the Android lane's embedded android.js and launcher changes. The desktop branch works independently with the existing bridge.
 
 For the integrator, start from the clean common base with both branches fetched. To stage the tested combination without overwriting unrelated work, use a clean integration checkout. The first cherry-pick applies the desktop code only. The second will stop on the two shared UI files.
 
 ```sh
 git cherry-pick 3c64cd08addae9e669a303d96277d0b5bf46fa6b
-git cherry-pick ad38e426dd3c54771400f987bde3197926b6a86b
+git cherry-pick af9ea29b13995687ca85cffce22af3be00691a86
 git status --short
 ```
 
