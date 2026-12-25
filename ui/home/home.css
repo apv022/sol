@@ -166,7 +166,6 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
   .hero-sol-logo { display: block; margin-bottom: var(--space-2); }
   .hero .greet { font-size: var(--fs-title-1); line-height: var(--lh-title-1); }
   .hero .date { font-size: var(--fs-subhead); }
-  .home-cols > section { display: none; }
   .widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--space-5); }  /* two columns, nothing cut off; the third widget spans both */
   .widgets .widget { min-height: 112px; }
   .widgets .widget:nth-child(3) { grid-column: 1 / -1; min-height: 96px; }
@@ -212,29 +211,116 @@ select.fit { width: auto; }
 .app .app-where { font-size: var(--fs-caption); font-weight: 400; opacity: .85; margin-top: calc(-1 * var(--space-1)); }
 .ext-icon sol-app-icon { --size: 28px; }
 
-/* Android launcher and Settings. Keep the label readable separately from the action. */
+/* Keep the navigation visible beside a long app library. */
+.side-group { min-height: 38px; overflow-y: auto; scrollbar-width: thin; }
+.sidebar .side-item { flex: none; min-height: max(36px, var(--row-h)); overflow-wrap: anywhere; }
+.sidebar .side-app { padding-inline-start: var(--space-4); font-size: var(--fs-subhead); }
+.sidebar .me { overflow-wrap: anywhere; }
+.home-apps { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 0 var(--space-4); color: inherit; font-size: var(--fs-headline); }
+.home-apps a { display: inline-flex; align-items: center; color: inherit; font-size: var(--fs-subhead); font-weight: 500; text-decoration: none; }
+.home-apps a:hover { text-decoration: underline; }
+.home .app span { white-space: normal; overflow-wrap: anywhere; }
+.home .app-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.home .app sol-app-icon { --size: 48px; }
+.home-cols > section { display: block; width: 100%; }
+.page { overflow-wrap: anywhere; }
+.page :is(button,.btn) { max-width: 100%; white-space: normal; line-height: 1.25; }
+.page input[data-find] { width: 100%; min-height: max(38px, var(--control-h)); margin-bottom: var(--space-4); }
+.category { margin-bottom: var(--space-2); border-radius: var(--radius-group); background: var(--surface); }
+.category summary { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); font-weight: 600; list-style: none; cursor: pointer; border-radius: inherit; }
+.category summary::-webkit-details-marker { display: none; }
+.category summary:hover { background: var(--surface-hover); }
+.category summary small { display: block; color: var(--label-2); font-size: var(--fs-subhead); font-weight: 400; margin-top: 2px; }
+.category summary sol-icon { flex: none; color: var(--tint-text); }
+.category summary sol-icon:last-child { margin-left: auto; color: var(--label-2); }
+.category[open] summary sol-icon:last-child { transform: rotate(90deg); }
+.category-body { padding: var(--space-3); border-top: var(--hairline) solid var(--separator); }
+.category-body .section:last-child { margin-bottom: 0; }
+.category-body .list { background: var(--canvas); }
+.category-body .list > [data-item] { flex-wrap: wrap; }
+.category-body .list > [data-item] .grow { flex: 1 1 8rem; }
+.category-body :is(.row-title,.row-sub) { white-space: normal; overflow-wrap: anywhere; }
+.category-body :is(.swatches,.seg) { max-width: 100%; flex-wrap: wrap; }
+.category-body button:not(.swatch,.wp-del) { margin-block: 2px; }
+
+/* Workspace proportions, expressed through Sol's own theme and density tokens. */
+body {
+  --target: max(44px, 2.75rem);
+  --fs-body: 1rem; --lh-body: 1.5;
+  --fs-subhead: .875rem; --lh-subhead: 1.4;
+  --fs-footnote: .875rem; --lh-footnote: 1.4;
+  --fs-headline: 1rem; --lh-headline: 1.4;
+  --fs-large-title: 1.875rem; --lh-large-title: 1.2;
+  --fs-title-1: 1.375rem; --lh-title-1: 1.3;
+}
+:root[data-density="compact"] body { --target: max(40px, 2.5rem); }
+@media (any-pointer: coarse), (max-width: 47.99rem) {
+  :root body, :root[data-density="compact"] body { --target: max(48px, 3rem); }
+}
+
+.page { max-width: 44rem; }
+.sidebar .side-item, .category summary, .category-link, .menu [role="menuitem"],
+.page :is(button:not(.swatch,.wp-del),.btn,select,input[data-find]), .page label[data-item] { min-height: var(--target); }
+.page button:not(.swatch,.wp-del) { min-width: var(--target); }
+.page-head, .person-actions { flex-wrap: wrap; }
+.page label[data-item] { cursor: pointer; }
+.page button.danger { color: var(--label); background: transparent; }
+.page button.danger:hover { color: var(--red); background: var(--red-subtle); }
+.menu { max-width: calc(100vw - 16px); max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 16px); overflow: auto; }
+.menu [role="menuitem"] { white-space: normal; overflow-wrap: anywhere; }
+.category-link, .home-empty { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-4); color: var(--label); font-weight: 600; text-decoration: none; border-radius: var(--radius-group); }
+.category-link { margin-bottom: var(--space-2); background: var(--surface); }
+.category-link:hover { background: var(--surface-hover); }
+.category-link sol-icon:first-child { color: var(--tint-text); }
+.category-link sol-icon:last-child { margin-left: auto; color: var(--label-2); }
+.home-empty { text-shadow: none; }
+.home-apps a { min-height: var(--target); }
+.page .registration { gap: var(--space-2); padding-inline: var(--space-4); }
+.registration .app-info {
+  display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0;
+  color: inherit; text-align: start; text-decoration: none; line-height: 1.5;
+  padding: 0; min-height: var(--target); background: transparent; overflow-wrap: anywhere;
+}
+.app-info sol-app-icon { --size: 36px; flex: none; }
+.registration [aria-disabled] { color: var(--label-2); }
+.registration button.ghost { width: var(--target); padding: 0; flex: none; }
+.registration .row-sub { overflow-wrap: anywhere; }
+.page .group-title { color: var(--label); font-size: 1rem; }
+.page h2.group-title { font-size: 1.375rem; margin-top: 0; }
+.category summary sol-icon, .sidebar .side-item > sol-icon, .registration sol-icon { --size: 1.25em; flex: none; }
+@media (max-width: 760px) {
+  .home .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .category-body { padding: var(--space-2); }
+  .page-head h1 { font-size: 1.875rem; }
+  main { scroll-padding-bottom: calc(var(--tab-h) + var(--safe-bottom) + var(--space-4)); }
+}
+@media (forced-colors: active) {
+  .sidebar [aria-current="page"], .tabbar [aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* Keep labels readable with large browser text and narrow split windows. */
+body { --label-2: color-mix(in srgb, var(--label) 72%, var(--surface)); }
+.home, .home-cols > *, .home .widget { min-width: 0; overflow-wrap: anywhere; }
+.home .widget-title, .home .widget-value, .home .widget-sub { white-space: normal; }
+.home .widget-title, .home-apps, .home-empty, .widget-row { flex-wrap: wrap; }
+.page :is(.segmented,.row-ctl,.row-end) { flex-wrap: wrap; max-width: 100%; }
+.page .list > [data-item] > * { max-width: 100%; }
+.category-body :is(.swatch, .swatch-pick) { width: var(--target); height: var(--target); }
+.registration sol-app-icon { --size: max(36px, 1.5rem); }
+.shell { grid-template-columns: min(15rem, 30vw) minmax(0, 1fr); }
+@media (max-width: 64rem) {
+  .home-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 24rem) {
+  .widgets { grid-template-columns: minmax(0, 1fr); }
+  .home .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .android-tile { display: flex; flex-direction: column; min-width: 0; align-items: center; }
 .android-tile .app { width: 100%; }
 .android-tile .app span { white-space: normal; overflow-wrap: anywhere; }
 .android-tile button { min-width: 48px; min-height: 48px; color: inherit; background: transparent; }
 .home .android-tile { color: var(--wp-ink); }
-.phone-settings { background: var(--surface); border-radius: var(--radius-group); margin-bottom: var(--space-2); }
-.phone-settings summary { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--row-pad); min-height: 56px; cursor: pointer; font-weight: 500; }
-.phone-settings summary::-webkit-details-marker { display: none; }
-.phone-settings summary > sol-icon { color: var(--label-2); }
-.phone-settings[open] summary > sol-icon { transform: rotate(180deg); }
-.phone-settings summary .row-sub { font-weight: 400; white-space: normal; }
-.phone-settings[open] { padding-bottom: var(--space-1); }
-.phone-settings .section > [role="status"] { padding-inline: var(--row-pad); }
-.phone-settings button[data-act="rm-ext-app"] { flex: none; width: 48px; height: 48px; padding: 0; background: transparent; }
-.phone-settings [data-act="rm-ext-app"] sol-icon { --size: 20px; }
-.phone-settings .row-sub, .phone-settings .row-title { white-space: normal; overflow-wrap: anywhere; }
-.phone-settings .list > [data-item] { min-height: 48px; flex-wrap: wrap; padding-block: var(--space-3); gap: var(--space-3); }
-.phone-settings .list > [data-item] > .grow { flex: 1 1 7rem; }
-.phone-settings button:not(.swatch), .phone-settings select { min-height: 48px; }
-.phone-settings .segmented { flex-wrap: wrap; max-width: 100%; }
-.phone-settings .swatches { flex-wrap: wrap; }
-.phone-settings :is(.swatch, .swatch-pick) { width: 48px; height: 48px; }
 @media (max-width: 760px) {
   .shell main { top: var(--safe-top); left: var(--safe-left); right: var(--safe-right); bottom: calc(var(--tab-h) + var(--safe-bottom)); padding-bottom: 0; }
   .shell .tabbar { padding-left: max(var(--safe-left), var(--space-1)); padding-right: max(var(--safe-right), var(--space-1)); }
@@ -249,24 +335,12 @@ select.fit { width: auto; }
   .shell[data-route="apps"] [data-instance] :is(button, .btn) { margin-block: var(--space-1); }
   .shell[data-route="apps"] .app-grid { margin-bottom: var(--space-4); }
 }
-@media (max-width: 359px) {
-  .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (min-width: 761px) {
   .shell { padding: calc(var(--space-3) + var(--safe-top)) calc(var(--space-3) + var(--safe-right)) calc(var(--space-3) + var(--safe-bottom)) calc(var(--space-3) + var(--safe-left)); }
 }
-.phone-settings .section { margin-bottom: var(--space-5); }
-.phone-settings .danger:not(.primary) { background: transparent; }
-.phone-settings :is(.row-sub, .group-footer) { font-size: .875rem; line-height: 1.45; }
-.phone-settings .row-icon { flex: none; }
-.phone-settings .profile-row .grow { flex: 1 1 8rem; }
-.phone-settings .segmented button { min-width: 48px; }
 .android-tile .plain sol-icon { --size: 20px; }
 @media (pointer: coarse), (max-width: 760px) {
   sol-dialog .list > button[data-item], sol-dialog .dlg-actions > button { min-height: 48px; white-space: normal; }
   .shell .page :is(a[data-item], button[data-item]) { min-height: 48px; }
   .shell .page :is(.row-sub, .row-title) { white-space: normal; overflow-wrap: anywhere; }
 }
-.mobile-pins { margin-bottom: var(--space-5); }
-.mobile-pins > a { display: inline-flex; align-items: center; min-height: 48px; gap: var(--space-2); color: inherit; font-weight: 600; }
-.mobile-pins + .home-cols { grid-template-columns: minmax(0, 1fr); }

@@ -1,5 +1,9 @@
 # TASKS.md
 
+## Home shortcuts and navigation
+
+- [x] Search registered apps and settings, pin an exact device to Sol Home, and offer the Android launcher action from the live registration. Keep signed installs and access changes separate. Exercise two manual installations with no followed channels and one host offline.
+
 ## Minimize sensitive audit metadata
 
 - [x] Classify action audit metadata from the manifest, minimize legacy audit responses and local Inbox records, preserve signed feeds, and cover sensitive and ordinary calls with disposable regression fixtures.
