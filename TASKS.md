@@ -1295,3 +1295,4 @@ reset the connection. No connection to the live host.
 - [ ] Verify launcher confirmation, accepted and declined pins, offline restart and hardware keyboard/IME in a physical Android upgrade. Browser bridge fixtures and native policy tests cannot prove launcher behavior.
 
 - [x] Distinguish Pin in Sol from Add to Android home screen. Android Home stores ordered app/device IDs per person and phone. The test with two manually installed hosts also passed through the daemon-served Home in touch Chromium with a synthetic Android bridge. Verified keyboard pin, reload, touch hold and exact paired landing. Native launcher approval remains a hardware check.
+- [x] Compare the mobile layout with the UI Kit visual study. Keep app actions alongside wrapped native labels at 320px, tint Settings icons by purpose and align menu icons with their text. Built a debug ARM64 APK with signed Tor inputs. A physical launcher test is still open.

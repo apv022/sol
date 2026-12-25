@@ -1,0 +1,50 @@
+/* Touch treatment shared by the Android shell and the narrow Home layout. */
+@media (max-width: 760px), (pointer: coarse) {
+  .shell[data-route="settings"] :is(.category, .phone-settings, .category-link) {
+    --group-ink: var(--tint-text);
+    --group-fill: var(--tint-subtle);
+  }
+  .shell[data-route="settings"] :is([data-group="account"], .category.account, .category.adv) {
+    --group-ink: color-mix(in srgb, var(--blue) 65%, var(--label));
+    --group-fill: color-mix(in srgb, var(--blue) 14%, var(--surface));
+  }
+  .shell[data-route="settings"] :is([data-group="backup"], .category.recovery, .category.updates) {
+    --group-ink: color-mix(in srgb, var(--green) 60%, var(--label));
+    --group-fill: var(--green-subtle);
+  }
+  .shell[data-route="settings"] :is([data-group="reset"], .category.reset) {
+    --group-ink: var(--label-2);
+    --group-fill: var(--surface-2);
+  }
+  .shell[data-route="settings"] :is(.category summary > sol-icon:first-child, .category-link > sol-icon:first-child, .phone-settings summary .row-icon) {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--radius-control);
+    background: var(--group-fill);
+    color: var(--group-ink);
+  }
+  .shell[data-route="settings"] :is(.category summary, .category-link, .phone-settings summary) sol-icon { --size: 1.125rem; }
+  .shell[data-route="settings"] :is(.category summary, .category-link) > sol-icon:first-child svg { width: 1.125rem; height: 1.125rem; }
+  .shell[data-route="settings"] :is(.category, .phone-settings) summary { padding-block: var(--space-4); }
+  .shell[data-route="settings"] .ext-icon { background: transparent; }
+  .shell .page .list > .registration[data-item] { flex-wrap: nowrap; }
+  .shell .page .list > .registration[data-item] > .app-info { flex: 1 1 0; min-width: 0; }
+  .shell .page .list > .registration[data-item] > .app-info .grow { min-width: 0; overflow-wrap: anywhere; }
+  .shell :is(.registration, .android-tile) button[aria-haspopup] {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0;
+    border-radius: var(--radius-pill);
+    color: var(--label-2);
+  }
+  .shell .home .android-tile button[aria-haspopup] { color: var(--wp-ink); }
+  .shell :is(.registration, .android-tile) button[aria-haspopup]:is(:active, :focus-visible, [aria-expanded="true"]) {
+    color: var(--tint-text);
+    background: var(--tint-subtle);
+  }
+  .menu [role="menuitem"] > sol-icon { margin-inline: 0; order: -1; color: inherit; --size: 1.125rem; }
+  sol-dialog .dlg-head .icon-btn, sol-dialog input:not([type="checkbox"]) { min-height: 48px; }
+  sol-dialog .dlg-head .icon-btn { min-width: 48px; }
+}
