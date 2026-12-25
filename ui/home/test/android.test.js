@@ -1,5 +1,5 @@
 import { test, assert } from '../../kit/testing.js';
-import { deviceKey, hostedShortcuts, resolveShortcut } from '../android.js';
+import { connectedGrants, deviceKey, homeEntries, hostedShortcuts, resolveShortcut } from '../android.js';
 
 const oak = { id:'a'.repeat(52), name:'Oak', online:true };
 const birch = { id:'b'.repeat(51) + 'a', name:'Birch', online:true };
@@ -44,9 +44,17 @@ test('local and connected Android shortcuts re-read the registry', async () => {
   assert.deepEqual(await resolveShortcut('native:reader',admin,port),{native:'reader'});
 });
 
-import { connectedGrants } from '../android.js';
 test('same package with distinct grants remains independently revocable', () => {
   const base = {id:'reader', external:true, name:'Reader', package:'org.example.reader', scopes:['people']};
   const rows = connectedGrants([base, base, {...base,scopes:['dial']}, {...base,id:'reader-work'}, {id:'local'}]);
   assert.deepEqual(rows.map(a => [a.id,a.scopes]), [['reader',['people','dial']],['reader-work',['people']]]);
+});
+
+test('Sol Home pins retain order and exact location independently of the default location', () => {
+  const row = {id:'thoth',name:'Thoth',device:'oak',location:'Oak',url:'http://example.invalid/'};
+  const groups = [{choices:[row,{...row,device:'birch',location:'Birch',url:'',status:'Offline'}]}];
+  const saved = ['birch:thoth','oak:thoth','oak:thoth','missing:thoth'];
+  assert.deepEqual(homeEntries(saved,groups).map(a=>[a.name,a.url]),[['Thoth · Birch · Offline',''],['Thoth · Oak',row.url]]);
+  assert.deepEqual(homeEntries(saved,[{choices:[{...row,name:'Reader'}]}]).map(a=>a.name),['Reader · Oak']);
+  assert.deepEqual(homeEntries(saved,[]),[]);
 });

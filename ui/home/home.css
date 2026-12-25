@@ -225,13 +225,11 @@ select.fit { width: auto; }
 .phone-settings[open] summary > sol-icon { transform: rotate(180deg); }
 .phone-settings summary .row-sub { font-weight: 400; white-space: normal; }
 .phone-settings[open] { padding-bottom: var(--space-1); }
-.phone-settings .section { margin-bottom: var(--space-3); }
 .phone-settings .section > [role="status"] { padding-inline: var(--row-pad); }
 .phone-settings button[data-act="rm-ext-app"] { flex: none; width: 48px; height: 48px; padding: 0; background: transparent; }
 .phone-settings [data-act="rm-ext-app"] sol-icon { --size: 20px; }
 .phone-settings .row-sub, .phone-settings .row-title { white-space: normal; overflow-wrap: anywhere; }
-.phone-settings .row-sub { font-size: var(--fs-footnote); }
-.phone-settings .list > [data-item] { min-height: 48px; flex-wrap: wrap; }
+.phone-settings .list > [data-item] { min-height: 48px; flex-wrap: wrap; padding-block: var(--space-3); gap: var(--space-3); }
 .phone-settings .list > [data-item] > .grow { flex: 1 1 7rem; }
 .phone-settings button:not(.swatch), .phone-settings select { min-height: 48px; }
 .phone-settings .segmented { flex-wrap: wrap; max-width: 100%; }
@@ -257,7 +255,6 @@ select.fit { width: auto; }
 @media (min-width: 761px) {
   .shell { padding: calc(var(--space-3) + var(--safe-top)) calc(var(--space-3) + var(--safe-right)) calc(var(--space-3) + var(--safe-bottom)) calc(var(--space-3) + var(--safe-left)); }
 }
-.phone-settings .list > [data-item] { padding-block: var(--space-3); gap: var(--space-3); }
 .phone-settings .section { margin-bottom: var(--space-5); }
 .phone-settings .danger:not(.primary) { background: transparent; }
 .phone-settings :is(.row-sub, .group-footer) { font-size: .875rem; line-height: 1.45; }
@@ -270,3 +267,6 @@ select.fit { width: auto; }
   .shell .page :is(a[data-item], button[data-item]) { min-height: 48px; }
   .shell .page :is(.row-sub, .row-title) { white-space: normal; overflow-wrap: anywhere; }
 }
+.mobile-pins { margin-bottom: var(--space-5); }
+.mobile-pins > a { display: inline-flex; align-items: center; min-height: 48px; gap: var(--space-2); color: inherit; font-weight: 600; }
+.mobile-pins + .home-cols { grid-template-columns: minmax(0, 1fr); }

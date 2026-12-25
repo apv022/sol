@@ -61,3 +61,18 @@ export function connectedGrants(apps) {
   }
   return [...grants.values()];
 }
+
+// The saved list contains only app and device identifiers. Rebuild links from live
+// directory choices so two installations never inherit one another's shortcuts.
+export function homeEntries(saved, groups) {
+  if (!Array.isArray(saved)) return [];
+  const live = new Map();
+  for (const group of groups) {
+    for (const choice of group.choices) {
+      const key = choice.device + ':' + choice.id;
+      const name = choice.device === 'local' ? choice.name : choice.name + ' · ' + choice.location;
+      live.set(key, {...choice, name: choice.status && !choice.url ? name + ' · ' + choice.status : name});
+    }
+  }
+  return [...new Set(saved)].map(key => live.get(key)).filter(Boolean);
+}

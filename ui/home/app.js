@@ -7,7 +7,7 @@ import { applySettings, toast } from '/kit/kit.js';
 import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
 import { solLogo, syncFavicon, watchFavicon } from './brand.js';
-import { connectedGrants, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
+import { connectedGrants, homeEntries, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
 import { createAdmin, followAdmin } from '/admin.js';
 import { instances, instanceControls, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
@@ -26,6 +26,7 @@ const phoneQ = matchMedia('(max-width: 760px)');
 const KEYS = ['status', 'people', 'devices', 'apps', 'services', 'onions', 'tunnels', 'inbox', 'theme', 'themes', 'backup', 'agents', 'wallpapers', 'notifications'];
 const state = Object.fromEntries(KEYS.map((k) => [k, null]));
 let locked = false;
+const freshKeys = new Set();
 // A cached theme can belong to an earlier setting (or a different origin's session).
 // The dashboard waits for this origin's authenticated theme reply before showing art.
 let wallpaperReady = false;
@@ -39,6 +40,7 @@ const saveCache = () => { if (locked) return; try { localStorage.setItem(CACHE, 
 // Signed out: nothing of the person's stays behind in this browser or on the page.
 function lock() {
   locked = true;
+  freshKeys.clear();
   for (const k of KEYS) state[k] = null;
   try { localStorage.removeItem(CACHE); } catch { /* optional */ }
   applyTheme(); draw();
@@ -60,6 +62,7 @@ async function load(key) {
   try {
     const v = await fetchers[key]();
     if (n !== loadSeq[key]) return; // a newer load of this key is on its way
+    freshKeys.add(key);
     state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
     if (key === 'theme') { wallpaperReady = !!v?.settings; applyTheme(); }
     if (key === 'status') refreshSites(v?.solnet);
@@ -778,6 +781,7 @@ function homeView() {
   const st = storageView(state.status?.storage);
   const items = list(state.inbox), apps = launcherApps();
   const preview = items.slice(0, 3);
+  const pins = isAndroidApp() ? homeEntries(readPins(), apps) : [];
   return html`<div class="home">
     <header class="hero">${solLogo("hero-sol-logo")}${meAvatar() ? html`<sol-avatar class="hero-avatar" name="${meName() || '?'}" id="${meView(state.status).id}" size="56px" src="${meAvatar()}"></sol-avatar>` : ''}<h1 class="greet" id="greet">${greetingFor(meName(), now)}</h1><p class="date" id="date">${dateText(now)}</p></header>
     <div class="widgets">
@@ -786,8 +790,12 @@ function homeView() {
       <a class="widget" data-var-i="1" href="#/devices"><span class="widget-title">${ic('device')}My devices</span><span class="widget-body"><span class="widget-value">${ds.length}</span><span class="widget-sub">${ds.filter((d) => d.online).length} online</span></span></a>
       ${st ? html`<a class="widget" data-var-i="2" href="#/settings"><span class="widget-title">${ic('storage')}Storage</span><span class="widget-body"><span class="widget-value">${st.value}</span><span class="widget-sub">${st.sub}</span></span></a>` : ''}
     </div>
+    ${isAndroidApp() ? html`<section class="mobile-pins" aria-label="Pinned apps">
+      <a href="#/apps">${ic('grid')}${pins.length ? 'All apps' : 'Choose apps to pin in Sol'}</a>
+      ${pins.length ? html`<div class="app-grid">${pins.map(androidTile)}</div>` : ''}
+    </section>` : ''}
     <div class="home-cols">
-      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map(androidTile)}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}${siteTiles()}</section>
+      <section aria-label="Apps" ${isAndroidApp() ? raw('hidden') : ''}><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map(androidTile)}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}${siteTiles()}</section>
       <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">${items.length > preview.length ? `See all (${items.length})` : 'See all'}</a></h2>${preview.length ? preview.map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
     </div></div>`;
 }
@@ -829,10 +837,10 @@ function readLocation(key) {
 function launcherApps() {
   return instances(state.apps, list(state.devices), pairedLaunchers, readLocation);
 }
-function syncShortcuts() {
+function syncShortcuts(immediate = false) {
   if (window.SolAndroid?.syncHostedShortcuts && state.devices) {
     // Publish a single snapshot after discovery, avoiding a launcher rewrite per device.
-    if (state.devices.some(d => !d.this && pairedLaunchers.get(d.id)?.error === 'Checking…')) return;
+    if (!immediate && state.devices.some(d => !d.this && pairedLaunchers.get(d.id)?.error === 'Checking…')) return;
     window.SolAndroid.syncHostedShortcuts(JSON.stringify(hostedShortcuts(state.devices, pairedLaunchers)));
   }
 }
@@ -922,36 +930,113 @@ function appDirectoryView() {
   </section>`;
 }
 
+function pinStore() {
+  const me = state.status?.me;
+  if (!freshKeys.has('status') || !freshKeys.has('apps') || !freshKeys.has('devices') || !me?.person?.id || !me.device?.id) return '';
+  return 'sol.home.pins.' + me.person.id + '.' + me.device.id;
+}
+function readPins() {
+  const store = pinStore();
+  if (!store) return [];
+  try {
+    const ids = JSON.parse(localStorage.getItem(store) || '[]');
+    return Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string'))] : [];
+  } catch { return []; }
+}
+
 // The same action is reachable by touch, keyboard and long press on Home and Apps.
 function androidTile(app, index) {
   const tile = appTile(app, index);
-  if (!isAndroidApp() || !window.SolAndroid?.addToHomeScreen || !app.device || (!app.url && appOpenKind(app) !== 'native')) return tile;
-  return html`<div class="android-tile">${tile}<button type="button" class="plain" data-act="android-options" data-id="${app.id}" data-device="${app.device}" aria-label="Actions for ${app.name}">${ic('more')}</button></div>`;
+  if (!isAndroidApp() || !app.device || (!app.url && appOpenKind(app) !== 'native' && route.name !== 'home')) return tile;
+  return html`<div class="android-tile">${tile}<button type="button" class="plain" data-act="android-options" aria-haspopup="dialog" data-id="${app.id}" data-device="${app.device}" aria-label="Actions for ${app.name}">${ic('more')}</button></div>`;
 }
 
 function androidOptions(button) {
   const {id, device} = button.dataset;
-  const current = () => launcherApps().find(a => a.id === id && a.device === device);
+  const current = () => launcherApps().find(a => a.id === id)?.choices.find(a => a.device === device);
   const app = current();
   if (!app) return;
-  dialog(app.name, html`<div class="list"><button type="button" data-item data-pin>${ic('phone')}Add to Android home screen</button>
-    <button type="button" data-item data-edit>${ic('pin')}Manage long-press shortcuts</button></div>`, (d, close) => {
-    d.querySelector('[data-edit]').onclick = () => { close(); window.SolAndroid.editShortcuts(); };
-    d.querySelector('[data-pin]').onclick = () => {
+  const store = pinStore(), key = device + ':' + id;
+  const pinned = readPins().includes(key);
+  const canPin = app.url || appOpenKind(app) === 'native';
+  dialog(device === 'local' ? app.name : app.name + ' · ' + app.location, html`<div class="list">
+    ${pinned || canPin ? html`<button type="button" data-item data-sol-pin>${ic('pin')}${pinned ? 'Unpin from Sol' : 'Pin in Sol'}</button>` : ''}
+    ${canPin && window.SolAndroid?.addToHomeScreen ? html`<button type="button" data-item data-pin>${ic('phone')}Add to Android home screen</button>` : ''}
+    ${window.SolAndroid?.editShortcuts ? html`<button type="button" data-item data-edit>${ic('settings')}Manage long-press shortcuts</button>` : ''}</div>`, (d, close) => {
+    const actions = [...d.querySelectorAll('[data-item]')];
+    actions[0]?.focus();
+    d.addEventListener('keydown', e => {
+      if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      const i = actions.indexOf(document.activeElement);
+      actions[(i + (e.key === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length]?.focus();
+    });
+    d.querySelector('[data-sol-pin]')?.addEventListener('click', () => {
+      close();
+      const live = current();
+      if (!store || store !== pinStore() || (!pinned && !live?.url && appOpenKind(live) !== 'native')) {
+        toast('Check the app and device, then try again.', {kind:'error'});
+        return;
+      }
+      const ids = readPins().filter(value => value !== key);
+      if (!pinned) ids.push(key);
+      try {
+        localStorage.setItem(store, JSON.stringify(ids));
+        draw();
+        toast(pinned ? 'Unpinned from Sol' : 'Pinned in Sol');
+      } catch { toast('Could not save Home shortcuts on this phone.', {kind:'error'}); }
+    });
+    d.querySelector('[data-edit]')?.addEventListener('click', () => { close(); window.SolAndroid.editShortcuts(); });
+    const pin = d.querySelector('[data-pin]');
+    if (pin) pin.onclick = () => {
       close();
       const row = current();
       const remote = hostedShortcuts(list(state.devices), pairedLaunchers)
         .find(a => a.id === id && a.host === pairedLaunchers.get(device)?.key);
-      syncShortcuts();
-      const accepted = row && (device === 'local' ? window.SolAndroid.addToHomeScreen(id, row.name)
-        : remote && window.SolAndroid.pinHostedApp(id, remote.host, remote.name));
+      syncShortcuts(true);
+      const accepted = row && store && store === pinStore() && (device === 'local'
+        ? window.SolAndroid.addToHomeScreen(id, row.name)
+        : remote && window.SolAndroid.pinHostedApp?.(id, remote.host, remote.name));
       if (!accepted) toast('Shortcut unavailable. Check the app, device and launcher.', {kind:'error'});
     };
   });
 }
+// WebView versions differ in whether a long touch on a link emits contextmenu.
+// Cancel on scroll or multi-touch and suppress the release click after a hold.
+let hold, consumed;
+const optionsFor = target => target.closest('.android-tile')?.querySelector('[data-act="android-options"]');
+function cancelHold() { clearTimeout(hold?.timer); hold = null; }
+document.addEventListener('pointerdown', e => {
+  cancelHold();
+  consumed = null;
+  const button = optionsFor(e.target);
+  if (!button || !e.isPrimary || e.pointerType !== 'touch') return;
+  hold = {x:e.clientX, y:e.clientY, timer:setTimeout(() => {
+    if (!button.isConnected) return;
+    consumed = button;
+    androidOptions(button);
+  }, 550)};
+});
+document.addEventListener('pointermove', e => {
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) cancelHold();
+});
+for (const type of ['pointerup','pointercancel','scroll']) document.addEventListener(type, cancelHold, true);
+document.addEventListener('click', e => {
+  // The release may land on the newly opened dialog or its backdrop. A fresh
+  // pointerdown clears consumed, and keyboard clicks have zero detail.
+  if (consumed && e.detail) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  consumed = null;
+}, true);
 document.addEventListener('contextmenu', e => {
-  const button = e.target.closest('.android-tile')?.querySelector('[data-act="android-options"]');
-  if (button) { e.preventDefault(); androidOptions(button); }
+  const button = optionsFor(e.target);
+  if (!button) return;
+  e.preventDefault();
+  cancelHold();
+  if (button !== consumed) androidOptions(button);
+  consumed = button;
 });
 
 function appsView() {
