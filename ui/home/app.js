@@ -9,7 +9,7 @@ import '/kit/qr.js';
 import { solLogo, syncFavicon, watchFavicon } from './brand.js';
 import { connectedGrants, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
 import { createAdmin, followAdmin } from '/admin.js';
-import { instances, instanceControls, registrationRow, pinActions, readPins, resolvePins, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
+import { instances, instanceControls, canLaunch, homeShortcut, registrationRow, pinActions, readPins, resolvePins, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
 import { websiteLinks, servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
 import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, dashboardWallpaper, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
@@ -647,7 +647,8 @@ let updateRows = [], updateMessage = '', updateBusy = false;
 
 function updateView() {
   return html`<section class="section"><h3 class="group-title">Updates</h3>
-    <div class="list"><button type="button" data-item data-act="check-latest" ${updateBusy ? raw('disabled') : ''}>Check for updates</button>
+    <button type="button" class="plain" data-act="check-latest" ${updateBusy ? raw('disabled') : ''}>${ic('refresh')}Check for updates</button>
+    <div class="list">
     ${updateRows.map((r) => html`<div data-item class="wrap">
       <span class="grow"><span class="row-title wraps">${r.ID} · ${r.Installed}</span>
       <span class="row-sub wraps">${r.Available || r.Status}</span></span>
@@ -716,7 +717,7 @@ function settingsView() {
     <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
     `, 'version release')}
     ${category('appearance', 'sun', 'Appearance', 'Theme, font, layout and wallpaper', html`
-    <section class="section"><h3 class="group-title">Appearance</h3><div class="list">
+    <section class="section"><div class="list">
       <div data-item><span class="grow">Look</span>${seg('scheme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], s.scheme || 'auto')}</div>
       <div data-item><span class="grow">Accent</span><span class="swatches">${ACCENTS.map((c) => html`<button type="button" class="swatch" data-var-sw="${c}" data-set="accent" data-v="${c === ACCENTS[0] ? '' : c}" aria-label="Accent ${c}" aria-pressed="${acc.kind === 'swatch' && acc.value.toLowerCase() === (c === ACCENTS[0] ? '' : c.toLowerCase())}"></button>`)}
         <label class="swatch-pick" data-on="${acc.kind === 'custom'}" data-var-sw="${acc.kind === 'custom' ? acc.value : ACCENTS[0]}" title="Pick any colour"><input type="color" data-accent-picker value="${acc.kind === 'custom' ? acc.value : ACCENTS[0].toLowerCase()}" aria-label="Custom accent colour"></label></span></div>
@@ -803,11 +804,7 @@ function homeView() {
   const st = storageView(state.status?.storage);
   const items = list(state.inbox), apps = launcherApps();
   const preview = items.slice(0, 3);
-  const tiles = resolvePins(pins(), apps, ds).map(a => {
-    const status = a.status || (a.running === false ? 'Stopped' : '');
-    return {...a, status, url: a.running === false ? '' : a.url,
-      name: [a.name, a.location, status !== 'Online' && status].filter(Boolean).join(' · ')};
-  });
+  const tiles = resolvePins(pins(), apps, ds).map(a => homeShortcut(a));
   return html`<div class="home">
     <header class="hero">${solLogo("hero-sol-logo")}${meAvatar() ? html`<sol-avatar class="hero-avatar" name="${meName() || '?'}" id="${meView(state.status).id}" size="56px" src="${meAvatar()}"></sol-avatar>` : ''}<h1 class="greet" id="greet">${greetingFor(meName(), now)}</h1><p class="date" id="date">${dateText(now)}</p></header>
     <div class="widgets">
@@ -980,9 +977,20 @@ function appMenu(anchor) {
   const [item] = resolvePins([[app, device]], launcherApps(), list(state.devices));
   const actions = pinActions(item, pinned);
   if (window.SolAndroid?.editShortcuts) actions.push({act:'edit', label:'Manage long-press shortcuts', icon:'list'});
-  if (actions.length) showMenu(actions.map(action => ({
+  if (!actions.length) return;
+  showMenu(actions.map(action => ({
     ...action, onSelect: () => action.act === 'edit' ? window.SolAndroid.editShortcuts() : changePin(action.act, app, device, scope),
   })), {anchor, placement:'bottom-end'});
+  // The kit dismisses on selection, Escape, outside click, blur or resize.
+  const menu = document.querySelector('body > .menu');
+  if (!menu) return;
+  anchor.setAttribute('aria-expanded', 'true');
+  const onClose = new MutationObserver(() => {
+    if (menu.isConnected) return;
+    anchor.removeAttribute('aria-expanded');
+    onClose.disconnect();
+  });
+  onClose.observe(document.body, {childList:true});
 }
 // WebView versions differ in whether a long touch on a link emits contextmenu.
 // Cancel on scroll or multi-touch and suppress the release click after a hold.
@@ -1028,7 +1036,7 @@ function changePin(act, app, device, scope) {
   const choice = launcherApps().find(g => g.id === app)?.choices.find(c => c.device === device);
   const same = ([id, host]) => id === app && host === device;
   try {
-    if (act !== 'unpin' && (!choice || choice.running === false || appOpenKind(choice) === 'none')) {
+    if (act !== 'unpin' && !canLaunch(choice)) {
       toast('This app is unavailable. Check its device and try again.', {kind:'error'});
       return;
     }
@@ -1080,7 +1088,7 @@ function appsView() {
   return html`<div class="page">${pageHead('Apps')}
     ${finder('Search by app or device')}
     <section class="section"><h2 class="group-title">Your apps</h2>
-      <p class="group-footer">Open an app by name. Use More (…) to add a shortcut to Sol Home in this browser.${window.SolAndroid?.pinHostedApp ? ' Confirm phone shortcuts in Android.' : ''}</p>
+      <p class="group-footer">Choose More (…) to add a shortcut to Sol Home.${window.SolAndroid?.pinHostedApp ? ' Confirm phone shortcuts in Android.' : ''}</p>
       <div class="list">${[...rows, ...missing].map(a => registrationRow(a, saved.some(([id, device]) => id === a.id && device === a.device)))}</div>
       ${rows.length ? '' : html`<p>No apps available. Check your paired devices or browse signed releases.</p>`}
     </section>${siteTiles()}

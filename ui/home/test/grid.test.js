@@ -190,3 +190,23 @@ test('browser and Android shortcuts use different actions and escape registratio
   render(el,registrationRow({...local,running:false},false,{}));
   assert.ok(!el.querySelector('button,a'));
 });
+
+import { canLaunch, homeShortcut } from '../grid.js';
+
+test('Android packages launch and pin without a web process, only on their own phone', () => {
+  const phone = bridge(() => true);
+  phone.SolAndroid.addToHomeScreen = () => true;
+  const app = {...raypass, running:false, device:'local', location:'This device'};
+  const el = document.createElement('div');
+  assert.ok(canLaunch(app,phone));
+  assert.ok(!canLaunch(undefined,phone));
+  assert.ok(!canLaunch({...app,device:'sibling'},phone));
+  assert.ok(!canLaunch(app,{}));
+  assert.ok(!canLaunch({...files,running:false},phone));
+  assert.deepEqual(pinActions(app,false,phone).map(a=>a.act), ['pin','phone-pin']);
+  assert.deepEqual(pinActions(app,true,phone).map(a=>a.act), ['unpin','phone-pin']);
+  render(el,html`${registrationRow(app,false,phone)}${appTile(homeShortcut(app,phone),0,phone)}`);
+  assert.equal(el.querySelectorAll('[data-act="open-native"]').length,2);
+  assert.ok(!el.textContent.includes('Stopped'));
+  assert.equal(homeShortcut({...files,running:false}).url,'');
+});

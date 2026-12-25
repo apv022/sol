@@ -19,7 +19,7 @@ export function gridApps(apps) {
  */
 export function appOpenKind(a, win = globalThis) {
   if (a?.url) return 'web';
-  if (a?.external && a.package && isAndroidApp(win) && typeof win.SolAndroid?.openApp === 'function') return 'native';
+  if ((!a?.device || a.device === 'local') && a?.external && a.package && isAndroidApp(win) && typeof win.SolAndroid?.openApp === 'function') return 'native';
   return 'none';
 }
 
@@ -128,13 +128,26 @@ export function shortcutHost(a) {
   return m && m[1] === a.id ? m[2] : '';
 }
 
+// running describes the daemon's web process. A connected Android package
+// starts through the shell and does not run such a process.
+export function canLaunch(a, win = globalThis) {
+  const kind = appOpenKind(a, win);
+  return kind === 'native' || (kind === 'web' && a.running !== false);
+}
+
+export function homeShortcut(a, win = globalThis) {
+  const stopped = appOpenKind(a, win) === 'web' && a.running === false;
+  const status = a.status || (stopped ? 'Stopped' : '');
+  return {...a, status, url: stopped ? '' : a.url,
+    name: [a.name, a.location, status !== 'Online' && status].filter(Boolean).join(' · ')};
+}
+
 export function pinActions(a, pinned, win = globalThis) {
   const actions = [];
-  const kind = appOpenKind(a, win);
-  const available = kind !== 'none' && a.running !== false;
+  const available = canLaunch(a, win);
   if (pinned) actions.push({act:'unpin', label:'Remove from Sol Home', icon:'minus'});
   else if (available) actions.push({act:'pin', label:'Add to Sol Home', icon:'pin'});
-  if (available && kind === 'web' && (a.device === 'local' ? win.SolAndroid?.addToHomeScreen :
+  if (available && (a.device === 'local' ? win.SolAndroid?.addToHomeScreen :
     shortcutHost(a) && win.SolAndroid?.pinHostedApp)) {
     actions.push({act:'phone-pin', label:'Add to Android home screen', icon:'phone'});
   }
@@ -143,7 +156,7 @@ export function pinActions(a, pinned, win = globalThis) {
 
 export function registrationRow(a, pinned, win = globalThis) {
   const kind = appOpenKind(a, win);
-  const available = kind !== 'none' && a.running !== false;
+  const available = canLaunch(a, win);
   const status = a.status || (kind === 'native' || !a.url ? 'Android app' : a.running === false ? 'Stopped' : '');
   const info = html`${appArt(a)}<span class="grow"><strong>${a.name}</strong>
     <span class="row-sub wraps">${a.location}${status ? ' · ' + status : ''}${pinned ? ' · On Sol Home' : ''}</span></span>`;

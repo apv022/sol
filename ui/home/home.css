@@ -344,3 +344,19 @@ body { --label-2: color-mix(in srgb, var(--label) 72%, var(--surface)); }
   .shell .page :is(a[data-item], button[data-item]) { min-height: 48px; }
   .shell .page :is(.row-sub, .row-title) { white-space: normal; overflow-wrap: anywhere; }
 }
+/* Let whole options wrap to another line before splitting their labels. */
+.appearance .segmented > button { flex: 1 0 auto; max-width: 100%; }
+.appearance .swatches { gap: var(--space-1); justify-content: flex-start; }
+.appearance .swatches > :is(.swatch,.swatch-pick) { border: 9px solid var(--canvas); }
+.appearance .swatches > :is([aria-pressed="true"],[data-on="true"]) { outline: 2px solid var(--label); outline-offset: -6px; box-shadow: none; }
+.appearance .swatches > :focus-visible { outline: 3px solid var(--focus-ring); }
+.updates .section > button.plain { margin-bottom: var(--space-2); }
+.updates .section > .list:empty { display: none; }
+.updates .section > [role="status"] { padding-inline: var(--space-2); }
+.page .registration button.ghost { color: var(--label); }
+.page .registration button[aria-expanded="true"], .android-tile button[aria-expanded="true"] { background: var(--tint-subtle); color: var(--tint-text); }
+.menu { background: var(--surface); box-shadow: var(--shadow-float), inset 0 0 0 var(--hairline) var(--separator); }
+.menu [role="menuitem"]:is(:focus-visible,:hover) { background: var(--surface-hover); color: var(--label); }
+.menu [role="menuitem"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.category summary > sol-icon:first-child, .category-link > sol-icon:first-child { --size: 18px; padding: 5px; box-sizing: content-box; border-radius: var(--radius-control); background: var(--tint-subtle); }
+.category .row-icon.ext-icon { width: 28px; height: 28px; flex: none; }
