@@ -1,4 +1,9 @@
 # TASKS.md
+
+## Minimize sensitive audit metadata
+
+- [x] Classify action audit metadata from the manifest, minimize legacy audit responses and local Inbox records, preserve signed feeds, and cover sensitive and ordinary calls with disposable regression fixtures.
+
 ## Android Sol mark
 
 - [x] Match the launcher and notification geometry to the Home favicon. Check the installed launcher drawable during the disposable Android upgrade.

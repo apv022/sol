@@ -403,7 +403,11 @@ write the folder can do anyway: Files has it on `files.offload`, `files.bring_ba
 - **UI:** the app's own UI calls its actions through `sol.js` like any other client.
 
 The daemon writes every action that changes something to a signed activity log (who, which key,
-args digest, result), readable through `GET /v1/activity`.
+optional args digest, result), readable through `GET /v1/activity`. Digests and failure
+details are omitted for actions declaring secret input or output; direct admin
+calls and historical records without a classified audit policy also omit details.
+Historical signed feed entries are retained unchanged for replication. The optional
+`audit_version` on activity and approval records identifies the audit policy.
 
 ## 7. Dial: live streams to a peer's app
 
@@ -455,7 +459,8 @@ Action args and outputs are request and response bodies, so the inbox (`<SOL_DIR
 `0600`, written atomically, never synced, never logged) keeps as little of them as it can:
 
 - **Open approval:** the call (`action` with its `args`) and `args_digest` (`sha256:<hex>` of the
-  args, the same digest as the activity log). Args the action's input marks `"secret": true`
+  args, the same digest as the activity log; omitted for sensitive or unclassified
+  actions). Args the action's input marks `"secret": true`
   (section 9) are stored and shown as `"••••"` and `secret_args` is `true`; their real values are
   held in memory only, so the person still sees what they approve and the app gets the real
   values when it runs. If the daemon restarts before the answer, such an approval is answered
@@ -463,7 +468,9 @@ Action args and outputs are request and response bodies, so the inbox (`<SOL_DIR
   stays open across restarts.
 - **Answered approval** (`approved`, `denied` or `expired`): only the action's name (and person),
   `args_digest`, the `answer`, and once the action ran, `outcome` (`ok` or `error`) with the
-  `error` code and message. No args and no output.
+  `error` code and message (generic for sensitive or unclassified actions). No args
+  and no output. Legacy approval fingerprints and unclassified failure details are
+  removed from the local Inbox on startup.
 - **Output** of an approved action: never written to disk. It is held in memory for the waiting
   requester and handed over once, in `result`: to the requesting app by `GET /v1/inbox` (its own
   requests), or to the agent by `GET /agent/v1/inbox` (its calls; `sol do` prints the item id to

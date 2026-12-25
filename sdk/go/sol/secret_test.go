@@ -69,6 +69,9 @@ func TestSchemaRedact(t *testing.T) {
 	if out, ok := s.Redact(json.RawMessage(`{"pw":`)); !ok || string(out) != `"`+sol.Redacted+`"` {
 		t.Fatalf("bad JSON: %s %v", out, ok)
 	}
+	if out, ok := s.Redact(json.RawMessage(`{"user":"al"} {"pw":"fixture"}`)); !ok || string(out) != `"`+sol.Redacted+`"` {
+		t.Fatal("invalid trailing input not fully redacted")
+	}
 	plain := &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{"pw": {Type: "string"}}}
 	if _, ok := plain.Redact(json.RawMessage(`{"pw":"x"}`)); ok {
 		t.Fatal("a schema without secrets redacted")

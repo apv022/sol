@@ -49,6 +49,9 @@ func (s *Schema) Redact(raw json.RawMessage) (json.RawMessage, bool) {
 	if !s.HasSecret() || len(bytes.TrimSpace(raw)) == 0 {
 		return raw, false
 	}
+	if !json.Valid(raw) {
+		return mustJSON(Redacted), true
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any

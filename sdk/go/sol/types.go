@@ -244,7 +244,9 @@ type InboxItem struct {
 	// Action is the call to approve. Its args are there only while the approval is open, with
 	// secret values shown as Redacted; once answered only the action name and person remain.
 	Action *ActionCall `json:"action,omitempty"`
-	// ArgsDigest is "sha256:<hex>" of the call's args, as the activity log records it.
+	// AuditVersion records the audit policy used when this approval was stored.
+	AuditVersion int `json:"audit_version,omitempty"`
+	// ArgsDigest is "sha256:<hex>" of non-sensitive args; absent for sensitive or legacy records.
 	ArgsDigest string `json:"args_digest,omitempty"`
 	// SecretArgs reports that Action's args had secret values, held in memory only.
 	SecretArgs bool `json:"secret_args,omitempty"`
@@ -266,14 +268,15 @@ type InboxResult struct {
 
 // ActivityEntry is one row of the signed activity log (GET /v1/activity).
 type ActivityEntry struct {
-	Time       time.Time `json:"time"`
-	Person     string    `json:"person"`
-	Device     string    `json:"device"`
-	Agent      string    `json:"agent,omitempty"`
-	App        string    `json:"app"`
-	Action     string    `json:"action"`
-	ArgsDigest string    `json:"args_digest"`
-	Result     string    `json:"result"`
+	Time         time.Time `json:"time"`
+	Person       string    `json:"person"`
+	Device       string    `json:"device"`
+	Agent        string    `json:"agent,omitempty"`
+	App          string    `json:"app"`
+	Action       string    `json:"action"`
+	AuditVersion int       `json:"audit_version,omitempty"`
+	ArgsDigest   string    `json:"args_digest"`
+	Result       string    `json:"result"`
 }
 
 var (

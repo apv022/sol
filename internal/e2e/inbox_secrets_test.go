@@ -3,8 +3,6 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net"
@@ -155,8 +153,7 @@ func TestApprovalSecretsStayOffDisk(t *testing.T) {
 	id := call("vault.unlock", unlockArgs)
 	noSecretsOnDisk("unlock filed")
 	open := agentItem(id)
-	sum := sha256.Sum256([]byte(unlockArgs))
-	if !open.SecretArgs || open.ArgsDigest != "sha256:"+hex.EncodeToString(sum[:]) || open.Action == nil ||
+	if !open.SecretArgs || open.ArgsDigest != "" || open.Action == nil ||
 		!strings.Contains(string(open.Action.Args), sol.Redacted) || !strings.Contains(string(open.Action.Args), `"user":"alice"`) {
 		t.Fatalf("open approval: %+v %s", open, open.Action.Args)
 	}
@@ -172,6 +169,47 @@ func TestApprovalSecretsStayOffDisk(t *testing.T) {
 		t.Fatalf("approve reply: %+v", it)
 	}
 	noSecretsOnDisk("unlock approved")
+	// Inspect the signed feed itself, not merely the filtered API response.
+	entries, err := d.Store.Read(sol.Address(d.PersonID(), "sol", "activity"), 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, entry := range entries {
+		var row sol.ActivityEntry
+		if json.Unmarshal(entry.Body, &row) == nil && row.Action == "vault.unlock" {
+			found = true
+			if row.ArgsDigest != "" || row.AuditVersion != sol.AuditVersion || row.Result != "ok" {
+				t.Fatal("sensitive action retained audit details")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing audit event")
+	}
+	// A legacy record stays signed and intact but is not exposed by the activity API.
+	legacy, _ := json.Marshal(sol.ActivityEntry{App: "vault", Action: "vault.unlock",
+		ArgsDigest: "historical-fingerprint", Result: "historical-detail"})
+	if _, err := d.Store.Append("sol", "activity", legacy); err != nil {
+		t.Fatal(err)
+	}
+	reader := attachDocs(t, d)
+	rows, err := reader.Activity(ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyFound := false
+	for _, row := range rows {
+		if row.Action == "vault.unlock" && row.AuditVersion == 0 {
+			legacyFound = true
+			if row.ArgsDigest != "" || row.Result != "error: action failed" {
+				t.Fatal("activity API exposed unclassified details")
+			}
+		}
+	}
+	if !legacyFound {
+		t.Fatal("missing legacy audit event")
+	}
 	if b, _ := os.ReadFile(inboxFile); bytes.Contains(b, []byte(`"alice"`)) || bytes.Contains(b, []byte(`done`)) {
 		t.Fatalf("an answered approval kept args or result: %s", b)
 	}

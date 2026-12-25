@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -62,12 +61,6 @@ func expiredErr() *sol.Error {
 	return sol.Errorf("unavailable", "Sol restarted before this approval was answered; its secret arguments were kept only in memory, so make the call again")
 }
 
-// argsDigest is the activity log's digest of a call's args.
-func argsDigest(args json.RawMessage) string {
-	sum := sha256.Sum256(args)
-	return "sha256:" + hex.EncodeToString(sum[:])
-}
-
 func openInbox(dir string) (*inbox, error) {
 	in := &inbox{secrets: map[string]json.RawMessage{}, results: map[string]heldResult{}}
 	if dir == "" {
@@ -102,16 +95,23 @@ func (in *inbox) scrubLocked() bool {
 		if it.Kind != "approval" {
 			continue
 		}
+		legacy := it.AuditVersion != sol.AuditVersion
+		if legacy || it.SecretArgs && it.ArgsDigest != "" {
+			it.ArgsDigest = ""
+			it.AuditVersion = sol.AuditVersion
+			if it.Error != nil && it.Answer != "expired" {
+				it.Error = auditError(it.Error)
+			}
+			changed = true
+		}
 		if it.Answer == "" && it.SecretArgs {
 			it.Answer, it.Error = "expired", expiredErr()
+			changed = true
 		}
 		if it.Answer == "" {
 			continue
 		}
 		if it.Action != nil && it.Action.Args != nil {
-			if it.ArgsDigest == "" && !it.SecretArgs {
-				it.ArgsDigest = argsDigest(it.Action.Args)
-			}
 			it.Action = &sol.ActionCall{Action: it.Action.Action, Person: it.Action.Person}
 			changed = true
 		}
@@ -147,6 +147,9 @@ func (in *inbox) post(it item, secretArgs json.RawMessage) (string, error) {
 	return id, err
 }
 func (in *inbox) insert(it item, secretArgs json.RawMessage) (string, bool, error) {
+	if it.SecretArgs {
+		it.ArgsDigest = ""
+	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	it.ID, it.Time = "in-"+hex.EncodeToString(b), time.Now().UTC()
@@ -277,6 +280,19 @@ func (in *inbox) answer(id string, approve bool) (item, error) {
 	return item{}, sol.Errorf("not_found", "no open approval "+id)
 }
 
+// auditError preserves recognized status codes without storing arbitrary error details.
+func auditError(err error) *sol.Error {
+	var se *sol.Error
+	code := "internal"
+	if errors.As(err, &se) {
+		switch se.Code {
+		case "bad_request", "unauthorized", "forbidden", "not_found", "conflict", "unavailable", "not_implemented":
+			code = se.Code
+		}
+	}
+	return sol.Errorf(code, "action failed")
+}
+
 // setResult records the outcome of an approved item's action, and holds its output in memory
 // for the requester for resultTTL. The output is never written to disk.
 func (in *inbox) setResult(id string, out json.RawMessage, err error) error {
@@ -289,8 +305,8 @@ func (in *inbox) setResult(id string, out json.RawMessage, err error) error {
 		in.items[i].Outcome = "ok"
 		if err != nil {
 			var se *sol.Error
-			if !errors.As(err, &se) {
-				se = sol.Errorf("internal", "action failed")
+			if in.items[i].SecretArgs || !errors.As(err, &se) {
+				se = auditError(err)
 			}
 			in.items[i].Outcome, in.items[i].Error = "error", se
 		} else if len(out) > 0 {
@@ -376,9 +392,10 @@ func (s *Server) postInbox(q req, w http.ResponseWriter, r *http.Request) (any, 
 // memory (API.md section 8). For a call to a contact's app, the same app here says which are secret.
 func (s *Server) postApproval(it item, c sol.ActionCall) (sol.InboxResult, error) {
 	call := sol.ActionCall{Action: c.Action, Args: c.Args, Person: c.Person}
-	it.ArgsDigest = argsDigest(c.Args)
+	it.AuditVersion = sol.AuditVersion
 	var secret json.RawMessage
 	if spec, ok := s.localSpec(sol.ActionCall{Action: c.Action}); ok {
+		it.ArgsDigest = spec.AuditDigest(c.Args)
 		if red, changed := spec.Input.Redact(c.Args); changed {
 			secret, call.Args, it.SecretArgs = c.Args, red, true
 		}
@@ -543,10 +560,14 @@ func (s *Server) Answer(ctx context.Context, id string, approve bool) (json.RawM
 	} else {
 		out, err = s.run(ctx, it.App, *it.Action, who, true)
 	}
+	spec, known := s.localSpec(*it.Action)
+	if err != nil && (!known || it.SecretArgs || spec.SecretArgs() || spec.OutputSecret) {
+		err = auditError(err)
+	}
 	if rerr := s.inbox.setResult(it.ID, out, err); rerr != nil {
 		s.log.Warn("inbox: recording a result", "err", rerr)
 	}
-	if spec, ok := s.localSpec(*it.Action); ok && spec.OutputSecret {
+	if known && spec.OutputSecret {
 		out = nil
 	}
 	return out, err

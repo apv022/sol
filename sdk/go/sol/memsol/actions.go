@@ -3,8 +3,6 @@ package memsol
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -304,15 +302,10 @@ func (c *Client) invoke(req sol.ActionCall, approved bool, filed time.Time) (sol
 		}
 	}
 	if spec.Effect != sol.EffectRead && !req.DryRun {
-		sum := sha256.Sum256(req.Args)
-		result := "ok"
-		if err != nil {
-			result = "error: " + err.Error()
-		}
 		n.mu.Lock()
 		target.activity = append(target.activity, sol.ActivityEntry{Time: n.Now().UTC(), Person: c.person.ID,
 			Device: c.device.ID, Agent: c.agent, App: app, Action: req.Action,
-			ArgsDigest: "sha256:" + hex.EncodeToString(sum[:]), Result: result})
+			AuditVersion: sol.AuditVersion, ArgsDigest: spec.AuditDigest(req.Args), Result: spec.AuditResult(err)})
 		n.mu.Unlock()
 	}
 	return res, err

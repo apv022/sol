@@ -236,7 +236,7 @@ func (s *Server) run(ctx context.Context, requester string, c sol.ActionCall, wh
 	}
 	out, err := s.dispatch(ctx, a.Addr, c, who)
 	if spec.Effect != sol.EffectRead && !c.DryRun {
-		s.logActivity(who, appID, c, err)
+		s.logActivity(who, appID, c, spec, err)
 	}
 	return out, err
 }
@@ -257,7 +257,7 @@ func (s *Server) runBuiltin(ctx context.Context, b *Builtin, requester string, c
 	}
 	out, err := b.Call(ctx, c)
 	if spec.Effect != sol.EffectRead && !c.DryRun {
-		s.logActivity(who, b.ID, c, err)
+		s.logActivity(who, b.ID, c, spec, err)
 	}
 	return out, err
 }
@@ -312,13 +312,9 @@ func relay(resp *http.Response) (json.RawMessage, error) {
 
 // logActivity appends a row to the activity log. Failures are logged, never fatal: the action
 // already ran.
-func (s *Server) logActivity(who caller, app string, c sol.ActionCall, err error) {
-	result := "ok"
-	if err != nil {
-		result = "error: " + err.Error()
-	}
+func (s *Server) logActivity(who caller, app string, c sol.ActionCall, spec sol.ActionSpec, err error) {
 	row := sol.ActivityEntry{Time: time.Now().UTC(), Person: who.person, Device: who.device, Agent: who.agent,
-		App: app, Action: c.Action, ArgsDigest: argsDigest(c.Args), Result: result}
+		App: app, Action: c.Action, AuditVersion: sol.AuditVersion, ArgsDigest: spec.AuditDigest(c.Args), Result: spec.AuditResult(err)}
 	b, _ := json.Marshal(row)
 	if _, err := s.n.Store.Append(feeds.InternalApp, ActivityFeed, b); err != nil {
 		s.log.Warn("activity log", "err", err)
@@ -352,6 +348,14 @@ func (s *Server) activity(q req, w http.ResponseWriter, r *http.Request) (any, e
 	for _, e := range es {
 		var row sol.ActivityEntry
 		if json.Unmarshal(e.Body, &row) == nil {
+			// Do not expose legacy details: their original action schema is not
+			// recorded. The signed feed is left intact for replication.
+			if row.AuditVersion != sol.AuditVersion {
+				row.ArgsDigest = ""
+				if row.Result != "ok" {
+					row.Result = "error: action failed"
+				}
+			}
 			out = append(out, row)
 		}
 	}

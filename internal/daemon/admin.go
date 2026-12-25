@@ -4,9 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -254,18 +252,16 @@ func (d *Daemon) appChanged(id string) {
 	d.emit(EvApp, removed("id", id))
 }
 
-// activity appends a sol.* row to the activity log: what changed, a digest of the arguments
-// (never the arguments, which may hold secrets), and the result.
-func (d *Daemon) activity(action string, args any, err error) {
-	b, _ := json.Marshal(args)
-	sum := sha256.Sum256(b)
+// activity appends a sol.* row to the activity log. Direct admin calls have
+// no action-input schema, so keep the outcome but no fingerprint or error details.
+func (d *Daemon) activity(action string, _ any, err error) {
 	result := "ok"
 	if err != nil {
-		result = "error: " + err.Error()
+		result = "error: action failed"
 	}
 	me, dev := d.me()
 	row := sol.ActivityEntry{Time: time.Now().UTC(), Person: me, Device: dev, App: "sol", Action: action,
-		ArgsDigest: "sha256:" + hex.EncodeToString(sum[:]), Result: result}
+		AuditVersion: sol.AuditVersion, Result: result}
 	out, _ := json.Marshal(row)
 	if me == "" {
 		return // no person yet: no feed to write to

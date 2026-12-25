@@ -2,6 +2,8 @@ package appapi
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +13,12 @@ import (
 
 	"github.com/apv022/sol/sdk/go/sol"
 )
+
+// argsDigest creates a representative legacy record for migration fixtures.
+func argsDigest(args json.RawMessage) string {
+	sum := sha256.Sum256(args)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
 
 const secret = "S3CRET-value-4c1d"
 
@@ -31,7 +39,7 @@ func TestInboxMigrationScrubs(t *testing.T) {
 	old := []item{
 		{ID: "in-1", App: "vault", Kind: "approval", Answer: "approved", Action: &sol.ActionCall{Action: "vault.get", Args: args},
 			Result: json.RawMessage(`{"password":"` + secret + `"}`)},
-		{ID: "in-2", App: "vault", Kind: "approval", Answer: "denied", Action: &sol.ActionCall{Action: "vault.unlock", Args: args}},
+		{ID: "in-2", App: "vault", Kind: "approval", ArgsDigest: argsDigest(args), Answer: "denied", Action: &sol.ActionCall{Action: "vault.unlock", Args: args}},
 		{ID: "in-3", App: "vault", Kind: "approval", Answer: "approved", Action: &sol.ActionCall{Action: "vault.unlock", Args: args},
 			Error: sol.Errorf("forbidden", "wrong password")},
 		{ID: "in-4", App: "vault", Kind: "approval", Action: &sol.ActionCall{Action: "vault.note", Args: json.RawMessage(`{"text":"keep"}`)}},
@@ -48,10 +56,9 @@ func TestInboxMigrationScrubs(t *testing.T) {
 	if disk := readInbox(t, dir); bytes.Contains(disk, []byte(secret)) || !bytes.Contains(disk, []byte(`"keep"`)) {
 		t.Fatalf("after migration: %s", disk)
 	}
-	want := argsDigest(args)
 	for _, id := range []string{"in-1", "in-2", "in-3"} {
 		it, _ := in.get(id)
-		if it.Action == nil || it.Action.Args != nil || it.Result != nil || it.ArgsDigest != want {
+		if it.Action == nil || it.Action.Args != nil || it.Result != nil || it.ArgsDigest != "" {
 			t.Fatalf("%s: %+v", id, it)
 		}
 	}
@@ -91,8 +98,8 @@ func TestInboxSecretArgsAndResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(readInbox(t, dir), []byte(secret)) {
-		t.Fatal("secret args on disk while open")
+	if disk := readInbox(t, dir); bytes.Contains(disk, []byte(secret)) || bytes.Contains(disk, []byte(argsDigest(args))) {
+		t.Fatal("sensitive details on disk while open")
 	}
 	full, err := in.answer(id, true)
 	if err != nil || !bytes.Equal(full.Action.Args, args) {
