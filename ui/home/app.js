@@ -7,6 +7,7 @@ import { applySettings, toast } from '/kit/kit.js';
 import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
 import { solLogo, syncFavicon, watchFavicon } from './brand.js';
+import { connectedGrants, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
 import { createAdmin, followAdmin } from '/admin.js';
 import { instances, instanceControls, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
@@ -62,7 +63,10 @@ async function load(key) {
     state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
     if (key === 'theme') { wallpaperReady = !!v?.settings; applyTheme(); }
     if (key === 'status') refreshSites(v?.solnet);
-    if (key === 'devices') for (const d of list(state.devices)) refreshPairedLauncher(d);
+    if (key === 'devices') {
+      for (const d of list(state.devices)) refreshPairedLauncher(d);
+      syncShortcuts();
+    }
     saveCache(); draw();
   } catch (e) { if (e.status !== 401) console.warn('load', key, e.message); }
 }
@@ -137,6 +141,7 @@ function dialog(heading, body, build) {
 function confirmDialog({ title, text, action, danger = true, run }) {
   dialog(title, html`<p>${text}</p><div class="dlg-actions"><button type="button" data-no>Cancel</button><button type="button" class="primary ${danger ? 'danger' : ''}" data-yes>${action}</button></div>`, (d, close) => {
     d.querySelector('[data-no]').onclick = close;
+    d.querySelector('[data-no]').focus();
     d.querySelector('[data-yes]').onclick = async () => { close(); await act(run, null); };
   });
 }
@@ -680,31 +685,48 @@ function settingsView() {
   const wp = wallpaperOf(s.wallpaper, state.wallpapers);
   const customs = list(state.wallpapers).filter((c) => /^[a-f0-9]{16}$/.test(c.id));
   const inApp = isAndroidApp();
+  const grants = connectedGrants(list(state.apps));
+  const group = (key, icon, label, hint, contents) => inApp ? html`
+    <details class="phone-settings" data-group="${key}">
+      <summary><span class="row-icon">${ic(icon)}</span><span class="grow">${label}<span class="row-sub">${hint}</span></span>${ic('chevron-down')}</summary>
+      ${contents}
+    </details>` : contents;
   return html`<div class="page">${pageHead('Settings')}
     ${st.upgrade ? html`<section class="section"><h3 class="group-title">Quantum-safe upgrade</h3><div class="list"><div data-item class="wrap"><span class="grow"><span class="row-title wraps">This Sol moved to post-quantum keys</span><span class="row-sub wraps">Your files, notes, tasks, calendars and settings came along${st.upgrade.entries_copied ? ` (${st.upgrade.entries_copied} entries of app data)` : ''}. Still to do: ${list(st.upgrade.redo).join('; ')}.</span></span></div></div></section>` : ''}
+    ${group('account', 'user', 'Account', meName() || 'Profile and browser sessions', html`
     ${profileCard(st)}
-    ${updateView()}
+    <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>`)}
     ${phoneQ.matches ? html`<div class="list section"><a data-item data-chevron href="#/devices"><span class="row-icon">${ic('device')}</span><span class="grow">Devices</span></a><a data-item data-chevron href="#/sharing"><span class="row-icon">${ic('share')}</span><span class="grow">Sharing</span></a></div>` : ''}
+    ${inApp ? group('apps', 'grid', 'Apps & Home', 'App list and launcher shortcuts', html`
+      <div class="list"><a href="#/apps" data-item data-chevron>Browse apps</a>
+      ${window.SolAndroid?.editShortcuts ? html`<button type="button" data-item data-act="edit-shortcuts" data-chevron>Long-press shortcuts</button>` : ''}</div>`) : ''}
+    ${group('access', 'lock', 'Permissions', 'Connected apps and device access', html`
+    ${grants.length ? html`<section class="section"><h3 class="group-title">Connected apps</h3><div class="list">${grants.map((a) => html`<div data-item><span class="row-icon ext-icon">${appArt(a)}</span><span class="grow"><span class="row-title">${a.name || a.id}</span><span class="row-sub">${a.package || a.id}${a.package ? html`<br>Grant ${a.id}` : ''} · ${list(a.scopes).join(', ') || 'no scopes'}</span></span><button type="button" class="danger" data-act="rm-ext-app" data-id="${a.id}" data-name="${a.name || a.id}" aria-label="Remove ${a.name || a.id} grant ${a.id}" title="Remove access">${inApp ? ic('trash') : 'Remove'}</button></div>`)}</div>
+      <p class="group-footer">Apps on this device that you allowed to use Sol. Removing one ends its access at once.</p></section>` : ''}
+    ${window.SolAndroid?.revokeDeviceAccess ? html`<section class="section"><h3 class="group-title">Device access</h3><div class="list"><button type="button" data-item data-act="revoke-device"><span class="grow">Revoke access…<span class="row-sub">Microphone, photo backup and files for all apps</span></span>${ic('chevron')}</button></div></section>` : ''}
+`)}
+    ${group('display', 'sun', 'Appearance', 'Theme, text, controls and wallpaper', html`
     <section class="section"><h3 class="group-title">Appearance</h3><div class="list">
       <div data-item><span class="grow">Look</span>${seg('scheme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], s.scheme || 'auto')}</div>
       <div data-item><span class="grow">Accent</span><span class="swatches">${ACCENTS.map((c) => html`<button type="button" class="swatch" data-var-sw="${c}" data-set="accent" data-v="${c === ACCENTS[0] ? '' : c}" aria-label="Accent ${c}" aria-pressed="${acc.kind === 'swatch' && acc.value.toLowerCase() === (c === ACCENTS[0] ? '' : c.toLowerCase())}"></button>`)}
         <label class="swatch-pick" data-on="${acc.kind === 'custom'}" data-var-sw="${acc.kind === 'custom' ? acc.value : ACCENTS[0]}" title="Pick any colour"><input type="color" data-accent-picker value="${acc.kind === 'custom' ? acc.value : ACCENTS[0].toLowerCase()}" aria-label="Custom accent colour"></label></span></div>
       <div data-item><span class="grow">Density</span>${seg('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']], s.density || 'comfortable')}</div>
       <div data-item><span class="grow">Corners</span>${seg('radius', [['rounded', 'Rounded'], ['square', 'Square']], s.radius || 'rounded')}</div>
-      <div data-item><span class="grow">Glass<span class="row-sub">Translucent bars and panels</span></span><input type="checkbox" role="switch" data-toggle="glass" aria-label="Glass" ${s.glass === 'off' ? '' : raw('checked')}></div>
+      <label data-item><span class="grow">Glass<span class="row-sub">Translucent bars and panels</span></span><input type="checkbox" role="switch" data-toggle="glass" aria-label="Glass" ${s.glass === 'off' ? '' : raw('checked')}></label>
       <div data-item><span class="grow">Font</span><select data-select="font" class="fit" aria-label="Font">${[['system', 'System'], ['inter', 'Inter'], ['mono', 'Monospace']].map(([v, l]) => html`<option value="${v}" ${(s.font || 'system') === v ? raw('selected') : ''}>${l}</option>`)}</select></div>
       <div data-item><span class="grow">Theme</span><select data-select="theme" class="fit" aria-label="Theme">${list(state.themes?.themes).map((t) => html`<option value="${t.name}" ${t.name === (state.theme?.name || state.themes?.active) ? raw('selected') : ''}>${t.title || t.name}</option>`)}</select></div></div></section>
     <section class="section"><h3 class="group-title">Wallpaper</h3><div class="list"><div class="wps">${WALLPAPERS.map(([v, l]) => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${v}" aria-pressed="${wp.name === v}"><span class="wp" data-wallpaper="${v}"><span class="sun"></span></span>${l}</button></div>`)}
       ${customs.map((c, n) => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${c.setting}" aria-pressed="${wp.id === c.id}"><span class="wp" data-wallpaper="custom" data-var-wp-image="url(/wallpapers/${c.id})"></span>Mine ${n + 1}</button><button type="button" class="wp-del" data-act="del-wallpaper" data-id="${c.id}" aria-label="Delete this wallpaper">${ic('close')}</button></div>`)}</div>
-      <div data-item><span class="grow">Add your own<span class="row-sub">PNG, JPEG or WebP, up to 15 MB</span></span><button type="button" class="tinted" data-act="add-wallpaper">${ic('plus')}Choose image</button></div></div></section>
+      <div data-item><span class="grow">Add your own<span class="row-sub">PNG, JPEG or WebP, up to 15 MB</span></span><button type="button" class="tinted" data-act="add-wallpaper">${ic('plus')}Choose image</button></div></div></section>`)}
     ${state.notifications?.supported ? html`<section class="section"><h3 class="group-title">Notifications</h3><div class="list"><div data-item><span class="grow">Desktop notifications<span class="row-sub">${state.notifications.override ? 'SOL_NOTIFY=' + state.notifications.override + ' overrides this on this device.' : 'Approvals and notices from your apps, on this device'}</span></span><input type="checkbox" role="switch" data-notify aria-label="Desktop notifications" ${state.notifications.desktop ? raw('checked') : ''}></div></div></section>` : ''}
+    ${group('backup', 'storage', 'Backup & recovery', bk.confirmed ? 'Backup words confirmed' : 'Save your recovery words', html`
     <section class="section"><h3 class="group-title">Backup</h3><div class="list"><div data-item><span class="grow">Backup words<span class="row-sub">${bk.confirmed ? 'You confirmed your backup.' : 'Write down your 24 words so you can restore Sol.'}</span></span>${bk.confirmed ? html`<span class="badge ok">Backed up</span>` : list(bk.words).length ? html`<button class="primary" type="button" data-act="backup">Show words</button>` : ''}</div></div>
-      <p class="group-footer">To restore on a new device, choose “Restore from backup words” when you set up Sol.</p></section>
-    ${list(state.apps).some((a) => a.external) ? html`<section class="section"><h3 class="group-title">Connected apps</h3><div class="list">${list(state.apps).filter((a) => a.external).map((a) => html`<div data-item><span class="row-icon ext-icon">${appArt(a)}</span><span class="grow"><span class="row-title">${a.name || a.id}</span><span class="row-sub">${a.package || a.id} · ${list(a.scopes).join(', ') || 'no scopes'}</span></span><button type="button" class="danger" data-act="rm-ext-app" data-id="${a.id}" data-name="${a.name || a.id}">Remove</button></div>`)}</div>
-      <p class="group-footer">Apps on this device that you allowed to use Sol. Removing one ends its access at once.</p></section>` : ''}
-    <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
-    <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
-    <section class="section"><h3 class="group-title">This device</h3><div class="list"><div data-item><span class="grow">Remove Sol from this device<span class="row-sub">${inApp ? 'Erases Sol and its files on this phone. You can then start new, add it to your Sol again, or restore from your backup words.' : 'Your identity is moved aside (not deleted) and the synced folder stays. You can then start new, add this computer to your Sol, or restore from your backup words.'}</span></span><button type="button" class="danger" data-act="reset">Remove…</button></div></div></section>
+      <p class="group-footer">To restore on a new device, choose “Restore from backup words” when you set up Sol.</p></section>`)}
+    ${group('version', 'info', 'About & updates', st.version ? 'Sol ' + st.version : 'Check for updates', html`
+    ${updateView()}
+    <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>`)}
+    ${group('reset', 'phone', 'Remove Sol', 'Erase Sol from this phone', html`
+    <section class="section"><h3 class="group-title">This device</h3><div class="list"><div data-item><span class="grow">Remove Sol from this device<span class="row-sub">${inApp ? 'Erases Sol and its files on this phone. You can then start new, add it to your Sol again, or restore from your backup words.' : 'Your identity is moved aside (not deleted) and the synced folder stays. You can then start new, add this computer to your Sol, or restore from your backup words.'}</span></span><button type="button" class="danger" data-act="reset">Remove…</button></div></div></section>`)}
     <section class="section"><details class="adv"><summary class="group-title">Advanced</summary>
     <section class="section"><h3 class="group-title">Automation keys</h3>${list(state.agents).length ? html`<div class="list">${list(state.agents).map((a) => html`<div data-item><span class="row-icon">${ic('agent')}</span><span class="grow"><span class="row-title">${a.name}</span><span class="row-sub">${list(a.scopes).join(', ') || 'no scopes'} · expires ${relTime(a.expires)}</span></span><button type="button" class="danger" data-act="revoke-agent" data-id="${a.name}">Revoke</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">No agent keys</div></div>`}
       <p class="group-footer"><button type="button" class="tinted" data-act="new-agent">${ic('plus')}New automation key</button></p>
@@ -749,8 +771,7 @@ function transportRows(ts) {
 
 // Home: a calm overview on the wallpaper: greeting and date, glass widgets, app grid, Inbox preview.
 let firstPaint = true;
-/** The installed apps that have a UI to open. */
-const uiApps = () => list(state.apps).filter((a) => a.url);
+
 function homeView() {
   const now = new Date();
   const ppl = list(state.people), online = ppl.filter(isOnline), ds = list(state.devices);
@@ -766,7 +787,7 @@ function homeView() {
       ${st ? html`<a class="widget" data-var-i="2" href="#/settings"><span class="widget-title">${ic('storage')}Storage</span><span class="widget-body"><span class="widget-value">${st.value}</span><span class="widget-sub">${st.sub}</span></span></a>` : ''}
     </div>
     <div class="home-cols">
-      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map((a, i) => appTile(a, i))}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}${siteTiles()}</section>
+      <section aria-label="Apps"><a href="#/apps">Apps and app directory</a>${apps.length ? html`<div class="app-grid">${apps.map(androidTile)}</div>` : html`<p class="home-empty">No apps installed yet.</p>`}${siteTiles()}</section>
       <aside class="inbox-card glass" aria-label="Inbox"><h2>Inbox <a href="#/inbox">${items.length > preview.length ? `See all (${items.length})` : 'See all'}</a></h2>${preview.length ? preview.map((i) => inboxItem(i, true)) : html`<div class="empty-sm">All caught up</div>`}</aside>
     </div></div>`;
 }
@@ -808,6 +829,13 @@ function readLocation(key) {
 function launcherApps() {
   return instances(state.apps, list(state.devices), pairedLaunchers, readLocation);
 }
+function syncShortcuts() {
+  if (window.SolAndroid?.syncHostedShortcuts && state.devices) {
+    // Publish a single snapshot after discovery, avoiding a launcher rewrite per device.
+    if (state.devices.some(d => !d.this && pairedLaunchers.get(d.id)?.error === 'Checking…')) return;
+    window.SolAndroid.syncHostedShortcuts(JSON.stringify(hostedShortcuts(state.devices, pairedLaunchers)));
+  }
+}
 async function refreshPairedLauncher(d) {
   if (d.this) return;
   const key = 'host.' + d.id;
@@ -818,6 +846,7 @@ async function refreshPairedLauncher(d) {
   if (!d.online) return;
   try {
     const fresh = await admin.hostedApps(d.id);
+    if (window.SolAndroid?.pinHostedApp) entry.key = await deviceKey(d.id);
     if (pairedLaunchers.get(d.id) !== entry) return;
     entry.rows = list(fresh);
     entry.error = '';
@@ -825,6 +854,8 @@ async function refreshPairedLauncher(d) {
   } catch (e) {
     entry.error = e.code === 'forbidden' ? 'Not authorized' : 'Unavailable';
   }
+  if (pairedLaunchers.get(d.id) !== entry) return;
+  syncShortcuts();
   draw();
 }
 let hostApps = null;
@@ -863,7 +894,7 @@ function appHostView() {
     <button type="button" data-act="follow-directory-channel" data-host="${host.id}">Follow a publisher</button>
     <p class="muted">Channels sync across your devices. A publisher must offer a signed build for this host. Sol itself uses a separate updater.</p>` : ''}
     <div class="list">${list(hostApps.rows).map((a, index) => html`<div data-item><span class="grow">${a.id} · ${a.version}</span>
-    ${a.installed ? html`<span>Installed: ${a.installed}${a.process ? ' · '+a.process : ''}${a.previous ? ' · Previous version kept on host: '+a.previous : ''}</span>${a.url ? html`<a class="btn" href="${a.url}">Open on ${host.name}</a>${window.SolAndroid?.pinHostedApp ? html`<button type="button" data-act="pin-hosted-app" data-index="${index}">Add to home screen</button>` : ''}` : ''}` : ''}
+    ${a.installed ? html`<span>Installed: ${a.installed}${a.process ? ' · '+a.process : ''}${a.previous ? ' · Previous version kept on host: '+a.previous : ''}</span>${a.url ? html`<a class="btn" href="${a.url}">Open on ${host.name}</a>` : ''}` : ''}
     ${a.owner_ui && !host.this && a.installed ? html`<span>Use Apps for verified updates.</span>` : !a.installable ? html`<span>No compatible build</span>` : a.installed === a.version ? '' :
     hostApps.confirm?.row === a ? html`<span>Publisher: ${a.channel} · Release ${a.seq}</span><span>${requestedAccess(hostApps.confirm.review)}</span><span>Only proceed if you trust this publisher. Native apps run as your OS user on ${host.name}.</span><button type="button" class="primary" data-act="host-install" data-index="${index}">Confirm ${a.installed ? 'update' : 'install'}</button>${host.this ? hostApprovalControls(devices) : ''}<button type="button" data-act="host-cancel">Cancel</button>` :
     html`<button type="button" data-act="host-review" data-index="${index}">${a.installed ? 'Update' : 'Install'} on ${host.name}</button>`}</div>`)}</div>` : ''}</section>`;
@@ -891,11 +922,41 @@ function appDirectoryView() {
   </section>`;
 }
 
+// The same action is reachable by touch, keyboard and long press on Home and Apps.
+function androidTile(app, index) {
+  const tile = appTile(app, index);
+  if (!isAndroidApp() || !window.SolAndroid?.addToHomeScreen || !app.device || (!app.url && appOpenKind(app) !== 'native')) return tile;
+  return html`<div class="android-tile">${tile}<button type="button" class="plain" data-act="android-options" data-id="${app.id}" data-device="${app.device}" aria-label="Actions for ${app.name}">${ic('more')}</button></div>`;
+}
+
+function androidOptions(button) {
+  const {id, device} = button.dataset;
+  const current = () => launcherApps().find(a => a.id === id && a.device === device);
+  const app = current();
+  if (!app) return;
+  dialog(app.name, html`<div class="list"><button type="button" data-item data-pin>${ic('phone')}Add to Android home screen</button>
+    <button type="button" data-item data-edit>${ic('pin')}Manage long-press shortcuts</button></div>`, (d, close) => {
+    d.querySelector('[data-edit]').onclick = () => { close(); window.SolAndroid.editShortcuts(); };
+    d.querySelector('[data-pin]').onclick = () => {
+      close();
+      const row = current();
+      const remote = hostedShortcuts(list(state.devices), pairedLaunchers)
+        .find(a => a.id === id && a.host === pairedLaunchers.get(device)?.key);
+      syncShortcuts();
+      const accepted = row && (device === 'local' ? window.SolAndroid.addToHomeScreen(id, row.name)
+        : remote && window.SolAndroid.pinHostedApp(id, remote.host, remote.name));
+      if (!accepted) toast('Shortcut unavailable. Check the app, device and launcher.', {kind:'error'});
+    };
+  });
+}
+document.addEventListener('contextmenu', e => {
+  const button = e.target.closest('.android-tile')?.querySelector('[data-act="android-options"]');
+  if (button) { e.preventDefault(); androidOptions(button); }
+});
+
 function appsView() {
-  const apps = launcherApps(), web = uiApps();
-  // Android app only: pin an app to the phone's home screen (window.SolAndroid, android/README.md).
-  const pin = window.SolAndroid?.addToHomeScreen && web.length ? html`<section class="section"><div class="list">${web.map((a) => html`<button type="button" data-item data-act="pin-app" data-id="${a.id}" data-name="${a.name}">${ic('plus')}Add ${a.name} to home screen</button>`)}</div></section>` : '';
-  return html`<div class="page">${pageHead('Apps')}${apps.length ? html`<div class="app-grid in-page">${apps.map((a, i) => appTile(a, i))}</div>` : html`<div class="empty"><h3>No apps yet</h3><p>Apps you install show up here.</p></div>`}${siteTiles()}${apps.map(instanceControls)}${appHostView()}${window.SolAndroid?.editShortcuts ? html`<button type="button" data-act="edit-shortcuts">Long-press shortcuts</button><button type="button" data-act="revoke-device">Revoke microphone, photo backup and file access</button>` : ''}${pin}${appDirectoryView()}</div>`;
+  const apps = launcherApps();
+  return html`<div class="page">${pageHead('Apps')}${apps.length ? html`<div class="app-grid in-page">${apps.map(androidTile)}</div>` : html`<div class="empty"><h3>No apps yet</h3><p>Apps you install show up here.</p></div>`}${siteTiles()}${apps.map(instanceControls)}${appHostView()}${appDirectoryView()}</div>`;
 }
 
 const NAV = [['home', 'Home', 'home', '#/'], ['people', 'People', 'people', '#/people'], ['devices', 'Devices', 'device', '#/devices'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['sharing', 'Sharing', 'share', '#/sharing'], ['settings', 'Settings', 'settings', '#/settings']];
@@ -942,7 +1003,9 @@ function paint() {
     if (!live) directory = { id: directory.id, state: 'inactive' };
     else if (directory.state === 'inactive' || directory.reachable !== live.reachable) showServices(directory.id);
   }
+  const expanded = new Set(Array.from(main.querySelectorAll('details[data-group][open]'), d => d.dataset.group));
   render(main, views[route.name]());
+  for (const d of main.querySelectorAll('details[data-group]')) d.open = expanded.has(d.dataset.group);
   chrome();
   main.scrollTop = top;
   if (firstPaint && route.name === 'home' && state.apps) { firstPaint = false; document.body.classList.add('first'); setTimeout(() => document.body.classList.remove('first'), 2600); }
@@ -973,11 +1036,12 @@ const ACTIONS = {
   deny: (el) => act(() => admin.deny(el.dataset.id), 'Denied'),
   dismiss: (el) => act(() => admin.dismiss(el.dataset.id), 'Dismissed'),
   'clear-inbox': () => act(() => admin.clearInbox(), 'Cleared'),
-  'rm-ext-app': (el) => confirmDialog({ title: `Remove ${el.dataset.name}?`, text: 'It can no longer use Sol. What it kept in Sol stays, so connecting it again loses nothing.', action: 'Remove', run: async () => { await admin.removeApp(el.dataset.id); toast('Removed'); } }),
+  'rm-ext-app': (el) => confirmDialog({ title: `Remove ${el.dataset.name}?`, text: `Grant ${el.dataset.id} will lose access immediately. Other grants and saved data stay in Sol.`, action: 'Remove', run: async () => { await admin.removeApp(el.dataset.id); await load('apps'); toast('Removed');
+    requestAnimationFrame(() => document.querySelector('[data-group="access"] summary')?.focus()); } }),
   'rm-service': stopService,
   'close-tunnel': (el) => act(() => admin.closeTunnel(el.dataset.id), 'Closed'),
   'revoke-agent': (el) => confirmDialog({ title: `Revoke ${el.dataset.id}?`, text: 'Its key stops working right away.', action: 'Revoke', run: async () => { await admin.revokeAgent(el.dataset.id); await load('agents'); toast('Revoked'); } }),
-  'revoke-session': (el) => act(async () => { await admin.revokeSession(el.dataset.id); await load('status'); }, 'Revoked'),
+  'revoke-session': (el) => confirmDialog({title: 'Revoke this session?', text: 'This browser will have to sign in again.', action: 'Revoke', run: async () => { await admin.revokeSession(el.dataset.id); await load('status'); }}),
   logout: () => act(async () => { await admin.logout(); lock(); }),
   reset: () => resetDialog(),
   network: () => act(() => admin.networkChanged(), 'Checking the network'),
@@ -1158,12 +1222,6 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.act === 'check-latest') return manualUpdate();
   if (t.dataset.act === 'install-latest') return manualUpdate(t.dataset.id);
   if (t.dataset.act === 'app-host') { await loadHostApps(t.dataset.id); return; }
-  if (t.dataset.act === 'pin-hosted-app') {
-    const a = hostApps?.rows?.[Number(t.dataset.index)];
-    const key = a?.url && /^http:\/\/[a-z0-9-]+\.([0-9a-f]{16})\.paired-app\.localhost:\d+\/$/.exec(a.url)?.[1];
-    if (!key || !window.SolAndroid?.pinHostedApp?.(a.id, key, a.id)) toast('Could not add the shortcut', {kind:'error'});
-    return;
-  }
   if (t.dataset.act === 'host-review' || t.dataset.act === 'host-cancel') {
     if (!hostApps || hostApps.pending) return;
     const row = hostApps.rows?.[Number(t.dataset.index)];
@@ -1211,7 +1269,7 @@ document.addEventListener('click', async (e) => {
   }
   if (t.dataset.act === 'revoke-device') { window.SolAndroid?.revokeDeviceAccess?.(); return; }
   if (t.dataset.act === 'edit-shortcuts') { window.SolAndroid?.editShortcuts?.(); return; }
-  if (t.dataset.act === 'pin-app') { window.SolAndroid?.addToHomeScreen?.(t.dataset.id, t.dataset.name); return; }
+  if (t.dataset.act === 'android-options') { androidOptions(t); return; }
   if (t.dataset.act === 'open-native') { e.preventDefault(); openNative(t.dataset.id, t.dataset.peer); return; }
   ACTIONS[t.dataset.act]?.(t);
 });
@@ -1307,7 +1365,25 @@ async function preferHome() {
   } catch { /* Missing split DNS, browser trust or support leaves localhost usable. */ }
   return false;
 }
-if (!await preferHome()) {
+async function openShortcut() {
+  const key = window.SolAndroid?.takeShortcut?.();
+  if (!key) return false;
+  try {
+    const target = await resolveShortcut(key, admin);
+    if (target.native) {
+      if (!window.SolAndroid.openApp(target.native)) throw new Error('Could not open this Android app.');
+    } else {
+      location.replace(target.url);
+      return true;
+    }
+  } catch (err) {
+    dialog('Cannot open shortcut', html`<p>${err.message || 'This app is unavailable.'}</p><div class="dlg-actions"><a class="btn" href="#/apps">View apps</a></div>`, (d, close) => {
+      d.querySelector('a').onclick = close;
+    });
+  }
+  return false;
+}
+if (!await preferHome() && !await openShortcut()) {
   // A cross-site landing is just a shell. Establish at most one session
   // before starting parallel data requests.
   if (location.origin === 'https://home.sol' || document.querySelector('meta[name="sol-home"]')) await load('status');

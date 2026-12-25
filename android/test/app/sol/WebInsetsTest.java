@@ -9,7 +9,7 @@ public class WebInsetsTest {
     }
 
     public static void main(String[] args) {
-        for (String host : new String[]{"git.0123456789abcdef.paired-app.localhost",
+        for (String host : new String[]{"localhost", "git.0123456789abcdef.paired-app.localhost",
                 "reader.abcdef0123456789.paired-app.localhost"}) {
             check(host, true, 0, 103, 0, 48, 0);
             check(host, true, 112, 54, 88, 0, 0);
@@ -17,7 +17,7 @@ public class WebInsetsTest {
             check(host, true, 0, 69, 0, 120, 27);
             check(host, true, 0, 0, 0, 0, 0);
         }
-        for (String host : new String[]{null, "localhost", "files.localhost", "paired-app.localhost",
+        for (String host : new String[]{null, "files.localhost", "paired-app.localhost",
                 "other.paired-app.localhost.invalid"}) check(host, false, 76, 125, 2, 68, 0);
         System.out.println("WebInsets OK");
     }

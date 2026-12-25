@@ -22,6 +22,11 @@ public final class MenuPinsTest {
         p.change("reader", false);
         if (!reopen(p.save()).equals("notes,camera,reader") || !reopen("gone,notes,notes,host:foo").equals("notes,camera,reader")
                 || new MenuPins("").compare("alpha","same","beta","Same") >= 0) throw new AssertionError();
+        String host = "host:0123456789abcdef:thoth";
+        p = new MenuPins("host:bad:thoth,thoth,native:reader," + host);
+        p.change(host, true);
+        if (!new MenuPins(p.save()).save().equals(host + ",thoth,native:reader"))
+            throw new AssertionError("same app on different devices");
         System.out.println("MenuPins OK");
     }
 }

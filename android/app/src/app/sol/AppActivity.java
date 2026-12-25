@@ -75,7 +75,7 @@ public class AppActivity extends Activity {
     private void label(String name) {
         Context app = getApplicationContext();
         new Thread(() -> {
-            android.graphics.Bitmap icon = Shortcuts.icon(app, id, name);
+            android.graphics.Bitmap icon = hostKey == null ? Shortcuts.icon(app, id, name) : Shortcuts.fallback("host:" + hostKey + ":" + id, name);
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 setTitle(name);
@@ -87,12 +87,24 @@ public class AppActivity extends Activity {
     private void showApp() {
         if (shown || sw == null || sw.web == null) return;
         shown = true;
-        sw.show(hostKey == null ? SolWeb.appUrl(id) : "http://" + id + "." + hostKey + ".paired-app.localhost:" + NodeService.PORT + "/");
+        if (getIntent().getBooleanExtra("shortcut", false)) {
+            // Resolve against fresh authenticated directories after login. Never substitute a
+            // local app for a disconnected device or reuse a previously granted package name.
+            String key = hostKey != null ? hostKey : getIntent().getBooleanExtra("external", false) ? "native" : "local";
+            sw.shortcut.set(key + ":" + id);
+            sw.show(SolWeb.HOME);
+        } else sw.show(SolWeb.appUrl(id));
     }
 
     @Override
     protected void onNewIntent(Intent in) {
-        super.onNewIntent(in); // the same app again (intoExisting): its task comes back as it was
+        super.onNewIntent(in);
+        if (in.getBooleanExtra("shortcut", false) && in.getData() != null && in.getData().equals(getIntent().getData())
+                && (hostKey != null || in.getBooleanExtra("external", false))) {
+            setIntent(in);
+            shown = false;
+            if (NodeService.isReady()) showApp();
+        }
     }
 
     @Override

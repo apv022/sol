@@ -211,3 +211,62 @@ select.fit { width: auto; }
 .app[data-native][aria-disabled="true"], .side-app[data-native] { opacity: .6; cursor: default; }
 .app .app-where { font-size: var(--fs-caption); font-weight: 400; opacity: .85; margin-top: calc(-1 * var(--space-1)); }
 .ext-icon sol-app-icon { --size: 28px; }
+
+/* Android launcher and Settings. Keep the label readable separately from the action. */
+.android-tile { display: flex; flex-direction: column; min-width: 0; align-items: center; }
+.android-tile .app { width: 100%; }
+.android-tile .app span { white-space: normal; overflow-wrap: anywhere; }
+.android-tile button { min-width: 48px; min-height: 48px; color: inherit; background: transparent; }
+.home .android-tile { color: var(--wp-ink); }
+.phone-settings { background: var(--surface); border-radius: var(--radius-group); margin-bottom: var(--space-2); }
+.phone-settings summary { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--row-pad); min-height: 56px; cursor: pointer; font-weight: 500; }
+.phone-settings summary::-webkit-details-marker { display: none; }
+.phone-settings summary > sol-icon { color: var(--label-2); }
+.phone-settings[open] summary > sol-icon { transform: rotate(180deg); }
+.phone-settings summary .row-sub { font-weight: 400; white-space: normal; }
+.phone-settings[open] { padding-bottom: var(--space-1); }
+.phone-settings .section { margin-bottom: var(--space-3); }
+.phone-settings .section > [role="status"] { padding-inline: var(--row-pad); }
+.phone-settings button[data-act="rm-ext-app"] { flex: none; width: 48px; height: 48px; padding: 0; background: transparent; }
+.phone-settings [data-act="rm-ext-app"] sol-icon { --size: 20px; }
+.phone-settings .row-sub, .phone-settings .row-title { white-space: normal; overflow-wrap: anywhere; }
+.phone-settings .row-sub { font-size: var(--fs-footnote); }
+.phone-settings .list > [data-item] { min-height: 48px; flex-wrap: wrap; }
+.phone-settings .list > [data-item] > .grow { flex: 1 1 7rem; }
+.phone-settings button:not(.swatch), .phone-settings select { min-height: 48px; }
+.phone-settings .segmented { flex-wrap: wrap; max-width: 100%; }
+.phone-settings .swatches { flex-wrap: wrap; }
+.phone-settings :is(.swatch, .swatch-pick) { width: 48px; height: 48px; }
+@media (max-width: 760px) {
+  .shell main { top: var(--safe-top); left: var(--safe-left); right: var(--safe-right); bottom: calc(var(--tab-h) + var(--safe-bottom)); padding-bottom: 0; }
+  .shell .tabbar { padding-left: max(var(--safe-left), var(--space-1)); padding-right: max(var(--safe-right), var(--space-1)); }
+  .shell :is(.page, .home) { padding: var(--space-3) var(--space-4) var(--space-6); overflow-wrap: anywhere; }
+  .shell .page :is(.list > [data-item], .profile-actions, .page-head) { flex-wrap: wrap; }
+  .shell .page :is(button, .btn, select, .segmented, .row-ctl, [data-item] > *) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .shell .page :is(button, .btn):not(.swatch, .wp-del), .shell summary, .dlg-actions > button { min-height: 48px; }
+  .shell .page .list > [data-item] > button { width: auto; flex: none; }
+  .shell[data-route="apps"] .page > :is(button, a.btn) { margin-block: var(--space-1); }
+  .shell[data-route="apps"] [data-instance] { padding: var(--space-3); border-radius: var(--radius-group); background: var(--surface); }
+  .shell[data-route="apps"] [data-instance] h3 { margin-top: 0; }
+  .shell[data-route="apps"] [data-instance] :is(button, .btn) { margin-block: var(--space-1); }
+  .shell[data-route="apps"] .app-grid { margin-bottom: var(--space-4); }
+}
+@media (max-width: 359px) {
+  .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 761px) {
+  .shell { padding: calc(var(--space-3) + var(--safe-top)) calc(var(--space-3) + var(--safe-right)) calc(var(--space-3) + var(--safe-bottom)) calc(var(--space-3) + var(--safe-left)); }
+}
+.phone-settings .list > [data-item] { padding-block: var(--space-3); gap: var(--space-3); }
+.phone-settings .section { margin-bottom: var(--space-5); }
+.phone-settings .danger:not(.primary) { background: transparent; }
+.phone-settings :is(.row-sub, .group-footer) { font-size: .875rem; line-height: 1.45; }
+.phone-settings .row-icon { flex: none; }
+.phone-settings .profile-row .grow { flex: 1 1 8rem; }
+.phone-settings .segmented button { min-width: 48px; }
+.android-tile .plain sol-icon { --size: 20px; }
+@media (pointer: coarse), (max-width: 760px) {
+  sol-dialog .list > button[data-item], sol-dialog .dlg-actions > button { min-height: 48px; white-space: normal; }
+  .shell .page :is(a[data-item], button[data-item]) { min-height: 48px; }
+  .shell .page :is(.row-sub, .row-title) { white-space: normal; overflow-wrap: anywhere; }
+}

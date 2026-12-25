@@ -47,7 +47,6 @@ import java.util.Set;
 final class Shortcuts {
     private static final String TAG = "Sol";
     private static final String PREFS = "shortcuts";
-    private static final int MENU = 4;
 
     private Shortcuts() { }
 
@@ -56,9 +55,11 @@ final class Shortcuts {
 
     /** The app id in sol-app://&lt;id&gt;, or null. */
     static String idOf(Uri u) {
-        if (u == null || !"sol-app".equals(u.getScheme())) return null;
+        if (u == null || !"sol-app".equals(u.getScheme()) || u.getEncodedQuery() != null
+                || u.getEncodedFragment() != null || u.getHost() == null
+                || !u.getHost().equals(u.getEncodedAuthority())) return null;
         String id = u.getHost();
-        return validId(id) && (u.getPath() == null || u.getPath().isEmpty() || hostOf(u) != null) ? id : null;
+        return validId(id) && (u.getEncodedPath() == null || u.getEncodedPath().isEmpty() || hostOf(u) != null) ? id : null;
     }
 
     static boolean validHostKey(String key) {
@@ -67,7 +68,7 @@ final class Shortcuts {
 
     static String hostOf(Uri u) {
         if (u == null) return null;
-        String path = u.getPath();
+        String path = u.getEncodedPath();
         if (path == null || !path.startsWith("/") || !validHostKey(path.substring(1))) return null;
         return path.substring(1);
     }
@@ -82,8 +83,15 @@ final class Shortcuts {
 
     /** One installed app with a UI. */
     static final class App {
-        final String id, name;
-        App(String id, String name) { this.id = id; this.name = name; }
+        final String id, name, key, host;
+        final boolean external;
+        App(String id, String name, String host, boolean external) {
+            this.id = id;
+            this.name = name;
+            this.host = host;
+            this.external = external;
+            this.key = host != null ? "host:" + host + ":" + id : external ? "native:" + id : id;
+        }
     }
 
     /** The apps with a UI as last listed by the node (from preferences, so it works offline). */
@@ -99,13 +107,33 @@ final class Shortcuts {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 String id = o.optString("id");
-                if (!validId(id) || !o.optBoolean("ui", false)) continue;
+                boolean external = o.optBoolean("external") && !o.optString("package").isEmpty();
+                if (!validId(id) || !(o.optBoolean("ui", false) || external)) continue;
                 String name = o.optString("name", "").trim();
-                out.add(new App(id, name.isEmpty() ? id : name));
+                out.add(new App(id, name.isEmpty() ? id : name, null, external));
             }
         } catch (JSONException ignored) { }
-        out.sort((x, y) -> pins.compare(x.id, x.name, y.id, y.name));
+        try {
+            JSONArray hosted = new JSONArray(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("hosted", "[]"));
+            for (int i = 0; i < hosted.length(); i++) {
+                JSONObject o = hosted.getJSONObject(i);
+                String id = o.getString("id"), host = o.getString("host"), name = o.getString("name").trim();
+                if (validId(id) && validHostKey(host) && !name.isEmpty())
+                    out.add(new App(id, name.substring(0, Math.min(80, name.length())), host, false));
+            }
+        } catch (JSONException ignored) { }
+        out.sort((x, y) -> pins.compare(x.key, x.name, y.key, y.name));
         return out;
+    }
+
+    // Only Home publishes live paired-directory rows. They are labels, never navigation URLs.
+    static void syncHosted(Context c, String json) {
+        if (json == null || json.length() > 262144) return;
+        SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (json.equals(sp.getString("hosted", "[]"))) return;
+        try { new JSONArray(json); } catch (JSONException e) { return; }
+        sp.edit().putString("hosted", json).remove("sig").apply();
+        refreshAsync(c);
     }
 
     private static MenuPins pins(Context c) {
@@ -119,27 +147,27 @@ final class Shortcuts {
         String[] labels = new String[rows.size()];
         for (int i = 0; i < rows.size(); i++) {
             App row = rows.get(i);
-            labels[i] = (pins.pinned(row.id) ? "Pinned · " : "") + row.name + " (" + row.id + ")";
+            labels[i] = (pins.pinned(row.key) ? "Pinned · " : "") + row.name + " (" + row.id + ")";
         }
         new android.app.AlertDialog.Builder(a).setTitle("Long-press shortcuts")
             .setItems(labels, (dialog, index) -> {
                 App row = rows.get(index);
                 android.content.DialogInterface.OnClickListener save = (d, which) -> {
-                    pins.change(row.id, which == android.content.DialogInterface.BUTTON_POSITIVE);
+                    pins.change(row.key, which == android.content.DialogInterface.BUTTON_POSITIVE);
                     a.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("pins", pins.save()).apply();
                     refreshAsync(a);
                     edit(a);
                 };
                 android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(a).setTitle(row.name)
                         .setPositiveButton("Pin first", save).setNegativeButton("Cancel", null);
-                if (pins.pinned(row.id)) b.setNeutralButton("Unpin", save);
+                if (pins.pinned(row.key)) b.setNeutralButton("Unpin", save);
                 b.show();
             }).setPositiveButton("Done", null).show();
     }
 
     /** The app's display name, or null when it is not an installed app with a UI. */
     static String appName(Context c, String id) {
-        for (App a : apps(c)) if (a.id.equals(id)) return a.name;
+        for (App a : apps(c)) if (a.host == null && a.id.equals(id)) return a.name;
         return null;
     }
 
@@ -156,10 +184,10 @@ final class Shortcuts {
         sp.edit().putString("apps", json).apply();
         MenuPins pins = pins(c);
         List<App> apps = apps(c, pins);
-        StringBuilder sig = new StringBuilder();
+        StringBuilder sig = new StringBuilder("routes-v2;");
         for (App a : apps) {
-            fetchIcon(c, a.id);
-            sig.append(a.id).append('=').append(a.name).append('/').append(ShortcutIcon.fingerprint(new File(iconDir(c), a.id + ".png"))).append(';');
+            if (a.host == null && !a.external) fetchIcon(c, a.id);
+            sig.append(a.key).append('=').append(a.name).append('/').append(ShortcutIcon.fingerprint(new File(iconDir(c), a.id + ".png"))).append(';');
         }
         String signature = pins.signature(sig.toString());
         if (signature.equals(sp.getString("sig", null))) return;
@@ -167,10 +195,10 @@ final class Shortcuts {
         if (sm == null) return;
         List<ShortcutInfo> menu = new ArrayList<>();
         Set<String> ids = new HashSet<>();
-        int max = Math.min(MENU, sm.getMaxShortcutCountPerActivity());
+        int max = sm.getMaxShortcutCountPerActivity();
         for (App a : apps) {
-            ids.add(a.id);
-            if (menu.size() < max) menu.add(info(c, a.id, a.name, menu.size()));
+            ids.add(a.key);
+            if (menu.size() < max) menu.add(info(c, a, menu.size()));
         }
         try {
             if (!sm.setDynamicShortcuts(menu)) return;
@@ -180,12 +208,11 @@ final class Shortcuts {
             List<String> gone = new ArrayList<>();
             for (ShortcutInfo s : sm.getPinnedShortcuts()) {
                 String id = s.getId();
-                if (id.startsWith("host:")) continue; // the host origin reports offline/removal
                 if (ids.contains(id)) {
                     int rank = 0;
-                    while (!apps.get(rank).id.equals(id)) rank++;
-                    update.add(info(c, id, apps.get(rank).name, rank));
-                } else gone.add(id);
+                    while (!apps.get(rank).key.equals(id)) rank++;
+                    update.add(info(c, apps.get(rank), rank));
+                } else if (!id.startsWith("host:")) gone.add(id); // offline hosts can return
             }
             if (!update.isEmpty()) {
                 List<String> back = new ArrayList<>();
@@ -231,49 +258,32 @@ final class Shortcuts {
         if (fs != null) for (File f : fs) f.delete();
     }
 
-    private static ShortcutInfo info(Context c, String id, String name, int rank) {
-        if (name == null) name = id;
-        return new ShortcutInfo.Builder(c, id)
-                .setShortLabel(name)
-                .setLongLabel(name)
-                .setIcon(Icon.createWithAdaptiveBitmap(icon(c, id, name)))
-                .setIntent(shortcutIntent(c, id, name))
-                .setRank(rank)
-                .build();
+    private static ShortcutInfo info(Context c, App app, int rank) {
+        Intent intent = shortcutIntent(c, app.id, app.name);
+        if (app.host != null) intent.setData(Uri.parse("sol-app://" + app.id + "/" + app.host));
+        if (app.external) intent.putExtra("external", true);
+        Bitmap image = app.host == null ? icon(c, app.id, app.name) : fallback(app.key, app.name);
+        return new ShortcutInfo.Builder(c, app.key)
+                .setShortLabel(app.name).setLongLabel(app.name)
+                .setIcon(Icon.createWithAdaptiveBitmap(image))
+                .setIntent(intent).setRank(rank).build();
     }
 
-    /**
-     * "Add to home screen": asks the launcher to pin the app's icon (the launcher shows its own
-     * confirmation). False when the launcher cannot pin shortcuts. The icon may need the network
-     * (the node on loopback), so the request is made from a background thread.
-     */
-    static boolean pin(Activity a, String id, String name) {
-        ShortcutManager sm = a.getSystemService(ShortcutManager.class);
-        if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
-        Context app = a.getApplicationContext();
-        new Thread(() -> {
-            fetchIcon(app, id);
-            ShortcutInfo s = info(app, id, name, 0);
-            try {
-                sm.requestPinShortcut(s, null);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "pin shortcut: " + e.getMessage());
-            }
-        }, "sol-pin").start();
-        return true;
+    /** Keep the original host:<device>:<id> pin and sol-app://<id>/<device> intent. */
+    static boolean pinHosted(Activity a, String id, String host) {
+        return validHostKey(host) && pin(a, id, host);
     }
 
-    static boolean pinHosted(Activity a, String id, String host, String name) {
+    /** Ask the launcher for confirmation, using only an inventory entry, never a page label. */
+    static boolean pin(Activity a, String id, String host) {
         ShortcutManager sm = a.getSystemService(ShortcutManager.class);
         if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
-        String raw = name == null ? "" : name.trim();
-        String label = raw.isEmpty() ? id : raw.substring(0, Math.min(64, raw.length()));
-        Intent i = shortcutIntent(a, id, label).setData(Uri.parse("sol-app://" + id + "/" + host));
-        ShortcutInfo shortcut = new ShortcutInfo.Builder(a, "host:" + host + ":" + id)
-                .setShortLabel(label).setLongLabel(label).setIntent(i)
-                .setIcon(Icon.createWithAdaptiveBitmap(icon(a, id, label))).build();
-        try { return sm.requestPinShortcut(shortcut, null); }
-        catch (RuntimeException e) { return false; }
+        for (App row : apps(a)) {
+            if (!row.id.equals(id) || !java.util.Objects.equals(row.host, host)) continue;
+            try { return sm.requestPinShortcut(info(a, row, 0), null); }
+            catch (RuntimeException e) { return false; }
+        }
+        return false;
     }
 
     // ---- icons ----

@@ -88,6 +88,8 @@ final class SolWeb {
     private String afterLogin;
     /** The URL of the top-level page, kept for the bridge (which runs off the UI thread). */
     private volatile String pageUrl;
+    // Populated only by the private Android shortcut activity, never by a URL fragment.
+    final java.util.concurrent.atomic.AtomicReference<String> shortcut = new java.util.concurrent.atomic.AtomicReference<>();
     /** App sign-ins that failed in a row: stop sending the page round in circles. */
     private int openFailures;
     /** Notes' recorder: state changes reach the Notes page here (registered by build). */
@@ -111,7 +113,7 @@ final class SolWeb {
     private boolean hostedViewport;
     private int barBottom;
 
-    /** Local kit pages draw under the bars. Hosted pages may have no kit at all. */
+    /** Home and paired pages use native margins. Local apps can draw under the bars. */
     void edgeToEdge() {
         android.view.Window w = act.getWindow();
         if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
@@ -210,7 +212,7 @@ final class SolWeb {
         }
     }
 
-    /** Only local kit pages need CSS insets. A hosted page already fits inside the bars. */
+    /** Only local apps need CSS insets. Home and paired pages already fit inside the bars. */
     void pushInsets() {
         if (web == null) return;
         String u = web.getUrl();
@@ -1153,9 +1155,19 @@ final class SolWeb {
         }
 
         @android.webkit.JavascriptInterface
+        public String takeShortcut() {
+            return home() ? shortcut.getAndSet(null) : null;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void syncHostedShortcuts(String rows) {
+            if (home()) Shortcuts.syncHosted(act, rows);
+        }
+
+        @android.webkit.JavascriptInterface
         public boolean pinHostedApp(String appId, String hostKey, String label) {
             if (!home() || !Shortcuts.validId(appId) || !Shortcuts.validHostKey(hostKey)) return false;
-            return Shortcuts.pinHosted(act, appId, hostKey, label);
+            return Shortcuts.pinHosted(act, appId, hostKey);
         }
 
         @android.webkit.JavascriptInterface
@@ -1175,7 +1187,7 @@ final class SolWeb {
         @android.webkit.JavascriptInterface
         public boolean addToHomeScreen(String appId, String name) {
             if (!home() || !Shortcuts.validId(appId) || Shortcuts.appName(act, appId) == null) return false;
-            return Shortcuts.pin(act, appId, name == null || name.trim().isEmpty() ? appId : name.trim());
+            return Shortcuts.pin(act, appId, null);
         }
     }
 

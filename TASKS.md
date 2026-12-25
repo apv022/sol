@@ -1288,3 +1288,8 @@ reset the connection. No connection to the live host.
 - [x] Verify cached app and channel identity and signature before persisting
   an Android binding. Exercise background binding during the wrong-publisher
   fixture and ensure only the subsequent genuine offer is eligible.
+
+## Android Home and registered shortcuts
+
+- [x] Keep the Home scroller outside system bars and the IME. Use grouped Android Settings and identify each revocable registration. Populate dynamic and pinned Android shortcuts from registered local apps and authenticated paired directories. Recheck each target after login, including its device and landing path.
+- [ ] Verify launcher confirmation, accepted and declined pins, offline restart and hardware keyboard/IME in a physical Android upgrade. Browser bridge fixtures and native policy tests cannot prove launcher behavior.

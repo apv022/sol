@@ -8,7 +8,7 @@ final class MenuPins {
     private final List<String> order = new ArrayList<>();
 
     MenuPins(String saved) {
-        for (String id : saved.split(",")) if (id.matches("[a-z][a-z0-9-]{1,31}") && !order.contains(id)) order.add(id);
+        for (String id : saved.split(",")) if (id.matches("(host:[0-9a-f]{16}:|native:)?[a-z][a-z0-9-]{1,31}") && !order.contains(id)) order.add(id);
     }
 
     String save() { return String.join(",", order); }
