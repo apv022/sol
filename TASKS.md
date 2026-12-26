@@ -2,7 +2,7 @@
 
 ## Notes proportions
 
-- [ ] Review phone list and editor height in the standalone Notes source, including recorder spacing, text scaling and keyboard focus. Preserve recording behavior.
+- [x] Pin Notes 19d0f21 for a compact phone header and idle recorder. Checked both themes, enlarged text and editor focus with a reduced viewport. Recording behavior stays unchanged.
 
 ## Home shortcuts and navigation
 
