@@ -29,6 +29,9 @@ for attempt in range(15):
         elif settings:
             if package != 'com.android.settings' or node.get('class') != 'android.widget.Switch' or node.get('checked') != 'false':
                 continue
+        elif sys.argv[1] == 'public':
+            if package not in ('com.android.packageinstaller', 'com.google.android.packageinstaller') or node.get('text','').lower() not in ('update','install'):
+                continue
         elif package != 'com.android.packageinstaller' or node.get('text','').lower() not in ('update','install'):
             continue
         if node.get('enabled') != 'true':

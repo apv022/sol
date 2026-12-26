@@ -10,7 +10,7 @@ import org.json.JSONObject;
 
 /** Only installed in the disposable emulator, signed by its test keystore. */
 public class Upgrade extends Instrumentation {
-    private String digest, app, known;
+    private String digest, app, known, publicPackage;
     private boolean pin, edgeTest;
     private Activity activity;
 
@@ -19,6 +19,7 @@ public class Upgrade extends Instrumentation {
         digest = args.getString("digest");
         app = args.getString("app", "sol");
         known = args.getString("known");
+        publicPackage = args.getString("publicPackage");
         pin = args.containsKey("pin");
         edgeTest = args.containsKey("edges");
         start();
@@ -293,6 +294,28 @@ public class Upgrade extends Instrumentation {
         try {
             Intent launch = new Intent().setClassName("app.sol","app.sol.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = startActivitySync(launch);
+            if (publicPackage != null) {
+                String pkg = publicPackage;
+                if (!pkg.equals("io.solarae.ares") && !pkg.equals("app.raychat")) throw new AssertionError("unexpected package");
+                android.content.pm.PackageManager pm = activity.getPackageManager();
+                android.content.pm.PackageInfo info = pm.getPackageInfo(pkg, 0);
+                org.json.JSONArray apps = new org.json.JSONArray().put(new JSONObject().put("external", true).put("package", pkg));
+                JSONObject versions = (JSONObject) method("UpdateInstaller", "versions", android.content.pm.PackageManager.class,
+                        String.class, org.json.JSONArray.class).invoke(null, pm, activity.getPackageName(), apps);
+                if (!versions.has(pkg)) throw new AssertionError("package unavailable");
+                java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+                try (java.io.InputStream in = new java.io.FileInputStream(info.applicationInfo.sourceDir)) {
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) != -1;) sha.update(buf, 0, n);
+                }
+                StringBuilder hash = new StringBuilder();
+                for (byte b : sha.digest()) hash.append(String.format("%02x", b));
+                versions.getJSONObject(pkg).put("code", info.getLongVersionCode()).put("hash", hash.toString());
+                Bundle out = new Bundle();
+                out.putString("versions", versions.toString());
+                finish(Activity.RESULT_OK, out);
+                return;
+            }
             if (edgeTest) {
                 try { edges(); } catch (Exception e) {
                     Bundle failure = new Bundle();

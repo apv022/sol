@@ -104,3 +104,11 @@ for mode in threebutton gestural; do
  adb shell am instrument -w -e edges yes app.sol.review/.Upgrade | tee "edges-$mode.log"
  grep -F 'edges=passed' "edges-$mode.log"
 done
+
+# Validation branch only. Never apply this extra job to a release build.
+if [[ ${GITHUB_REF:-} == refs/heads/validation/android-public-039 ]];then
+ adb emu kill
+ wait "$guest" || true
+ trap - EXIT
+ bash "$repo/android/test/upgrade/public" guest
+fi

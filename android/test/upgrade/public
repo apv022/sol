@@ -1,0 +1,125 @@
+#!/bin/bash
+# Only validation/android-public-039. Both channels and both APK signers must
+# verify before any public payload may reach the disposable Package Manager.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+mode=${1:?baseline, check or guest}
+case "$mode" in
+ baseline|check) out=$(mktemp -d); trap 'rm -rf "$out"' EXIT;;
+ guest)
+  test "${GITHUB_ACTIONS:-}" = true
+  test "${GITHUB_REF:-}" = refs/heads/validation/android-public-039
+  out=$TC/public-releases; mkdir "$out";;
+ *) exit 1;;
+esac
+export PATH=${ANDROID_HOME:?}/build-tools/35.0.0:$PATH
+echo "{\"Replace\":{\"$PWD/internal/daemon/drill_test.go\":\"$PWD/android/test/upgrade/fixture.go.txt\"}}" >"$out/test.json"
+declare -A codes
+select_app(){
+ app=$1
+ dir=$out/$app
+ case "$app" in
+  ares) old=0.1.57; next=0.1.58; label=Ares; pkg=io.solarae.ares; cert=a1f0d3f7f0a3946b572b34f3fbd7a5adfc14290a2c84b04f44427a7fd6b2e3e3;;
+  raychat) old=0.3.5; next=0.3.6; label=Raychat; pkg=app.raychat; cert=4f2d2d0bbb2df01e7ee047f0c4cb69c0a55ba270fe08995c3192878fcf6370ea;;
+  *) exit 1;;
+ esac
+}
+verify(){
+ PUBLIC_APP=$app PUBLIC_DIR=$dir go test -count=1 -v -overlay "$out/test.json" ./internal/daemon -run '^TestPublicRelease$' | tee "$dir/verification.log"
+ grep -Fq -- '--- PASS: TestPublicRelease' "$dir/verification.log"
+}
+download(){
+ local v=$1 name=ares.apk
+ if [[ $app == raychat ]];then name=raychat-$v.apk;fi
+ local base=https://github.com/apv022/$app/releases/download/v$v
+ curl -qfsSL --retry 3 --max-time 60 --proto '=https' --max-filesize 40960 "$base/sol-channel.bin" -o "$dir/$v.bin"
+ curl -qfsSL --retry 3 --max-time 120 --proto '=https' --max-filesize 536870912 "$base/$name" -o "$dir/$v.apk"
+}
+inspect(){
+ local v=$1 actual code
+ apksigner verify --print-certs "$dir/$v.apk" >"$dir/$v.signers"
+ actual=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$dir/$v.signers")
+ test "$actual" = "$cert"
+ aapt dump badging "$dir/$v.apk" >"$dir/$v.badging"
+ code=$(sed -n "1s/^package: name='\\([^']*\\)' versionCode='\\([0-9]*\\)' versionName='\\([^']*\\)'.*/\\1 \\2 \\3/p" "$dir/$v.badging")
+ read -r got value version <<<"$code"
+ [[ $got == "$pkg" && $value =~ ^[1-9][0-9]*$ && $version == "$v" ]]
+ grep -Fxq "application-label:'$label'" "$dir/$v.badging"
+ codes[$app,$v]=$value
+ echo "Verified $pkg version=$v code=$value signer=$actual"
+}
+targets=(ares raychat)
+if [[ $mode == check && -n ${2:-} ]];then targets=("$2");fi
+for id in "${targets[@]}"; do
+ select_app "$id"
+ mkdir "$dir"
+ download "$old"
+ if [[ $mode == baseline ]];then
+  PUBLIC_BASELINE_ONLY=1 verify
+ else
+  download "$next"
+  verify
+  inspect "$next"
+ fi
+ inspect "$old"
+ if [[ $mode != baseline ]];then
+  test "${codes[$app,$next]}" -gt "${codes[$app,$old]}"
+ fi
+done
+if [[ $mode != guest ]];then exit 0;fi
+
+# The original AOSP guest supports x86 only. Keep its complete checks and
+# start a separate clean Google APIs image for ARM-only public releases.
+export ANDROID_SERIAL=emulator-5566
+image='system-images;android-30;google_apis;x86_64'
+sdkmanager "$image"
+avdmanager create avd -n signed -k "$image" --device pixel --path "$ANDROID_AVD_HOME/signed.avd" <<<no
+if ! test -f "$ANDROID_AVD_HOME/signed.ini";then
+ test -s "$ANDROID_AVD_HOME/signed.avd/config.ini"
+ printf 'avd.ini.encoding=UTF-8\npath=%s/signed.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/signed.ini"
+fi
+emulator -avd signed -port 5566 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect >"$out/emu.log" 2>&1 &
+guest=$!
+trap 'tail -20 "$out/emu.log"; adb emu kill || true' EXIT
+sleep 5
+kill -0 "$guest"
+timeout 240 adb wait-for-device
+timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 2; done'
+adb shell input keyevent 82
+adb shell getprop ro.product.cpu.abilist | tee "$out/abi"
+grep -Fwq arm64-v8a "$out/abi"
+adb install "$TC/2.apk"
+adb install "$TC/drill.apk"
+adb shell run-as app.sol mkdir -p files/sol/channels/blobs
+adb shell am start -a android.settings.MANAGE_UNKNOWN_APP_SOURCES -d package:app.sol
+python3 "$TC/tap.py" settings
+installed(){
+ local v=$1 hash
+ hash=$(sha256sum "$dir/$v.apk" | cut -d' ' -f1)
+ adb shell am instrument -w -e publicPackage "$pkg" app.sol.review/.Upgrade >"$dir/result"
+ sed -n 's/^INSTRUMENTATION_RESULT: versions=//p' "$dir/result" >"$dir/versions.json"
+ python3 - "$dir/versions.json" "$pkg" "$v" "${codes[$app,$v]}" "$cert" "$hash" <<'PY'
+import json,sys
+path,pkg,v,code,cert,digest=sys.argv[1:]
+with open(path) as f:
+    info=json.load(f)[pkg]
+if info != dict(version=v,code=int(code),cert=cert,hash=digest):
+    raise SystemExit("installed package identity mismatch")
+print(f"PackageManager and installed base APK verified: {pkg} {v} ({code}) {digest}")
+PY
+}
+for id in ares raychat;do
+ select_app "$id"
+ adb install "$dir/$old.apk"
+ installed "$old"
+ PUBLIC_STAGE=1 verify
+ hash=$(sha256sum "$dir/$next.apk"|cut -d' ' -f1)
+ adb shell -T "run-as app.sol sh -c 'cat > files/sol/channels/blobs/$hash'" <"$dir/$next.apk"
+ adb shell -T "run-as app.sol sh -c 'cat > files/sol/android-install.json'" <"$dir/receipt.json"
+ adb shell am instrument -e app "$app" -e digest "$hash" app.sol.review/.Upgrade
+ python3 "$TC/tap.py" public "$label"
+ timeout 90 bash -c 'until adb shell dumpsys package "$1" | grep -F "versionName=$2";do sleep 2;done' _ "$pkg" "$next"
+ sleep 10
+ installed "$next"
+ echo "PASS $label $old -> $next via Sol and Android confirmation"
+done

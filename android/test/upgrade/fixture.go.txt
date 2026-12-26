@@ -195,3 +195,72 @@ func TestDisposableReaderStage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestPublicRelease verifies public artifacts only. It does not rewrite the
+// daemon's pins, the releases, or the runner's architecture. The guest has
+// arm64 translation, so use the production selector for that target explicitly.
+func TestPublicRelease(t *testing.T) {
+	id := os.Getenv("PUBLIC_APP")
+	old, next, pkg, cert := "0.1.57", "0.1.58", "io.solarae.ares", "a1f0d3f7f0a3946b572b34f3fbd7a5adfc14290a2c84b04f44427a7fd6b2e3e3"
+	switch id {
+	case "ares":
+	case "raychat":
+		old, next, pkg, cert = "0.3.5", "0.3.6", "app.raychat", "4f2d2d0bbb2df01e7ee047f0c4cb69c0a55ba270fe08995c3192878fcf6370ea"
+	default:
+		t.Fatal("unexpected public app")
+	}
+	input := os.Getenv("PUBLIC_DIR")
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join(input, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	check := func(version, from string) (identity.Release, identity.Artifact) {
+		raw := read(version + ".bin")
+		r, err := identity.ParseRelease(raw)
+		if err != nil || r.Version != version || verifyAppRelease(r, id, legacyPin(id)) != nil {
+			t.Fatalf("wrong %s channel or version %s", id, version)
+		}
+		a, err := compatibleUpdate(r, from, "android-arm64")
+		if err != nil || repositoryAsset("apv022/"+id, version, a) != nil {
+			t.Fatalf("invalid offer for %s %s", id, version)
+		}
+		file := "ares.apk"
+		if id == "raychat" {
+			file = id + "-" + version + ".apk"
+		}
+		data := read(version + ".apk")
+		hash := sha256.Sum256(data)
+		if a.Mirrors[0] != "https://github.com/apv022/"+id+"/releases/download/v"+version+"/"+file || a.Size != uint64(len(data)) || !bytes.Equal(hash[:], a.SHA256) {
+			t.Fatal("release artifact mismatch")
+		}
+		t.Logf("verified %s %s channel=%s apk=%s seq=%d", id, version, legacyPin(id), a.Hash(), r.Seq)
+		return r, a
+	}
+	first, _ := check(old, "0.0.0")
+	if os.Getenv("PUBLIC_BASELINE_ONLY") == "1" {
+		return
+	}
+	r, a := check(next, old)
+	if order, err := identity.CompareRelease(first, r); err != nil || order != 1 {
+		t.Fatal("release must advance")
+	}
+	if os.Getenv("PUBLIC_STAGE") != "1" {
+		return
+	}
+	var seen map[string]struct{ Version, Cert string }
+	if json.Unmarshal(read("versions.json"), &seen) != nil || seen[pkg].Version != old || seen[pkg].Cert != cert {
+		t.Fatal("unexpected installed Android identity")
+	}
+	// This receipt is the boundary to UpdateInstaller.open. The original
+	// fixtures above separately test the daemon's creation of receipts.
+	data, err := json.Marshal(map[string]string{"app": id, "package": pkg, "cert": cert, "hash": a.Hash(), "version": next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(input, "receipt.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
