@@ -2,6 +2,8 @@
 
 ## Home shortcuts and navigation
 
+- [x] Confirm the synthetic Android shortcut using the clickable Launcher3 placement button and verify the one-shot callback and saved host.
+
 - [x] Display one local Android package with separate grant controls. Use signer-checked package artwork and authenticated per-host icons for shortcuts, confirm Android placement through the launcher, and keep Sol Home pins independent.
 
 - [x] Search registered apps and settings, pin an exact device to Sol Home, and offer the Android launcher action from the live registration. Keep signed installs and access changes separate. Exercise two manual installations with no followed channels and one host offline.

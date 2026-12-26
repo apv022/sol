@@ -19,7 +19,9 @@ for attempt in range(15):
     for node in root.iter('node'):
         package = node.get('package')
         if sys.argv[1] == 'pin':
-            if package != 'com.android.launcher3' or node.get('text','').lower() not in ('add automatically','add to home screen','add'):
+            # "Add to Home screen" is the title and is enabled but never places a pin.
+            if (package != 'com.android.launcher3' or node.get('clickable') != 'true'
+                    or node.get('text','').lower() != 'add automatically'):
                 continue
         elif sys.argv[1] == 'audio':
             if package != 'com.android.permissioncontroller' or not node.get('resource-id','').endswith(':id/permission_allow_foreground_only_button'):
