@@ -138,6 +138,8 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".PinConfirmation" android:exported="false" />
+
         <!-- Approve / Deny / Dismiss on inbox notifications. -->
         <receiver
             android:name=".InboxReceiver"

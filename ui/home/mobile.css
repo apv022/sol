@@ -49,3 +49,17 @@
   sol-dialog .dlg-head .icon-btn, sol-dialog input:not([type="checkbox"]) { min-height: 48px; }
   sol-dialog .dlg-head .icon-btn { min-width: 48px; }
 }
+
+.shell .package-row[data-item] { align-items: flex-start; flex-wrap: nowrap; }
+.package-row .grow { min-width: 0; overflow-wrap: anywhere; }
+.package-row .grant { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.package-row .grant + .grant { border-top: 1px solid var(--separator); padding-top: var(--space-2); }
+.shell .package-row .grant button, .shell .registration button[data-act="toggle-pin"] {
+  min-width: 48px; min-height: 48px; flex: none; padding: 0 var(--space-2);
+}
+.shell .registration button[aria-pressed="true"] { background: var(--tint-subtle); color: var(--tint-text); }
+@media (max-width: 760px) {
+  .home .hero { display: flex; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; }
+  .home .hero-avatar { margin: 0; flex: none; }
+  .shell .page .registration[data-item] { gap: var(--space-1); padding-inline: var(--space-2); }
+}

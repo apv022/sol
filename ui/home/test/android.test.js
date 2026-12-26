@@ -58,3 +58,37 @@ test('Sol Home pins retain order and exact location independently of the default
   assert.deepEqual(homeEntries(saved,[{choices:[{...row,name:'Reader'}]}]).map(a=>a.name),['Reader · Oak']);
   assert.deepEqual(homeEntries(saved,[]),[]);
 });
+
+import {packageRows, shortcutPNG} from '../android.js';
+
+test('only verified local package rows group, preserving both grants and a previous pin', () => {
+  const base = {id:'ares', external:true, package:'io.solarae.ares', cert:'a'.repeat(64), scopes:['people']};
+  const rows = packageRows([base, {...base,id:'ares-mobile',scopes:['inbox']}, {...base,device:'oak'},
+    {...base,device:'birch'}, {...base,id:'other',cert:'b'.repeat(64)}, {...base,id:'unbound',package:''}],
+    [['ares-mobile','local']]);
+  assert.equal(rows.length,5);
+  assert.equal(rows[0].app.id,'ares-mobile');
+  assert.deepEqual(rows[0].grants.map(a => [a.id,a.scopes]),[['ares',['people']],['ares-mobile',['inbox']]]);
+});
+
+test('hosted artwork accepts only the current authenticated app, host and version', async () => {
+  const prior = window.fetch;
+  let calls = 0;
+  window.fetch = async (url, opts) => {
+    calls++;
+    assert.equal(url.origin, location.origin);
+    assert.equal(opts.redirect, 'error');
+    return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5"/></svg>',
+      {headers:{'Content-Type':'image/svg+xml'}});
+  };
+  try {
+    const path = '/app-icons/thoth?v=2&device=oak';
+    for (const icon of ['https://example.invalid/icon.svg','//other/icon',path+'&device=birch',path.replace('thoth','other'),
+      path.replace('oak','birch'),path.replace('2','1')])
+      assert.equal(await shortcutPNG({id:'thoth',version:'2',icon},'oak'),'');
+    assert.equal(calls,0);
+    const png = await shortcutPNG({id:'thoth',version:'2',icon:path},'oak');
+    assert.ok(png.startsWith('iVBORw0KGgo'));
+    assert.equal(calls,1);
+  } finally { window.fetch = prior; }
+});

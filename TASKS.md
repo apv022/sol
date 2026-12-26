@@ -2,6 +2,8 @@
 
 ## Home shortcuts and navigation
 
+- [x] Display one local Android package with separate grant controls. Use signer-checked package artwork and authenticated per-host icons for shortcuts, confirm Android placement through the launcher, and keep Sol Home pins independent.
+
 - [x] Search registered apps and settings, pin an exact device to Sol Home, and offer the Android launcher action from the live registration. Keep signed installs and access changes separate. Exercise two manual installations with no followed channels and one host offline.
 - [x] Combine the Android menu and desktop directory. Keep connected Android packages available without a running web process, and cover native launch and both pin destinations.
 

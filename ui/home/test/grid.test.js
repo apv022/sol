@@ -150,6 +150,7 @@ test('Sol Home keeps exact registrations across duplicate IDs, offline, removal 
   const phone = {SolAndroid:{pinHostedApp:()=>true}};
   render(el,registrationRow(home()[0], false, phone));
   assert.equal(el.querySelector('[data-act="app-actions"]').getAttribute('aria-label'),'Actions for Reader on Homelab');
+  assert.equal(el.querySelector('[data-act="toggle-pin"]').getAttribute('aria-pressed'),'false');
   assert.deepEqual(pinActions(home()[0],false,phone).map(p=>p.label),['Add to Sol Home','Add to Android home screen']);
   assert.ok(!el.textContent.includes('0123456789abcdef'));
   assert.equal(shortcutHost(home()[0]),'0123456789abcdef');
@@ -163,6 +164,7 @@ test('Sol Home keeps exact registrations across duplicate IDs, offline, removal 
     assert.equal(shortcutHost(saved),'');
     assert.equal(live.url,other.url);
     render(el,registrationRow(saved,true,phone));
+    assert.equal(el.querySelector('[data-act="toggle-pin"]').getAttribute('aria-pressed'),'true');
     assert.deepEqual(pinActions(saved,true,phone).map(p=>p.act),['unpin']);
     assert.ok(!el.querySelector('a'));
   };

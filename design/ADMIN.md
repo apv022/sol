@@ -80,7 +80,7 @@ other users on the same computer can reach loopback. So the browser needs a sess
 | `DELETE devices/{id}` | remove from my device list (admin devices only); `conflict` while it keeps blobs offloaded from this device that this device has no copy of (PROTOCOL.md §Offloading blobs), unless `?force=1` |
 | `POST invite` `{join, anonymous}` | a one-time link `{link, expires}` (pair a person, or join a device of mine); `anonymous` makes a pair link with only the onion, whose redeemer becomes an anonymous contact (an error while there is no onion yet; never with `join`) |
 | `POST pair` `{link}` | redeem a link |
-| `GET apps` | installed apps: id, name, version, running, url, icon, description, scopes; `icon` is a glyph name or `/app-icons/<id>?v=…`; an external app (API.md "Apps Sol does not run") also `external` and `package` |
+| `GET apps` | installed apps: id, name, version, running, url, icon, description, scopes; `icon` is a glyph name or `/app-icons/<id>?v=…`; an external app (API.md "Apps Sol does not run") also `external`, `package` and its public signing certificate SHA-256 `cert` |
 | `POST apps/install` `{dir}` · `POST apps/{id}/remove` · `POST apps/{id}/restart` | manage apps |
 | `GET services` | shared local services (port sharing): name, port, http, people |
 | `POST services` `{name, port, http, people}` · `PATCH services/{name}` · `DELETE services/{name}` | share a local port with people |

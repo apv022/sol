@@ -75,7 +75,7 @@ public class AppActivity extends Activity {
     private void label(String name) {
         Context app = getApplicationContext();
         new Thread(() -> {
-            android.graphics.Bitmap icon = hostKey == null ? Shortcuts.icon(app, id, name) : Shortcuts.fallback("host:" + hostKey + ":" + id, name);
+            android.graphics.Bitmap icon = hostKey == null ? Shortcuts.icon(app, id, name) : Shortcuts.icon(app, "host:" + hostKey + ":" + id, name);
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 setTitle(name);

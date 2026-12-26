@@ -126,7 +126,7 @@ func TestExternalApp(t *testing.T) {
 	}
 	var listed bool
 	for _, a := range apps {
-		listed = listed || (a.ID == "music" && a.External && a.Package == "org.example.music" && a.URL == "")
+		listed = listed || (a.ID == "music" && a.External && a.Package == "org.example.music" && a.Cert == extCert && a.URL == "")
 	}
 	if !listed {
 		t.Fatalf("apps %+v", apps)

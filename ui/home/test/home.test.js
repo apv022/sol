@@ -334,7 +334,7 @@ test('Sol marks inherit the existing tint in either scheme or with a custom acce
     frame.srcdoc = '<link rel="stylesheet" href="../../kit/tokens.css">' +
       '<link rel="stylesheet" href="../home.css">' +
       '<link id="sol-favicon" rel="icon" href="../icon.svg">' +
-      solLogo('brand-sun') + solLogo('hero-sol-logo');
+      solLogo('brand-sun') + solLogo('locked-logo');
     document.body.append(frame);
   });
   try {

@@ -5,6 +5,12 @@ import java.nio.file.Path;
 
 public final class ShortcutIconTest {
     public static void main(String[] args) throws Exception {
+        byte[] png = new byte[33];
+        byte[] header = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAMAAAADA");
+        System.arraycopy(header, 0, png, 0, header.length);
+        if (!ShortcutIcon.validPNG(png)) throw new AssertionError("192px");
+        png[16] = 1;
+        if (ShortcutIcon.validPNG(png) || ShortcutIcon.validPNG(new byte[300000])) throw new AssertionError("oversize");
         Path p = Files.createTempFile("icon", ".png");
         try {
             Files.write(p, new byte[]{1, 2});

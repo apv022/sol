@@ -111,6 +111,8 @@ type AppInfo struct {
 	Scopes      []string `json:"scopes"`
 	// Package is the Android package an external app is bound to (design/APPS_EVERYWHERE.md M5).
 	Package string `json:"package,omitempty"`
+	// Cert binds an Android icon and launch to the same signing identity as the grant.
+	Cert string `json:"cert,omitempty"`
 	// External is true for an app Sol does not run (it connected from outside, M5).
 	External bool `json:"external,omitempty"`
 	// Channel is the channel key an app installed from a channel is pinned to, Policy how its
@@ -211,7 +213,7 @@ func (d *Daemon) appInfo(s apphost.Status) AppInfo {
 		}
 	}
 	if b, ok := d.Host.External(s.ID); ok {
-		a.External, a.Package = true, b.Package
+		a.External, a.Package, a.Cert = true, b.Package, b.Cert
 		// An external app's manifest is its own claim: its icon may only name a kit glyph,
 		// never a path or URL the home page would load. Its real icon is the one the Android
 		// shell read from PackageManager, served from the UI root.

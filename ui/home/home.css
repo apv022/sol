@@ -10,8 +10,7 @@ body { overflow: hidden; background: var(--canvas); }
 .shell { position: relative; z-index: 1; display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: var(--space-3); height: 100vh; height: 100dvh; padding: var(--space-3); }
 .sidebar { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border-radius: var(--radius-sheet); box-shadow: var(--shadow-float), inset 0 0 0 var(--hairline) var(--glass-edge); overflow-y: auto; }
 .brand { color: inherit; text-decoration: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-4); font-size: var(--fs-title-2); line-height: var(--lh-title-2); font-weight: 700; letter-spacing: var(--tr-title-2); }
-.brand-sun, .hero-sol-logo { color: var(--tint); width: 28px; height: 28px; flex: none; }
-.hero-sol-logo { display: none; }
+.brand-sun { color: var(--tint); width: 28px; height: 28px; flex: none; }
 .side-item { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-h); padding: 0 var(--space-2); border-radius: var(--radius-control); color: var(--label); text-decoration: none; font-weight: 500; }
 .side-item > sol-icon { color: var(--tint-text); }
 @media (hover: hover) { .side-item:hover { background: var(--surface-hover); } }
@@ -163,7 +162,6 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
   .tabbar .badge { position: absolute; top: 4px; left: 54%; background: var(--red); color: var(--on-tint); }
   .home { padding: calc(var(--space-3) + var(--safe-top)) var(--space-4) var(--space-5); }
   .hero { padding: var(--space-1) 0 var(--space-3); }
-  .hero-sol-logo { display: block; margin-bottom: var(--space-2); }
   .hero .greet { font-size: var(--fs-title-1); line-height: var(--lh-title-1); }
   .hero .date { font-size: var(--fs-subhead); }
   .widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--space-5); }  /* two columns, nothing cut off; the third widget spans both */

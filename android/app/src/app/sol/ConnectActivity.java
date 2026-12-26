@@ -94,9 +94,9 @@ public class ConnectActivity extends Activity {
      * An adaptive icon is drawn full bleed (its background and foreground layers, without the
      * launcher's mask), so the grid's own rounded square shapes it like every other Sol app.
      */
-    private String iconPng(String pkg) {
+    static String iconPng(PackageManager pm, String pkg) {
         try {
-            Drawable d = getPackageManager().getApplicationIcon(pkg);
+            Drawable d = pm.getApplicationIcon(pkg);
             Bitmap bm = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bm);
             if (Build.VERSION.SDK_INT >= 26 && d instanceof AdaptiveIconDrawable) {
@@ -291,7 +291,7 @@ public class ConnectActivity extends Activity {
         final String req;
         try {
             JSONObject o = new JSONObject().put("manifest", manifest).put("package", caller).put("cert", cert);
-            String icon = iconPng(caller);
+            String icon = iconPng(getPackageManager(), caller);
             if (icon != null) o.put("icon_png", icon);
             req = o.toString();
         } catch (JSONException e) { fail("bad_request", e.getMessage()); return; }

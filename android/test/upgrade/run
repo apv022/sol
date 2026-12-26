@@ -71,3 +71,10 @@ adb shell -T "run-as app.sol sh -c 'cat > files/sol/android-install.json'" <ares
 adb shell am instrument -e app ares -e digest "$hash" app.sol.review/.Upgrade
 python3 tap.py installer 'Ares stand-in'
 timeout 90 bash -c 'until adb shell dumpsys package io.solarae.ares | grep -F "versionName=0.1.2"; do sleep 2; done'
+# Only the disposable AOSP launcher sees the synthetic Reader shortcut.
+adb shell am instrument -w -e pin yes app.sol.review/.Upgrade >pin.log &
+pin_job=$!
+python3 tap.py pin Reader
+wait "$pin_job"
+cat pin.log
+grep -F 'pin=confirmed exact host' pin.log

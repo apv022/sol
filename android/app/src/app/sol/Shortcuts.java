@@ -15,6 +15,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.util.Log;
+import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -37,11 +38,10 @@ import java.util.Set;
  * ShortcutActivity with sol-app://&lt;id&gt;, which shows the app in its own task (AppActivity).
  *
  * The app list comes from `libsol.so apps --json` and is kept in preferences, so names and the
- * list are known before the node serves. An app's icon is the node's
- * http://&lt;id&gt;.localhost:7777/_sol/icon-192.png (public, a full-bleed square, so it makes a
- * good adaptive icon), cached under files/icons/; when the node does not serve one, or it is
- * unreachable, a square in a colour derived from the id with the name's first letter is drawn
- * instead. Shortcuts are only rewritten when the app list changed (the launcher rate-limits
+ * list are known before the node serves. Local web icons come from the node, native ones from the
+ * grant's signing identity via PackageManager, and paired ones from Home's authenticated
+ * directory as fixed-size PNGs. Files are keyed like shortcut intents, including the host.
+ * Shortcuts are only rewritten when the app list changed (the launcher rate-limits
  * updates from the background).
  */
 final class Shortcuts {
@@ -83,9 +83,12 @@ final class Shortcuts {
 
     /** One installed app with a UI. */
     static final class App {
-        final String id, name, key, host;
+        final String id, name, key, host, pkg, cert;
         final boolean external;
-        App(String id, String name, String host, boolean external) {
+        App(String id, String name, String host, String pkg, String cert) {
+            this.pkg = pkg;
+            this.cert = cert;
+            boolean external = pkg != null;
             this.id = id;
             this.name = name;
             this.host = host;
@@ -110,7 +113,7 @@ final class Shortcuts {
                 boolean external = o.optBoolean("external") && !o.optString("package").isEmpty();
                 if (!validId(id) || !(o.optBoolean("ui", false) || external)) continue;
                 String name = o.optString("name", "").trim();
-                out.add(new App(id, name.isEmpty() ? id : name, null, external));
+                out.add(new App(id, name.isEmpty() ? id : name, null, external ? o.optString("package") : null, o.optString("cert")));
             }
         } catch (JSONException ignored) { }
         try {
@@ -119,7 +122,7 @@ final class Shortcuts {
                 JSONObject o = hosted.getJSONObject(i);
                 String id = o.getString("id"), host = o.getString("host"), name = o.getString("name").trim();
                 if (validId(id) && validHostKey(host) && !name.isEmpty())
-                    out.add(new App(id, name.substring(0, Math.min(80, name.length())), host, false));
+                    out.add(new App(id, name.substring(0, Math.min(80, name.length())), host, null, null));
             }
         } catch (JSONException ignored) { }
         out.sort((x, y) -> pins.compare(x.key, x.name, y.key, y.name));
@@ -144,6 +147,8 @@ final class Shortcuts {
     static void edit(Activity a) {
         MenuPins pins = pins(a);
         List<App> rows = apps(a);
+        Set<String> packages = new HashSet<>();
+        rows.removeIf(row -> row.external && !packages.add(row.pkg));
         String[] labels = new String[rows.size()];
         for (int i = 0; i < rows.size(); i++) {
             App row = rows.get(i);
@@ -184,10 +189,14 @@ final class Shortcuts {
         sp.edit().putString("apps", json).apply();
         MenuPins pins = pins(c);
         List<App> apps = apps(c, pins);
-        StringBuilder sig = new StringBuilder("routes-v2;");
+        StringBuilder sig = new StringBuilder("routes-v3;");
         for (App a : apps) {
-            if (a.host == null && !a.external) fetchIcon(c, a.id);
-            sig.append(a.key).append('=').append(a.name).append('/').append(ShortcutIcon.fingerprint(new File(iconDir(c), a.id + ".png"))).append(';');
+            if (a.external) {
+                String png = packageIcon(c, a.pkg, a.cert);
+                if (png != null) savePNG(c, a.key, png);
+                else new File(iconDir(c), a.key + ".png").delete();
+            } else if (a.host == null) fetchIcon(c, a.id);
+            sig.append(a.key).append('=').append(a.name).append('/').append(ShortcutIcon.fingerprint(new File(iconDir(c), a.key + ".png"))).append(';');
         }
         String signature = pins.signature(sig.toString());
         if (signature.equals(sp.getString("sig", null))) return;
@@ -195,9 +204,12 @@ final class Shortcuts {
         if (sm == null) return;
         List<ShortcutInfo> menu = new ArrayList<>();
         Set<String> ids = new HashSet<>();
+        Set<String> packages = new HashSet<>();
         int max = sm.getMaxShortcutCountPerActivity();
         for (App a : apps) {
             ids.add(a.key);
+            // Keep both grant IDs alive for previously pinned shortcuts.
+            if (a.external && !packages.add(a.pkg)) continue;
             if (menu.size() < max) menu.add(info(c, a, menu.size()));
         }
         try {
@@ -262,10 +274,10 @@ final class Shortcuts {
         Intent intent = shortcutIntent(c, app.id, app.name);
         if (app.host != null) intent.setData(Uri.parse("sol-app://" + app.id + "/" + app.host));
         if (app.external) intent.putExtra("external", true);
-        Bitmap image = app.host == null ? icon(c, app.id, app.name) : fallback(app.key, app.name);
+        Bitmap image = icon(c, app.key, app.name);
         return new ShortcutInfo.Builder(c, app.key)
                 .setShortLabel(app.name).setLongLabel(app.name)
-                .setIcon(Icon.createWithAdaptiveBitmap(image))
+                .setIcon(app.host != null || app.external ? Icon.createWithBitmap(image) : Icon.createWithAdaptiveBitmap(image))
                 .setIntent(intent).setRank(rank).build();
     }
 
@@ -280,8 +292,44 @@ final class Shortcuts {
         if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
         for (App row : apps(a)) {
             if (!row.id.equals(id) || !java.util.Objects.equals(row.host, host)) continue;
-            try { return sm.requestPinShortcut(info(a, row, 0), null); }
+            if (row.external) {
+                if (!matchesPackage(a, row.pkg, row.cert)) return false;
+                String png = packageIcon(a, row.pkg, row.cert);
+                if (png != null) savePNG(a, row.key, png);
+            }
+            try {
+                // Android reuses the published icon for an existing dynamic ID.
+                // Update it before requesting the preview, even during initial discovery.
+                ShortcutInfo request = info(a, row, 0);
+                for (ShortcutInfo existing : sm.getDynamicShortcuts()) {
+                    if (row.key.equals(existing.getId())) {
+                        request = info(a, row, existing.getRank());
+                        if (!sm.updateShortcuts(java.util.Collections.singletonList(request))) return false;
+                        break;
+                    }
+                }
+                return sm.requestPinShortcut(request, PinConfirmation.callback(a, row.key,
+                        android.app.PendingIntent.FLAG_CANCEL_CURRENT).getIntentSender());
+            }
             catch (RuntimeException e) { return false; }
+        }
+        return false;
+    }
+
+    static boolean pinned(Context c, String id, String host) {
+        ShortcutManager manager = c.getSystemService(ShortcutManager.class);
+        if (manager == null) return false;
+        List<App> installed = apps(c);
+        for (App row : installed) {
+            if (!row.id.equals(id) || !java.util.Objects.equals(row.host, host)) continue;
+            Set<String> keys = new HashSet<>();
+            keys.add(row.key);
+            if (row.external) for (App alias : installed) {
+                if (row.pkg.equals(alias.pkg) && row.cert.equals(alias.cert)) keys.add(alias.key);
+            }
+            for (ShortcutInfo pin : manager.getPinnedShortcuts()) {
+                if (pin.isEnabled() && keys.contains(pin.getId())) return true;
+            }
         }
         return false;
     }
@@ -290,11 +338,93 @@ final class Shortcuts {
 
     private static File iconDir(Context c) { return new File(c.getFilesDir(), "icons"); }
 
+    static boolean matchesPackage(Context c, String pkg, String cert) {
+        try {
+            return cert != null && cert.equals(ConnectActivity.certOf(c.getPackageManager(), pkg));
+        } catch (Exception e) { return false; }
+    }
+
+    static String homeIcon(Context c, String id, String pkg, String cert) {
+        if (!validId(id)) return null;
+        for (App row : apps(c)) {
+            if (!row.external || !row.id.equals(id) || !row.pkg.equals(pkg) || !row.cert.equals(cert)) continue;
+            String png = packageIcon(c, pkg, cert);
+            if (png != null && savePNG(c, row.key, png)) iconsChanged(c);
+            return png;
+        }
+        // On first launch the CLI snapshot can lag Home. Use the daemon's
+        // saved icon in the meantime and ask for a new inventory.
+        iconsChanged(c);
+        return null;
+    }
+
+    static String packageIcon(Context c, String pkg, String cert) {
+        if (!matchesPackage(c, pkg, cert)) return null;
+        return ConnectActivity.iconPng(c.getPackageManager(), pkg);
+    }
+
+    // Writes are atomic so a simultaneous pin never sees partial bytes.
+    private static final Object ICON_LOCK = new Object();
+    private static boolean savePNG(Context c, String key, String encoded) {
+        synchronized (ICON_LOCK) { return writePNG(c, key, encoded); }
+    }
+
+    private static boolean writePNG(Context c, String key, String encoded) {
+        if (encoded == null || encoded.length() > 350000) return false;
+        File dir = iconDir(c);
+        File file = new File(dir, key + ".png");
+        File tmp = new File(dir, key + ".part");
+        try {
+            byte[] bytes = Base64.decode(encoded, Base64.NO_WRAP);
+            if (!ShortcutIcon.validPNG(bytes)) return false;
+            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bitmap == null) return false;
+            bitmap.recycle();
+            dir.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(bytes); }
+            return !ShortcutIcon.fingerprint(file).equals(ShortcutIcon.fingerprint(tmp)) && tmp.renameTo(file);
+        } catch (java.io.IOException | IllegalArgumentException e) {
+            return false;
+        } finally { tmp.delete(); }
+    }
+
+    // A directory can deliver many icons together. Batch launcher updates
+    // without blocking the bridge on localhost requests in refresh().
+    private static final android.os.Handler iconHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static Runnable pendingIcons;
+
+    static void iconsChanged(Context c) {
+        Context app = c.getApplicationContext();
+        synchronized (ICON_LOCK) {
+            if (pendingIcons != null) iconHandler.removeCallbacks(pendingIcons);
+            pendingIcons = () -> refreshAsync(app);
+            iconHandler.postDelayed(pendingIcons, 500);
+        }
+    }
+
+    static void setHostedIcon(Context c, String id, String host, String png) {
+        if (!validId(id) || !validHostKey(host)) return;
+        for (App row : apps(c)) {
+            if (!id.equals(row.id) || !host.equals(row.host)) continue;
+            if (savePNG(c, row.key, png)) iconsChanged(c);
+            return;
+        }
+    }
+
+    private static Bitmap decode(File file) {
+        if (file.length() > 1 << 20) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getPath(), bounds);
+        if (bounds.outWidth < 1 || bounds.outWidth > 512 || bounds.outHeight < 1 || bounds.outHeight > 512) return null;
+        return BitmapFactory.decodeFile(file.getPath());
+    }
+
     /** The app's icon: the node's PNG as last fetched, else a drawn one. Never null. */
     static Bitmap icon(Context c, String id, String name) {
         File f = new File(iconDir(c), id + ".png");
         if (f.exists()) {
-            Bitmap b = BitmapFactory.decodeFile(f.getPath());
+            Bitmap b = decode(f);
             if (b != null) return b;
         }
         return fallback(id, name);
@@ -310,6 +440,7 @@ final class Shortcuts {
             HttpURLConnection h = (HttpURLConnection) new URL("http://127.0.0.1:" + NodeService.PORT
                     + "/_sol/icon-192.png").openConnection();
             h.setRequestProperty("Host", id + "." + SolWeb.ORIGIN_SUFFIX + ":" + NodeService.PORT);
+            h.setInstanceFollowRedirects(false);
             h.setConnectTimeout(3000);
             h.setReadTimeout(5000);
             try {
@@ -328,7 +459,7 @@ final class Shortcuts {
                         out.write(buf, 0, n);
                     }
                 }
-                if (BitmapFactory.decodeFile(tmp.getPath()) == null || !tmp.renameTo(new File(dir, id + ".png"))) {
+                if (decode(tmp) == null || !tmp.renameTo(new File(dir, id + ".png"))) {
                     tmp.delete();
                     return false;
                 }

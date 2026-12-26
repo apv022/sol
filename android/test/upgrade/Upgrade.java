@@ -11,6 +11,7 @@ import org.json.JSONObject;
 /** Only installed in the disposable emulator, signed by its test keystore. */
 public class Upgrade extends Instrumentation {
     private String digest, app, known;
+    private boolean pin;
     private Activity activity;
 
     public void onCreate(Bundle args) {
@@ -18,6 +19,7 @@ public class Upgrade extends Instrumentation {
         digest = args.getString("digest");
         app = args.getString("app", "sol");
         known = args.getString("known");
+        pin = args.containsKey("pin");
         start();
     }
 
@@ -62,6 +64,63 @@ public class Upgrade extends Instrumentation {
         return preview.toString();
     }
 
+    // Exercise the same PM renderer, PNG validation and exact-host cache used
+    // by ShortcutInfo on a real Android runtime. No launcher placement needed.
+    private void shortcutImages(String pkg) throws Exception {
+        String cert = (String) method("ConnectActivity", "certOf", android.content.pm.PackageManager.class,
+                String.class).invoke(null, activity.getPackageManager(), pkg);
+        Method nativeIcon = method("Shortcuts", "packageIcon", Context.class, String.class, String.class);
+        if (nativeIcon.invoke(null, activity, pkg, "wrong") != null) throw new AssertionError("wrong signer");
+        String png = (String) nativeIcon.invoke(null, activity, pkg, cert);
+        if (png == null || png.isEmpty()) throw new AssertionError("missing package icon");
+        Method save = method("Shortcuts", "savePNG", Context.class, String.class, String.class);
+        Method read = method("Shortcuts", "icon", Context.class, String.class, String.class);
+        String oak = "host:0123456789abcdef:reader", birch = "host:fedcba9876543210:reader";
+        android.graphics.Bitmap image = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888);
+        save.invoke(null, activity, birch, png);
+        for (int color : new int[]{0xff123456, 0xff6789ab}) {
+            image.eraseColor(color);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+            String data = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+            save.invoke(null, activity, oak, data);
+            save.invoke(null, activity, oak, "bad");
+            android.graphics.Bitmap got = (android.graphics.Bitmap) read.invoke(null, activity, oak, "Reader");
+            if (!got.sameAs(image)) throw new AssertionError("lost hosted PNG");
+            if (got.sameAs((android.graphics.Bitmap) read.invoke(null, activity, birch, "Reader")))
+                throw new AssertionError("mixed two hosts");
+        }
+    }
+
+    // Use the disposable Launcher's real confirmation UI and Android callback.
+    private void confirmPin() throws Exception {
+        String host = "0123456789abcdef", key = "host:" + host + ":reader";
+        JSONObject row = new JSONObject().put("id", "reader").put("name", "Reader").put("host", host);
+        activity.getSharedPreferences("shortcuts", Context.MODE_PRIVATE).edit()
+                .putString("hosted", new org.json.JSONArray().put(row).toString()).commit();
+        Method request = method("Shortcuts", "pinHosted", Activity.class, String.class, String.class);
+        Method callback = method("PinConfirmation", "callback", Context.class, String.class, int.class);
+        int lookup = android.app.PendingIntent.FLAG_NO_CREATE;
+        if (!Boolean.TRUE.equals(request.invoke(null, activity, "reader", host)))
+            throw new AssertionError("Launcher refused pin request");
+        if (callback.invoke(null, activity, key, lookup) == null) throw new AssertionError("Missing callback");
+        android.content.pm.ShortcutManager sm = activity.getSystemService(android.content.pm.ShortcutManager.class);
+        for (int i = 0; i < 180; i++) {
+            Thread.sleep(250);
+            if (callback.invoke(null, activity, key, lookup) != null) continue;
+            for (android.content.pm.ShortcutInfo shortcut : sm.getPinnedShortcuts()) {
+                if (key.equals(shortcut.getId()) && shortcut.isEnabled() &&
+                        ("sol-app://reader/" + host).equals(shortcut.getIntent().getDataString())) {
+                    Bundle out = new Bundle();
+                    out.putString("pin", "confirmed exact host");
+                    finish(Activity.RESULT_OK, out);
+                    return;
+                }
+            }
+        }
+        throw new AssertionError("Missing Android confirmation or wrong destination");
+    }
+
     private void take(Intent launch) throws Exception {
         // Service lifecycle only. The page capability and consent gates have independent tests.
         String mic = android.Manifest.permission.RECORD_AUDIO;
@@ -93,7 +152,9 @@ public class Upgrade extends Instrumentation {
         try {
             Intent launch = new Intent().setClassName("app.sol","app.sol.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = startActivitySync(launch);
+            if (pin) { confirmPin(); return; }
             if (known != null) {
+                shortcutImages(known);
                 // What Sol reads about an app that is not connected: known names its package.
                 JSONObject versions = (JSONObject) method("UpdateInstaller", "versions",
                         android.content.pm.PackageManager.class, String.class, org.json.JSONArray.class)

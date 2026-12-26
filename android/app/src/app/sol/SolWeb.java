@@ -1160,6 +1160,22 @@ final class SolWeb {
         }
 
         @android.webkit.JavascriptInterface
+        public String packageIcon(String id, String pkg, String cert) {
+            return home() ? Shortcuts.homeIcon(act, id, pkg, cert) : null;
+        }
+
+        @android.webkit.JavascriptInterface
+        public boolean shortcutPinned(String id, String host) {
+            if (!home() || !Shortcuts.validId(id) || host == null) return false;
+            return Shortcuts.pinned(act, id, host.isEmpty() ? null : host);
+        }
+
+        @android.webkit.JavascriptInterface
+        public void setHostedIcon(String id, String host, String png) {
+            if (home()) Shortcuts.setHostedIcon(act, id, host, png);
+        }
+
+        @android.webkit.JavascriptInterface
         public void syncHostedShortcuts(String rows) {
             if (home()) Shortcuts.syncHosted(act, rows);
         }
@@ -1211,7 +1227,8 @@ final class SolWeb {
                 for (int i = 0; i < apps.length(); i++) {
                     org.json.JSONObject a = apps.getJSONObject(i);
                     if (appId.equals(a.optString("id")) && a.optBoolean("external") && !a.optString("package").isEmpty()) {
-                        pkg = a.optString("package");
+                        if (Shortcuts.matchesPackage(act, a.optString("package"), a.optString("cert")))
+                            pkg = a.optString("package");
                     }
                 }
             } catch (org.json.JSONException ignored) { }

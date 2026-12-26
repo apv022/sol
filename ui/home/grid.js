@@ -164,6 +164,10 @@ export function registrationRow(a, pinned, win = globalThis) {
     ${!available ? html`<span class="app-info" aria-disabled="true">${info}</span>` :
         kind === 'native' ? html`<button type="button" class="app-info" data-act="open-native" data-id="${a.id}">${info}</button>` :
         html`<a class="app-info" href="${a.url}" data-location="${a.device}" data-instance-id="${a.id}">${info}</a>`}
+    ${available || pinned ? html`<button type="button" class="ghost" data-act="toggle-pin"
+      data-app="${a.id}" data-device="${a.device}" aria-pressed="${pinned ? 'true' : 'false'}"
+      aria-label="Pin ${a.name} on ${a.location} to Sol Home" title="${pinned ? 'Remove from Sol Home' : 'Add to Sol Home'}">
+      <sol-icon name="${pinned ? 'check' : 'pin'}"></sol-icon></button>` : ''}
     ${pinActions(a, pinned, win).length ? html`<button type="button" class="ghost" data-act="app-actions"
       data-app="${a.id}" data-device="${a.device}" aria-haspopup="menu" aria-label="Actions for ${a.name} on ${a.location}">
       <sol-icon name="more"></sol-icon></button>` : ''}

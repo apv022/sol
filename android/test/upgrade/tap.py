@@ -18,7 +18,10 @@ for attempt in range(15):
         continue
     for node in root.iter('node'):
         package = node.get('package')
-        if sys.argv[1] == 'audio':
+        if sys.argv[1] == 'pin':
+            if package != 'com.android.launcher3' or node.get('text','').lower() not in ('add automatically','add to home screen','add'):
+                continue
+        elif sys.argv[1] == 'audio':
             if package != 'com.android.permissioncontroller' or not node.get('resource-id','').endswith(':id/permission_allow_foreground_only_button'):
                 continue
         elif settings:

@@ -76,3 +76,44 @@ export function homeEntries(saved, groups) {
   }
   return [...new Set(saved)].map(key => live.get(key)).filter(Boolean);
 }
+
+// Only local daemon bindings have a verified package. Never group a paired app,
+// an unbound client or a similarly named app on the strength of its label.
+export function packageRows(rows, saved = []) {
+  const groups = new Map();
+  const preferred = new Set(saved.filter(([,d]) => d === 'local').map(([id]) => id));
+  for (const a of rows) {
+    const bound = a.external && (!a.device || a.device === 'local') &&
+      /^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/.test(a.package || '');
+    const key = bound ? a.package + ':' + (a.cert || '') : a;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(a);
+  }
+  return [...groups.values()].map(grants => ({
+    app: grants.find(a => preferred.has(a.id)) || grants[0], grants,
+  }));
+}
+
+// Rasterize the authenticated directory icon in image mode (including SVG).
+// The Android bridge accepts only the resulting fixed-size PNG, never a URL.
+export async function shortcutPNG(app, device) {
+  if (!/^[a-z][a-z0-9-]{1,31}$/.test(app.id) || !app.icon?.startsWith('/app-icons/' + app.id + '?')) return '';
+  const url = new URL(app.icon, location.origin);
+  const q = url.searchParams;
+  if (!device || q.getAll('device').length !== 1 || q.get('device') !== device ||
+      q.get('v') !== app.version || q.getAll('v').length !== 1 || url.hash) return '';
+  const response = await fetch(url, {mode:'same-origin', redirect:'error', signal:AbortSignal.timeout(9000)});
+  if (!response.ok) return '';
+  // /app-icons checks the file type and caps responses at 512 KiB.
+  const data = await response.blob();
+  if (data.size > 512 * 1024 || !/^image\/(svg\+xml|png|jpeg)$/.test(data.type.split(';')[0])) return '';
+  const img = new Image(192,192);
+  img.src = URL.createObjectURL(data);
+  try {
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 192;
+    canvas.getContext('2d').drawImage(img,0,0,192,192);
+    return canvas.toDataURL('image/png').split(',')[1];
+  } finally { URL.revokeObjectURL(img.src); }
+}
