@@ -262,6 +262,7 @@ func (d *Daemon) forgetPerson(pub []byte) {
 		return // added again meanwhile
 	}
 	id := identity.ID(pub)
+	d.invalidateGateway(id)
 	seen := []string{id}
 	if _, dl, ok := d.Cache.Latest(pub); ok {
 		for _, dv := range dl.Devices {

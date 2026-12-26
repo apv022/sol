@@ -162,6 +162,10 @@ and check data compatibility with the previous version.
 other paired device before relying on sync. This checks your actual installation; a matching
 version alone doesn't prove data arrived.
 
+## Optional public HTTPS
+
+[Public Gateway](design/PUBLIC_GATEWAY.md) serves one explicitly approved HTTP service through your own Linux VM. Home needs no inbound internet port. Configure the service login, DNS and certificate before enabling a route.
+
 ## Apps
 
 | App | What it does | Keeps data as | Import and export |

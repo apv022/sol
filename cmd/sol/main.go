@@ -1,6 +1,6 @@
 // Command sol is the Sol daemon, its CLI, and the first-party apps in one binary.
 //
-//	sol init [--name N --device D | --join [--files-mode keep|open]] [--listen ADDR] [--transport NAME]... [--tor-bin PATH] [--ui ADDR] [--files DIR]
+//	sol init [--name N --device D | --join [--files-mode keep|open]] [--listen ADDR] [--transport NAME]... [--advertise-direct IP:PORT] [--tor-bin PATH] [--ui ADDR] [--files DIR]
 //	sol                          start this device in the background (same as sol start); on a
 //	                             machine with no data directory it sets Sol up first and opens it
 //	sol start | stop | restart   manage the background daemon
@@ -30,6 +30,7 @@
 //	sol nearby ad|match|interfaces|report|ble-ad|ble-match|ble-report   the Android shell's Wi-Fi Direct and Bluetooth LE plumbing (JSON)
 //	sol open [--print] [app]          open the Sol app (or one app, e.g. `sol open files`) in the browser, logged in
 //	sol service add|list|remove       share a local port with people (port sharing)
+//	sol gateway --help                grant or serve one public HTTPS route
 //	sol tunnel open|list|close        open a contact's service on a local port
 //	sol ssh [user@]person [args]      ssh into a contact through their "ssh" service
 //	sol nc <host> <port>              a TCP connection to one of my devices over Solnet (ssh ProxyCommand)
@@ -73,6 +74,9 @@ import (
 func main() {
 	// Android has no /etc/resolv.conf; its shell names the DNS servers (internal/sysdns).
 	sysdns.Install()
+	if len(os.Args) > 1 && os.Args[1] == "gateway" {
+		os.Exit(gatewayCmd(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "do" {
 		os.Exit(doCmd(os.Args[2:]))
 	}
@@ -113,7 +117,13 @@ func doCmd(args []string) int {
 	}
 	var c *daemon.Client
 	var err error
-	if key != "" {
+	if parsed, _ := cli.ParseDo(rest); strings.HasPrefix(parsed.Action, "sol.gateway.") {
+		if agent != "" || key != "" || parsed.Person != "" {
+			fmt.Fprintln(os.Stderr, "sol gateway requires the local owner. Use --peer to name a contact when setting up a route.")
+			return cli.ExitUsage
+		}
+		c, err = daemon.ConnectLocal(dir)
+	} else if key != "" {
 		c, err = daemon.ConnectAgent(dir, key)
 	} else {
 		c, err = daemon.Connect(dir)
@@ -139,7 +149,7 @@ func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 
 const usage = `usage: sol <command> [flags]
 
-  init [--name N --device D | --join [--files-mode keep|open]] [--listen ADDR] [--transport NAME]... [--tor-bin PATH] [--ui ADDR] [--files DIR]
+  init [--name N --device D | --join [--files-mode keep|open]] [--listen ADDR] [--transport NAME]... [--advertise-direct IP:PORT] [--tor-bin PATH] [--ui ADDR] [--files DIR]
   (no command) | start | stop | restart       run Sol in the background; stop it; restart it
   logs [-f] [-n N]                  what the background daemon logged (-f follows)
   autostart on|off|status           start Sol when you log in (and add Sol to the app menu)
@@ -173,6 +183,7 @@ const usage = `usage: sol <command> [flags]
                                     the Android app's Wi-Fi Direct and Bluetooth LE plumbing (JSON; requests on stdin)
   open [--print] [app]              open the Sol app, or one app (sol open files), in the browser; --print only prints the URL
   service add <name> <port> [--http] [--with PERSON]... | service list | service remove <name>
+  gateway --help                    serve one HTTP service over public HTTPS through a separate Sol contact
   tunnel open <person> <service> [--port N] | tunnel list | tunnel close <id>
   ssh [user@]person [ssh args...]   ssh into a contact's device through their shared "ssh" service (they allow it with sol service add ssh 22 --with YOU)
   nc <host> <port>                  stdin/stdout to a port on one of your devices over Solnet (host: its .sol name or address);
@@ -236,7 +247,10 @@ func run(args []string) error {
 		filesMode := fs.String("files-mode", "", "with init --join: keep files locally (keep) or download on open (open)")
 		join := fs.Bool("join", false, "this device will join an existing person (then: sol pair <join link>)")
 		listen := fs.String("listen", "", "transport listen address (default: a free port on 0.0.0.0)")
-		var trs list
+		var trs, advertised list
+		if cmd == "init" {
+			fs.Var(&advertised, "advertise-direct", "one IP:port for peers to dial instead of automatically detected addresses (requires --transport direct, e.g. a VM behind 1:1 NAT)")
+		}
 		fs.Var(&trs, "transport", "a transport to turn on: wg, direct, tor or clearnet; repeatable, or comma-separated (default: wg, direct and tor)")
 		ui := fs.String("ui", "127.0.0.1:7777", "address of the app UIs")
 		files := fs.String("files", "", "the synced folder (default ~/SolDrive)")
@@ -250,7 +264,7 @@ func run(args []string) error {
 			return errors.New("--files-mode requires init --join")
 		}
 		cfg := daemon.Config{UI: *ui, FilesMode: *filesMode, Files: absOrEmpty(*files), TorBin: absOrEmpty(*torBin)}
-		tcs, err := transportConfigs(trs, *listen)
+		tcs, err := transportConfigs(trs, *listen, advertised...)
 		if err != nil {
 			return err
 		}

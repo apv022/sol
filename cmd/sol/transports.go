@@ -4,25 +4,42 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/apv022/sol/internal/daemon"
+	"github.com/apv022/sol/internal/netutil"
 )
 
 // transportConfigs turns init's --transport flags (repeatable, or comma-separated) and
 // --listen into the config's transports; none means the defaults (wg, direct and tor).
 // --listen applies to every listening transport given (WireGuard takes the UDP port, TLS
 // direct the TCP port of the same number).
-func transportConfigs(names []string, listen string) ([]daemon.TransportConfig, error) {
+func transportConfigs(names []string, listen string, advertised ...string) ([]daemon.TransportConfig, error) {
 	var want []string
 	for _, n := range names {
 		for _, p := range strings.Split(n, ",") {
 			if p = strings.TrimSpace(p); p != "" && !slices.Contains(want, p) {
 				want = append(want, p)
 			}
+		}
+	}
+	// Require explicit selection before the default transport list is filled
+	// in. An advertised address changes what peers learn, never where we bind.
+	if len(advertised) > 0 {
+		if !slices.Contains(want, "direct") {
+			return nil, errors.New("--advertise-direct requires --transport direct")
+		}
+		ap, err := netip.ParseAddrPort(advertised[0])
+		ip := ap.Addr()
+		reserved := ip.Is4() && (ip.As4()[0] == 0 || ip.As4()[0] >= 240)
+		if len(advertised) != 1 || err != nil || !strings.HasSuffix(advertised[0], ":"+strconv.Itoa(int(ap.Port()))) ||
+			!ip.IsGlobalUnicast() || reserved || ip.Is4In6() || netutil.DirectCandidate(advertised[0], false) != nil {
+			return nil, errors.New("--advertise-direct needs one unicast IP:port, e.g. 203.0.113.50:7744 or [2001:db8::1]:7744")
 		}
 	}
 	if len(want) == 0 {
@@ -35,7 +52,11 @@ func transportConfigs(names []string, listen string) ([]daemon.TransportConfig, 
 	for _, n := range want {
 		switch n {
 		case "wg", "direct", "clearnet":
-			out = append(out, daemon.TransportConfig{Name: n, Listen: listen})
+			tc := daemon.TransportConfig{Name: n, Listen: listen}
+			if n == "direct" {
+				tc.Advertise = advertised
+			}
+			out = append(out, tc)
 		case "tor":
 			out = append(out, daemon.TransportConfig{Name: n})
 		default:

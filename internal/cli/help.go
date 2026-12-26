@@ -106,7 +106,12 @@ func HelpAction(w io.Writer, s sol.ActionSpec) error {
 		}
 		use += " " + arg
 	}
-	fmt.Fprintln(w, use+" [--json] [--dry-run] [--person ID]")
+	// Sol's own actions run on this node. A remote target would be refused.
+	use += " [--json] [--dry-run]"
+	if !strings.HasPrefix(s.Name, "sol.") {
+		use += " [--person ID]"
+	}
+	fmt.Fprintln(w, use)
 	if s.Description != "" {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, oneLine(s.Description))

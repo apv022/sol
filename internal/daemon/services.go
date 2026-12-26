@@ -138,6 +138,7 @@ type portShare struct {
 	tunPath string
 
 	mu       sync.Mutex
+	revision map[string]string
 	services map[string]Service
 	in       map[string]map[*inStream]struct{}     // service -> open inbound streams
 	remote   map[string]map[string][]RemoteService // person -> device -> offered services
@@ -160,12 +161,14 @@ func openPortShare(d *Daemon, svcPath, tunPath string) (*portShare, error) {
 		tunnels: map[string]*tunnel{}, proxies: map[string]*http.Transport{},
 		offerBoot: randomHex(8), lastOffer: map[string]offerMark{}}
 	ps.ctx, ps.cancel = context.WithCancel(d.ctx)
-	var svcs []Service
+	ps.revision = map[string]string{}
+	var svcs []registeredService
 	if err := readJSON(svcPath, &svcs); err != nil {
 		return nil, err
 	}
 	for _, s := range svcs {
-		ps.services[s.Name] = s
+		ps.services[s.Name] = s.Service
+		ps.revision[s.Name] = s.Revision
 	}
 	var tcs []tunnelConfig
 	if err := readJSON(tunPath, &tcs); err != nil {
@@ -224,12 +227,19 @@ func (ps *portShare) close() {
 	ps.wg.Wait()
 }
 
+// A route binds one incarnation. Older builds drop this field on save, so
+// removing and recreating a service across downgrade also fails closed.
+type registeredService struct {
+	Service
+	Revision string `json:"registration,omitempty"`
+}
+
 func (ps *portShare) saveServicesLocked() error {
-	list := make([]Service, 0, len(ps.services))
+	list := make([]registeredService, 0, len(ps.services))
 	for _, s := range ps.services {
-		list = append(list, s)
+		list = append(list, registeredService{s, ps.revision[s.Name]})
 	}
-	slices.SortFunc(list, func(a, b Service) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(list, func(a, b registeredService) int { return strings.Compare(a.Name, b.Name) })
 	b, _ := json.MarshalIndent(list, "", "  ")
 	return fsutil.WriteFileAtomic(ps.svcPath, b, 0o600)
 }
@@ -330,6 +340,7 @@ func (ps *portShare) AddService(s Service) (Service, error) {
 		return Service{}, sol.Errorf("conflict", "a service named "+s.Name+" exists")
 	}
 	ps.services[s.Name] = s
+	ps.revision[s.Name] = randomHex(16)
 	if err := ps.saveServicesLocked(); err != nil {
 		delete(ps.services, s.Name)
 		ps.mu.Unlock()
@@ -370,8 +381,17 @@ func (ps *portShare) UpdateService(name string, p ServicePatch) (Service, error)
 		return Service{}, err
 	}
 	ps.mu.Lock()
+	if cur, ok := ps.services[name]; !ok || cur.Port != old.Port || cur.HTTP != old.HTTP || !slices.Equal(cur.People, old.People) {
+		ps.mu.Unlock()
+		return Service{}, sol.Errorf("conflict", "service changed")
+	}
 	ps.services[name] = s
+	revision := ps.revision[name]
+	if old.Port != s.Port || old.HTTP != s.HTTP || !slices.Equal(old.People, s.People) {
+		ps.revision[name] = randomHex(16)
+	}
 	if err := ps.saveServicesLocked(); err != nil {
+		ps.revision[name] = revision
 		ps.services[name] = old
 		ps.mu.Unlock()
 		return Service{}, err
@@ -407,6 +427,7 @@ func (ps *portShare) removeChecked(name string, expected *Service) error {
 		ps.mu.Unlock()
 		return err
 	}
+	delete(ps.revision, name)
 	ps.cutLocked(name, func(*inStream) bool { return true })
 	ps.mu.Unlock()
 	ps.changed(name, nil)
@@ -426,6 +447,7 @@ func (ps *portShare) cutLocked(name string, match func(*inStream) bool) {
 // changed reports a service change, pushes the new lists to every live session and updates the
 // ports Solnet forwards (a removed port's Solnet connections are cut, like its streams).
 func (ps *portShare) changed(name string, s *Service) {
+	ps.d.invalidateGateway("")
 	ps.d.solnetServicesChanged()
 	if s != nil {
 		ps.d.emit(EvService, s)

@@ -1,5 +1,9 @@
 # TASKS.md
 
+## Public Gateway
+
+- [x] Add paired, service-scoped origin grants and Linux HTTPS routes with local CLI and Settings management. Exercise separate home, gateway and visitor networks, Git clone and authenticated push, renewal, restart and revocation. Provider DNS and public CA validation remain operator steps. See [operations](design/PUBLIC_GATEWAY.md).
+
 ## Notes proportions
 
 - [x] Pin Notes 19d0f21 for a compact phone header and idle recorder. Checked both themes, enlarged text and editor focus with a reduced viewport. Recording behavior stays unchanged.

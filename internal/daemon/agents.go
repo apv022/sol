@@ -524,7 +524,7 @@ func (d *Daemon) actionApps(app string, keep func(string) bool) []ActionApp {
 	if b := solActions(); app == "" || app == SolAppID {
 		aa := ActionApp{ID: b.ID, Name: b.Name, Description: b.Description, Actions: []sol.ActionSpec{}}
 		for _, s := range b.Actions {
-			if keep == nil || keep(s.Name) {
+			if keep == nil || (!isGatewayAction(s.Name) && keep(s.Name)) {
 				aa.Actions = append(aa.Actions, s)
 			}
 		}
@@ -587,6 +587,9 @@ func (d *Daemon) agentHandler() http.Handler {
 		var call sol.ActionCall
 		if err := json.Unmarshal(body, &call); err != nil {
 			return nil, sol.Errorf("bad_request", "bad JSON")
+		}
+		if isGatewayAction(call.Action) {
+			return nil, sol.Errorf("forbidden", "Public Gateway requires the local owner")
 		}
 		target := call.Person
 		if target == "" {

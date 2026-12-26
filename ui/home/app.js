@@ -8,6 +8,7 @@ import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
 import { solLogo, syncFavicon, watchFavicon } from './brand.js';
 import { packageRows, shortcutPNG, connectedGrants, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
+import { createGateway } from '/gateway.js';
 import { createAdmin, followAdmin } from '/admin.js';
 import { instances, instanceControls, canLaunch, homeShortcut, registrationRow, pinActions, readPins, resolvePins, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
@@ -41,6 +42,7 @@ const saveCache = () => { if (locked) return; try { localStorage.setItem(CACHE, 
 // Signed out: nothing of the person's stays behind in this browser or on the page.
 function lock() {
   locked = true;
+  gateway.clear();
   freshKeys.clear();
   pairedLaunchers.clear();
   try {
@@ -167,7 +169,7 @@ function dialog(heading, body, build) {
 }
 
 function confirmDialog({ title, text, action, danger = true, run }) {
-  dialog(title, html`<p>${text}</p><div class="dlg-actions"><button type="button" data-no>Cancel</button><button type="button" class="primary ${danger ? 'danger' : ''}" data-yes>${action}</button></div>`, (d, close) => {
+  return dialog(title, html`<p>${text}</p><div class="dlg-actions"><button type="button" data-no>Cancel</button><button type="button" class="primary ${danger ? 'danger' : ''}" data-yes>${action}</button></div>`, (d, close) => {
     d.querySelector('[data-no]').focus();
     d.querySelector('[data-no]').onclick = close;
     d.querySelector('[data-yes]').onclick = async () => { close(); await act(run, null); };
@@ -595,7 +597,7 @@ function sharingView() {
   const who = (id) => { const p = list(state.people).find((x) => x.id === id); return p ? nameOf(p) : id; };
   const local = list(state.devices).find((d) => d.this);
   return html`<div class="page">${pageHead('Sharing', html`<button type="button" class="primary" data-act="add-service">${ic('plus')}Share a service</button>`, phoneQ.matches ? '#/settings' : '')}
-    <div class="list section"><a data-item data-chevron href="#/devices">Solnet services on my other devices</a></div>
+    <div class="list section"><a data-item data-chevron href="#/devices">Solnet services on my other devices</a><a data-item data-chevron href="#/settings/gateway">Public Gateway</a></div>
     <section class="section"><h3 class="group-title">Shared from this device</h3><div class="list">${local && svcs.length ? svcs.map((v) => serviceRow(local, state.status?.solnet, v, true, ['My devices', ...list(v.people).map(who)].join(' + '))) : html`<div data-item class="muted">Nothing shared</div>`}</div></section>
     <section class="section"><h3 class="group-title">Public on Tor</h3>${onions.length ? html`<div class="list">${onions.map((o) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${o.name}</span><span class="row-sub">Port ${o.port} · ${o.address ? html`<code>${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}</code>` : 'getting its address from Tor…'}</span></span>${o.address ? html`<button type="button" data-act="copy-onion" data-id="${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}">Copy</button>` : ''}<button class="danger" type="button" data-act="rm-onion" data-id="${o.name}">Remove</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">None. Anyone with a public onion's address can reach it, contact or not.</div></div>`}
       <p class="group-footer"><button type="button" class="tinted" data-act="add-onion">${ic('plus')}Host on Tor</button></p></section>
@@ -707,7 +709,11 @@ async function manualUpdate(id) {
   finally { updateBusy = false; draw(); }
 }
 
+const gateway = createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead });
+const atGateway = () => !locked && route.name === 'settings' && route.id === 'gateway';
+
 function settingsView() {
+  if (atGateway()) return gateway.view();
   const s = settings(), st = state.status || {};
   const bk = state.backup || {};
   const grants = packageRows(connectedGrants(list(state.apps)));
@@ -724,6 +730,7 @@ function settingsView() {
     <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
     `, 'name avatar photo sign out logout revoke')}
     <a class="category-link" href="#/apps" data-filter="Apps Home installed pinned shortcuts locations default device">${ic('grid')}Apps &amp; Home${ic('chevron')}</a>
+    <a class="category-link" href="#/settings/gateway" data-filter="Public Gateway HTTPS domain website publishing service route ingress">${ic('globe')}Public Gateway${ic('chevron')}</a>
     ${category('updates', 'refresh', 'Updates & about', 'Check for new versions of Sol and apps', html`
     ${updateView()}
     <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
@@ -1290,7 +1297,7 @@ const ACTIONS = {
   'profile-picture': changePicture,
   'profile-clear': () => confirmDialog({ title: 'Remove your picture?', text: 'Your devices and contacts see your initial again.', action: 'Remove', run: async () => { state.status = await withMe(admin.clearAvatar()); draw(); toast('Picture removed'); } }),
   'del-wallpaper': (el) => confirmDialog({ title: 'Delete this wallpaper?', text: 'The image is removed from this device.', action: 'Delete', run: async () => { await admin.removeWallpaper(el.dataset.id); await load('wallpapers'); await load('theme'); toast('Deleted'); } }),
-  signin: () => act(async () => { await admin.signIn(); locked = false; stream?.close(); await loadAll(); connect(); draw(); }),
+  signin: () => act(async () => { await admin.signIn(); locked = false; stream?.close(); await loadAll(); connect(); if (atGateway()) gateway.refresh(); draw(); }),
 };
 
 /** The person page's Anonymous switch: turning it on warns first (an IP already seen stays seen). */
@@ -1336,6 +1343,8 @@ async function setSetting(patch) {
 }
 
 document.addEventListener('click', async (e) => {
+  const gw = e.target.closest('[data-gateway]');
+  if (gw && atGateway() && e.isTrusted) return gateway.click(gw.dataset);
   const exit = e.target.closest('[data-exit]');
   if (exit && ['status','on','off'].includes(exit.dataset.exit)) {
     if (!e.isTrusted || exitBusy) return;
@@ -1558,7 +1567,9 @@ document.addEventListener('change', (e) => {
 const DEEP = { 'people/add': addPerson, 'devices/add': addDevice, 'settings/backup': backupFlow };
 function go() {
   directory = null;
+  gateway.clear();
   route = parseRoute(location.hash);
+  if (atGateway()) gateway.refresh();
   const deep = DEEP[route.name + '/' + route.id];
   if (deep) { history.replaceState(null, '', '#/' + route.name); route = parseRoute(location.hash); setTimeout(deep, 0); }
   draw();
@@ -1575,6 +1586,7 @@ function connect() {
       const host = list(state.devices).find((d) => d.id === data?.device);
       if (host) refreshPairedLauncher(host);
     }
+    if (atGateway() && ['gateway', 'person', 'session', 'service'].includes(type)) gateway.refresh();
     if (type === 'solnet_exit') load('status');
     if (type === 'session') load('devices');
     if (type === 'solnet-services') { refreshSites(state.status?.solnet, true); if (directory) showServices(directory.id); }
@@ -1583,7 +1595,7 @@ function connect() {
     if (type === 'inbox' || type === 'person') { /* counts live in the same state */ }
   }, {
     allowed: () => !locked,
-    refresh: () => loadAll().then(() => { if (directory) showServices(directory.id); }),
+    refresh: () => loadAll().then(() => { if (atGateway()) gateway.refresh(); if (directory) showServices(directory.id); }),
     lost: () => load('status'),
   });
 }

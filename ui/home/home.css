@@ -359,3 +359,16 @@ body { --label-2: color-mix(in srgb, var(--label) 72%, var(--surface)); }
 .menu [role="menuitem"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .category summary > sol-icon:first-child, .category-link > sol-icon:first-child { --size: 18px; padding: 5px; box-sizing: content-box; border-radius: var(--radius-control); background: var(--tint-subtle); }
 .category .row-icon.ext-icon { width: 28px; height: 28px; flex: none; }
+
+/* Public Gateway shares the Settings page and the kit's dialog sheet. */
+.gateway .gw-actions { gap: var(--space-2); }
+.gateway .gw-actions .danger { margin-left: auto; }
+.gateway .gw-route details { margin-top: var(--space-2); }
+.gateway summary { cursor: pointer; }
+.gateway .gw-route summary { color: var(--tint-text); font-size: var(--fs-subhead); }
+.gateway .category ol { padding-left: var(--space-5); }
+.gateway li + li { margin-top: var(--space-2); }
+.gateway .gw-route .grow { flex: 1 1 12rem; }
+.gateway code, .gw-form code { user-select: text; -webkit-user-select: text; }
+.gw-form, .gw-form label, .gw-form select { min-width: 0; overflow-wrap: anywhere; }
+.gw-form [role="alert"] { margin: 0; color: var(--red); }

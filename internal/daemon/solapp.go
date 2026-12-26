@@ -141,11 +141,15 @@ func solActions() ActionApp {
 				"ble":         {Type: "string", Enum: enumOf([]string{"on", "off"})}}}},
 	}}
 	app.Actions = append(app.Actions, exitActions()...)
+	app.Actions = append(app.Actions, gatewayActions()...)
 	return app
 }
 
-// solSpec returns the spec of a built-in action.
+// solSpec is the app API lookup. A local-only action has no delegated spec.
 func solSpec(action string) (sol.ActionSpec, bool) {
+	if isGatewayAction(action) {
+		return sol.ActionSpec{}, false
+	}
 	for _, s := range solActions().Actions {
 		if s.Name == action {
 			return s, true
@@ -300,6 +304,22 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		}
 	case "sol.devices.list":
 		res = d.Devices()
+	case "sol.gateway.status", "sol.gateway.set", "sol.gateway.resume", "sol.gateway.pause", "sol.gateway.remove", "sol.gateway.check":
+		// The general schema allows extensions. Never silently drop an
+		// unknown restriction from a public service grant.
+		for key := range args {
+			if spec.Input.Properties[key] == nil {
+				return nil, true, sol.Errorf("bad_request", "unknown Public Gateway option")
+			}
+		}
+		route := GatewayRoute{
+			Role: args["role"], Domain: args["domain"], Person: args["peer"],
+			Device: args["device"], Service: args["service"], Prefix: args["prefix"],
+			Mode: args["mode"], Listen: args["listen"], Confirm: args["confirm"],
+		}
+		if res, err = d.GatewayAction(ctx, strings.TrimPrefix(c.Action, gatewayPrefix), route, c.DryRun); err != nil {
+			return nil, true, err
+		}
 	case "sol.solnet.status":
 		res = d.solnetStatus()
 	case "sol.solnet.services":

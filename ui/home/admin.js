@@ -93,6 +93,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
     removeApp: (id) => post(`apps/${enc(id)}/remove`),
     restartApp: (id) => post(`apps/${enc(id)}/restart`),
     services: () => get('services'),
+    gateway: (op, args = {}) => post('actions/call', { action: 'sol.gateway.' + op, args }),
     addService: (s) => post('services', s),
     updateService: (name, patch) => req('PATCH', `services/${enc(name)}`, patch),
     removeService: (name) => req('DELETE', `services/${enc(name)}`),
@@ -154,7 +155,7 @@ export function createAdmin({ fetch: f, base = '/admin/v1', onUnauthorized, Even
      * itself. Returns the EventSource so the caller can close it.
      */
     events(onEvent, { onError, onOpen } = {}) {
-      const types = ['status', 'person', 'device', 'session', 'app', 'paired-apps', 'inbox', 'service', 'solnet-services', 'solnet_exit', 'tunnel', 'theme'];
+      const types = ['status', 'person', 'device', 'session', 'app', 'paired-apps', 'inbox', 'service', 'gateway', 'solnet-services', 'solnet_exit', 'tunnel', 'theme'];
       const src = new (ES || globalThis.EventSource)(base + '/events', { withCredentials: true });
       for (const t of types) {
         src.addEventListener(t, (e) => {

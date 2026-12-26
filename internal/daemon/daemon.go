@@ -376,6 +376,7 @@ type Daemon struct {
 	browser    *browserAuth
 	pets       *petnames
 	ports      *portShare
+	gateway    gatewayState
 	proxyPort  atomic.Int64    // the Solnet proxy's configured port on loopback, 0 when off
 	onions     *publicOnions   // public onion services (onions.go)
 	chans      *chanState      // app channels: hosting, following, installing (channels.go)
@@ -525,6 +526,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	peerMux := http.NewServeMux()
 	peerMux.Handle(replicate.Path, d.Rep)
 	peerMux.Handle(blobnet.Path, d.Blobnet)
+	peerMux.HandleFunc("GET "+gatewayPath+"{domain}/{binding}", d.peerGateway)
 	peerMux.HandleFunc("GET "+ServicePath+"{name}", func(w http.ResponseWriter, r *http.Request) { d.ports.peerService(w, r) })
 	peerMux.HandleFunc("POST "+ServicesPushPath, func(w http.ResponseWriter, r *http.Request) { d.ports.peerPush(w, r) })
 	d.registerExit(peerMux)
@@ -636,6 +638,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	d.watchSolnet()
 	d.startExit()
 	d.startSolnetVPN()
+	d.startGateway()
 	return d, nil
 }
 
@@ -1021,6 +1024,7 @@ func (d *Daemon) Close() error {
 		d.events.close()
 	}
 	d.closeSolnet() // before the services and sessions it forwards to
+	d.closeGateway()
 	if d.ports != nil {
 		d.ports.close()
 	}

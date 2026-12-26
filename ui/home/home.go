@@ -8,5 +8,5 @@ import "embed"
 
 // FS holds the UI files at its root (index.html is the entry point).
 //
-//go:embed index.html setup.html setup.js brand.js icon.svg icon-192.png icon-512.png home.css mobile.css wallpaper.css admin.js android.js util.js grid.js solnet.js profile.js app.js
+//go:embed index.html setup.html setup.js brand.js icon.svg icon-192.png icon-512.png home.css mobile.css wallpaper.css admin.js android.js util.js grid.js gateway.js solnet.js profile.js app.js
 var FS embed.FS
