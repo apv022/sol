@@ -5,30 +5,103 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 )
 
 // UpdateSource declares a signed channel format, never a command or download URL.
 type UpdateSource struct {
-	Method    string `json:"method"`
-	Format    string `json:"format"`
-	Publisher string `json:"publisher"`
+	Package    string `json:"package,omitempty"`
+	Cert       string `json:"cert,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	Method     string `json:"method"`
+	Format     string `json:"format"`
+	Publisher  string `json:"publisher"`
 }
 
-// UnmarshalJSON refuses extra instructions, including URL and command fields.
-func (s *UpdateSource) UnmarshalJSON(raw []byte) error {
-	type source UpdateSource
+// json.Unmarshal otherwise merges duplicate objects, including case aliases.
+// Check the keys before decoding into any registration or installed manifest.
+// Preserve unrelated extension fields on the enclosing object.
+func uniqueFields(raw []byte, update bool) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec.Decode((*source)(s))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return errors.New("expected JSON object")
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key := token.(string)
+		if update {
+			switch key {
+			case "method", "format", "publisher", "repository", "package", "cert":
+			default:
+				return errors.New("unknown update source field")
+			}
+		} else {
+			for _, reserved := range []string{"id", "version", "exec", "updates"} {
+				if strings.EqualFold(key, reserved) && key != reserved {
+					return errors.New("invalid case for manifest identity or update field")
+				}
+			}
+		}
+		if seen[key] {
+			return errors.New("duplicate manifest or update field")
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return err
+		}
+		if (update || key == "updates") && string(value) == "null" {
+			return errors.New("empty update declaration")
+		}
+	}
+	return nil
 }
+
+func (m *Manifest) UnmarshalJSON(raw []byte) error {
+	if err := uniqueFields(raw, false); err != nil {
+		return err
+	}
+	type manifest Manifest
+	return json.Unmarshal(raw, (*manifest)(m))
+}
+
+func (s *UpdateSource) UnmarshalJSON(raw []byte) error {
+	if err := uniqueFields(raw, true); err != nil {
+		return err
+	}
+	type source UpdateSource
+	var fields source
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	*s = UpdateSource(fields)
+	return nil
+}
+
+var updateCert = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var releaseRepo = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)
 
 func (s *UpdateSource) validate(exec string) error {
 	if s == nil {
 		return nil
 	}
 	external := strings.HasPrefix(exec, "external:android:")
-	if s.Method != "sol-channel" || strings.HasPrefix(exec, "builtin:") || exec == "external" ||
+	if (s.Package != "" || s.Cert != "") && (s.Package == "" || exec != "external:android:"+s.Package || !updateCert.MatchString(s.Cert)) {
+		return errors.New("app.json: expected the Android package and SHA-256 certificate fingerprint")
+	}
+	if s.Method == "github-channel" {
+		if (external && s.Package == "") || !releaseRepo.MatchString(s.Repository) || s.Publisher == "install" {
+			return errors.New("app.json: expected a GitHub repository, exact publisher and APK identity if applicable")
+		}
+	} else if s.Method != "sol-channel" || s.Repository != "" {
+		return errors.New("app.json: unsupported update source")
+	}
+	if strings.HasPrefix(exec, "builtin:") || exec == "external" ||
 		(external && s.Format != "apk") || (!external && s.Format != "sol-app") {
 		return errors.New("app.json: unsupported update method or artifact format")
 	}
@@ -42,3 +115,7 @@ func (s *UpdateSource) validate(exec string) error {
 	}
 	return nil
 }
+
+// ValidateDesktop checks the declaration for a packaged computer app before
+// using any part of it in a release request.
+func (s UpdateSource) ValidateDesktop() error { return s.validate("run") }

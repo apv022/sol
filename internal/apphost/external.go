@@ -132,6 +132,11 @@ func (h *Host) RegisterExternal(m *sol.Manifest, pkg, cert string, icon []byte) 
 	if err := m.Validate(); err != nil {
 		return nil, "", sol.Errorf("bad_request", err.Error())
 	}
+	// Declarations constrain a verified Android caller. They cannot supply or
+	// override the OS binding, including on first registration.
+	if u := m.Updates; u != nil && u.Package != "" && (u.Package != pkg || u.Cert != cert) {
+		return nil, "", sol.Errorf("forbidden", "update identity differs from the Android package or signer")
+	}
 	if err := h.Validate(m, ""); err != nil {
 		return nil, "", sol.Errorf("bad_request", err.Error())
 	}

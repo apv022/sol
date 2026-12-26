@@ -85,6 +85,18 @@ func TestSignedAndroidClient(t *testing.T) {
 	if _, err = d.installLatest(ctx, nil, "reader", "wrong"); err == nil {
 		t.Fatal("unchecked offer")
 	}
+	// A cached offer cannot override a revoked channel or changed origin.
+	for _, entry := range []chanFollow{{followed: false}, {followed: true, onion: "other"}} {
+		cs.mu.Lock()
+		cs.follows[pin] = &entry
+		cs.mu.Unlock()
+		if _, err = d.installLatest(ctx, nil, "reader", offer); err == nil {
+			t.Fatal("revoked channel or changed origin")
+		}
+	}
+	cs.mu.Lock()
+	cs.follows[pin] = &chanFollow{followed: true}
+	cs.mu.Unlock()
 	if _, err = d.installLatest(ctx, nil, "reader", offer); err != nil {
 		t.Fatal(err)
 	}

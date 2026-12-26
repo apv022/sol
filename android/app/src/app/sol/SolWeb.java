@@ -1222,6 +1222,11 @@ final class SolWeb {
         }
 
         @android.webkit.JavascriptInterface
+        public boolean isInstalledApp(String pkg, String cert) {
+            return home() && Shortcuts.installed(act, pkg, cert);
+        }
+
+        @android.webkit.JavascriptInterface
         public String packageIcon(String id, String pkg, String cert) {
             return home() ? Shortcuts.homeIcon(act, id, pkg, cert) : null;
         }

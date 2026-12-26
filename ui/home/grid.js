@@ -87,8 +87,8 @@ export function instanceControls(a) {
     ${a.device && a.url ? html`<a class="btn" data-location="${a.device || ''}" data-instance-id="${a.id}" href="${a.url}">Open</a>` : ''}
     ${a.device && a.url && a.fallback ? html`<a class="btn" href="${a.fallback}">Open without DNS</a>` : ''}
     ${a.device && a.device !== 'local' ? html`<button data-act="refresh-instance" data-id="${a.device}">Refresh</button>` : ''}
-    ${offer && a.status === 'Online' ? html`<p>Version ${offer.to} briefly interrupts access.</p>
-      <button data-act="update-instance" data-app="${a.id}" data-id="${a.device}" data-to="${offer.to}" data-from="${offer.from}" data-channel="${offer.channel}" data-seq="${offer.seq}">Update on ${a.location}</button>` : ''}
+    ${offer && a.status === 'Online' ? html`<p>Version ${offer.to} briefly interrupts access. Publisher <code class="wraps">${offer.channel}</code></p>
+      <button data-act="update-instance" data-digest="${offer.digest || ''}" data-app="${a.id}" data-id="${a.device}" data-to="${offer.to}" data-from="${offer.from}" data-channel="${offer.channel}" data-seq="${offer.seq}">Update on ${a.location}</button>` : ''}
   </section>`;
 }
 

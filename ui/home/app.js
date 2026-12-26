@@ -7,7 +7,7 @@ import { applySettings, showMenu, toast } from '/kit/kit.js';
 import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
 import { solLogo, syncFavicon, watchFavicon } from './brand.js';
-import { packageRows, shortcutPNG, connectedGrants, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
+import { refreshPackages, packageRows, shortcutPNG, connectedGrants, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
 import { createGateway } from '/gateway.js';
 import { createAdmin, followAdmin } from '/admin.js';
 import { instances, instanceControls, canLaunch, homeShortcut, registrationRow, pinActions, readPins, resolvePins, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
@@ -43,6 +43,7 @@ const saveCache = () => { if (locked) return; try { localStorage.setItem(CACHE, 
 function lock() {
   locked = true;
   gateway.clear();
+  window.SolAndroid?.syncHostedShortcuts?.('[]');
   freshKeys.clear();
   pairedLaunchers.clear();
   try {
@@ -71,15 +72,7 @@ async function load(key) {
   try {
     const v = await fetchers[key]();
     if (locked || n !== loadSeq[key]) return; // a newer load of this key is on its way
-    if (key === 'apps' && window.SolAndroid?.packageIcon) {
-      for (const {app,grants} of packageRows(connectedGrants(list(v)))) {
-        if (!app.package || !app.cert) continue;
-        const png = window.SolAndroid.packageIcon(app.id, app.package, app.cert);
-        if (png) for (const row of list(v)) {
-          if (grants.some(g => g.id === row.id)) row.icon = 'data:image/png;base64,' + png;
-        }
-      }
-    }
+    if (key === 'apps' && window.SolAndroid) refreshPackages(list(v), window.SolAndroid);
     freshKeys.add(key);
     state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
     if (key === 'theme') { wallpaperReady = !!v?.settings; applyTheme(); }
@@ -97,6 +90,12 @@ async function load(key) {
     saveCache(); draw();
   } catch (e) { if (e.status !== 401) console.warn('load', key, e.message); }
 }
+window.addEventListener('sol-packages', () => {
+  if (locked) return;
+  updateRows = [];
+  updateMessage = '';
+  load('apps');
+});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !locked && window.SolAndroid?.packageIcon) load('apps');
 });
@@ -665,10 +664,11 @@ function updateView() {
     <div class="list">
     ${updateRows.map((r) => html`<div data-item class="wrap">
       <span class="grow"><span class="row-title wraps">${r.ID} · ${r.Installed}</span>
-      <span class="row-sub wraps">${r.Available || r.Status}</span></span>
+      <span class="row-sub wraps">${r.Available || r.Status}</span>
+      ${r.Publisher ? html`<span class="row-sub wraps">Publisher · <code>${r.Publisher}</code></span>` : ''}</span>
       ${r.Offer ? html`<button type="button" data-act="install-latest" data-id="${r.ID}" ${updateBusy ? raw('disabled') : ''}>Install ${r.Available}</button>` : ''}
     </div>`)}</div>
-    <p class="row-sub wraps" role="status">${updateMessage || 'Checks signed releases and connected Android app channels. Files, Notes, Tasks and Calendar update with Sol.'}</p></section>`;
+    <p class="row-sub wraps" role="status">${updateMessage || 'Checks signed releases and connected Android app channels. Bundled apps update with Sol. Update hosted apps on their host from Apps.'}</p></section>`;
 }
 
 async function manualUpdate(id) {
@@ -884,7 +884,7 @@ function readLocation(key) {
   try { return localStorage.getItem('sol.instances.' + key); } catch { return null; }
 }
 function launcherApps() {
-  return instances(packageRows(list(state.apps), pins()).map(row => row.app), list(state.devices), pairedLaunchers, readLocation);
+  return instances(packageRows(list(state.apps).filter(a => !a.unavailable), pins()).map(row => row.app), list(state.devices), pairedLaunchers, readLocation);
 }
 // Coalesce an early pin tap with discovery. Discard late replies after a
 // directory change, logout or upgrade. No cached entry can publish an icon.
@@ -1426,9 +1426,9 @@ document.addEventListener('click', async (e) => {
     const d = list(state.devices).find(d => !d.this && d.id === t.dataset.id);
     if (!d) return;
     if (t.dataset.act === 'update-instance') {
-      const {channel,seq,from,to} = t.dataset;
+      const {channel,seq,from,to,digest} = t.dataset;
       t.disabled = true;
-      try { await admin.updateHosted({id:t.dataset.app,device:d.id,channel,seq,from,to}); }
+      try { await admin.updateHosted({id:t.dataset.app,device:d.id,channel,seq,from,to,...(digest ? {digest} : {})}); }
       catch (err) { toast(err.message, {kind:'error'}); }
     }
     return refreshPairedLauncher(d);

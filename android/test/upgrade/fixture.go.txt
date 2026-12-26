@@ -1,9 +1,12 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -120,5 +123,75 @@ func TestDisposableAresStage(t *testing.T) {
 		if err = os.WriteFile(os.Getenv("DRILL_OUT")+"/ares-install.json", stage, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Serve only the fixture artifact in memory. Keep the signed repository path
+// intact through the same source, asset, digest and receipt checks as on-device.
+type drillAPK map[string][]byte
+
+func (a drillAPK) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, ok := a[req.URL.String()]
+	if !ok || req.Method != "GET" {
+		return nil, errors.New("unexpected download request")
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Header: http.Header{}}, nil
+}
+
+func TestDisposableReaderStage(t *testing.T) {
+	t.Setenv("SOL_ANDROID_SHELL", "1")
+	const pkg = "org.example.reader"
+	d := testDaemon(t)
+	versions, err := os.ReadFile(os.Getenv("DRILL_VERSIONS"))
+	var seen map[string]struct{ Version, Cert string }
+	if err != nil || json.Unmarshal(versions, &seen) != nil || seen[pkg].Version != "0.1.1" {
+		t.Fatal("missing reader v1 package")
+	}
+	if err = os.WriteFile(filepath.Join(d.dir, "android-versions.json"), versions, 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(os.Getenv("DRILL_APK"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := identity.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := seen[pkg].Cert
+	u := &sol.UpdateSource{Method: "github-channel", Format: "apk", Package: pkg, Cert: cert, Repository: "example/reader", Publisher: identity.ID(k.Ref())}
+	m := &sol.Manifest{ID: "reader", Name: "Reader", Version: seen[pkg].Version, Updates: u}
+	if _, err = d.RegisterExternal(m, pkg, cert, nil); err != nil {
+		t.Fatal(err)
+	}
+	url := "https://github.com/example/reader/releases/download/v0.1.2/reader.apk"
+	sum := sha256.Sum256(data)
+	r := identity.Release{App: "reader", Seq: 2, Version: "0.1.2", Time: 1700000000, Artifacts: []identity.Artifact{{Platform: "android-amd64", Kind: "apk", Size: uint64(len(data)), SHA256: sum[:], Mirrors: []string{url}}}}
+	if err = r.Sign(k); err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: drillAPK{
+		"https://github.com/example/reader/releases/latest/download/sol-channel.bin": r.Marshal(),
+		url: data,
+	}}
+	d.chans.mu.Lock()
+	d.chans.client = client
+	d.chans.mu.Unlock()
+	src := githubLatest{client}
+	row, _, _ := d.lookupUpdate(t.Context(), src, "reader", seen[pkg].Version)
+	if row.Offer == "" {
+		t.Fatal(row.Status)
+	}
+	if _, err = d.installLatest(t.Context(), src, "reader", row.Offer); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := os.ReadFile(filepath.Join(d.dir, "android-install.json"))
+	var receipt map[string]string
+	if err != nil || json.Unmarshal(stage, &receipt) != nil || receipt["package"] != pkg || receipt["cert"] != cert ||
+		receipt["hash"] != r.Artifacts[0].Hash() || receipt["version"] != "0.1.2" {
+		t.Fatal("receipt mismatch")
+	}
+	if err = os.WriteFile(filepath.Join(os.Getenv("DRILL_OUT"), "reader-install.json"), stage, 0600); err != nil {
+		t.Fatal(err)
 	}
 }

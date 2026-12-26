@@ -200,3 +200,31 @@ func TestExternalIcon(t *testing.T) {
 		t.Fatal("icon survives remove")
 	}
 }
+
+func TestDeclaredAPKBinding(t *testing.T) {
+	h, tok := extHost(t, t.TempDir())
+	const pkg = "org.example.measuring"
+	register := func(pack, cert, publisher string) (string, error) {
+		m := &sol.Manifest{ID: "measuring", Name: "Measure", Version: "1.0.0", Updates: &sol.UpdateSource{
+			Method: "sol-channel", Format: "apk", Publisher: publisher, Package: pack, Cert: cert,
+		}}
+		_, token, err := h.RegisterExternal(m, pkg, certA, nil)
+		return token, err
+	}
+	key := strings.Repeat("a", 52)
+	for _, pair := range [][2]string{{pkg, certB}, {"org.example.different", certA}, {pkg, ""}, {"", certA}} {
+		if _, err := register(pair[0], pair[1], key); err == nil {
+			t.Fatal("mismatched declaration authorized")
+		}
+	}
+	token, err := register(pkg, certA, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := register(pkg, certA, "b"+key[1:]); err == nil || granted(tok, token) != "measuring" {
+		t.Fatal("publisher change replaced grant")
+	}
+	if _, err := register(pkg, certA, key); err != nil {
+		t.Fatal(err)
+	}
+}

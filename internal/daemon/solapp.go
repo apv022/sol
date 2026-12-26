@@ -103,7 +103,7 @@ func solActions() ActionApp {
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"link"}, Properties: map[string]*sol.Schema{"link": {Type: "string"}}}},
 		{Name: "sol.apps.unfollow", Description: "Stop following an app channel on all my devices (apps installed from it stay)",
 			Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"channel"}, Properties: map[string]*sol.Schema{"channel": {Type: "string"}}}},
-		{Name: "sol.apps.update-hosted", Description: "Request one exact verified native app upgrade on your paired host", Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"id", "device", "channel", "seq", "from", "to"}, Properties: map[string]*sol.Schema{"id": {Type: "string"}, "device": {Type: "string"}, "channel": {Type: "string"}, "seq": {Type: "string"}, "from": {Type: "string"}, "to": {Type: "string"}}}},
+		{Name: "sol.apps.update-hosted", Description: "Request one exact verified native app upgrade on your paired host", Effect: sol.EffectWrite, Approval: sol.ApprovalAgents, Input: &sol.Schema{Type: "object", Required: []string{"id", "device", "channel", "seq", "from", "to"}, Properties: map[string]*sol.Schema{"id": {Type: "string"}, "device": {Type: "string"}, "channel": {Type: "string"}, "seq": {Type: "string"}, "from": {Type: "string"}, "to": {Type: "string"}, "digest": {Type: "string"}}}},
 		{Name: "sol.apps.hosted", Description: "List installed apps available to open on one of your other devices", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{"device": {Type: "string"}}}},
 		{Name: "sol.apps.host", Description: "Read a paired app host’s running Sol version and followed-channel count", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Required: []string{"device"}, Properties: map[string]*sol.Schema{"device": {Type: "string"}}}},
 		{Name: "sol.apps.channels", Description: "List the app channels I follow, their apps and how this device gets their releases", Effect: sol.EffectRead,
@@ -409,7 +409,7 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		if e != nil || !sol.ValidAppID(args["id"]) || args["id"] == "sol" || seq == 0 || args["device"] == "" || args["to"] == "" || args["from"] == "" || args["channel"] == "" {
 			return nil, true, sol.Errorf("bad_request", "choose the exact hosted app offer")
 		}
-		choice := pairedAppChoice{App: args["id"], Update: true, Seq: seq, Target: args["device"], From: args["from"], To: args["to"], Channel: args["channel"]}
+		choice := pairedAppChoice{Digest: args["digest"], App: args["id"], Update: true, Seq: seq, Target: args["device"], From: args["from"], To: args["to"], Channel: args["channel"]}
 		if c.DryRun {
 			rows, e := d.queryPairedApps(ctx, choice.Target, nil, true)
 			if e != nil {

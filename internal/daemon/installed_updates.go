@@ -26,8 +26,13 @@ func skipInstalled(reason string) (InstalledUpdateResult, error) {
 }
 
 func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id string, req InstalledUpdateRequest) (InstalledUpdateResult, error) {
+	return d.installedOffer(ctx, src, id, req, nil)
+}
+
+// Settings previews and applies the same signed release as the local CLI.
+func (d *Daemon) installedOffer(ctx context.Context, src releaseSource, id string, req InstalledUpdateRequest, offer *identity.Release) (InstalledUpdateResult, error) {
 	var none InstalledUpdateResult
-	if id == "" || id == "sol" || req.Mode != "check" && req.Mode != "apply" {
+	if id == "" || id == "sol" || id == "sol-mobile" || req.Mode != "check" && req.Mode != "apply" {
 		return none, errors.New("expected an installed app and explicit check or apply")
 	}
 	m, ok := d.Host.Manifest(id)
@@ -48,55 +53,39 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 	}
 	cs := d.chans
 	cs.fold()
-	b, bound := cs.binding(id)
-	if m.Updates != nil && (!bound || bundleSource(m, b.Channel) != nil) {
-		return skipInstalled("install from the declared signed channel")
+	b, err := cs.installedSource(m)
+	if err != nil {
+		return skipInstalled(err.Error())
 	}
-	if b.Channel != req.Channel || bound && (b.Version != m.Version || b.Kind != identity.KindSolApp) {
+	if req.Channel != b.Channel {
 		return none, errors.New("installation or publisher changed")
 	}
 	if _, err := cliupdate.Compare(m.Version, m.Version); err != nil {
 		return skipInstalled("local or nonstable version, use the original installer")
 	}
 	var r identity.Release
-	// A followed publisher takes precedence. A manual Settings update also
-	// records its pin, without creating a follow. Never switch to another key.
-	cs.mu.Lock()
-	f := cs.follows[b.Channel]
-	followed := f != nil && f.followed
-	cs.mu.Unlock()
-	if bound && f != nil && !followed {
-		return skipInstalled("no trusted offer, pinned channel no longer followed")
-	}
-	if followed {
+	if b.Repository == "" {
 		r, ok = cs.latest(b.Channel, id)
 		if !ok {
 			return skipInstalled("no trusted offer from pinned channel")
 		}
-		key, err := identity.ParseID(b.Channel)
-		if err != nil || r.App != id || r.VerifyFrom(key) != nil {
-			return none, errors.New("invalid signed channel offer")
-		}
 	} else {
-		// Only the local updater may use its existing embedded publisher
-		// catalog. Hosted updates require a followed, bound Sol channel.
-		if src == nil || m.Updates != nil {
-			return skipInstalled("no trusted offer from a followed channel")
+		if src == nil {
+			return skipInstalled("requires local update from approved repository")
 		}
-		if _, supported := d.updateTargets()[id]; !supported || pinFor(id) == "" {
-			return skipInstalled("no trusted offer, use a signed channel or the original installer")
-		}
-		if bound && b.Channel != pinFor(id) {
-			return skipInstalled("no trusted offer for pinned publisher")
-		}
-		var err error
-		r, err = src.Latest(ctx, id)
+		r, err = src.Latest(ctx, b.Repository)
 		if err != nil {
 			return none, err
 		}
-		if err = CheckPublisher(id, r); err != nil {
-			return none, err
+	}
+	if err := verifyAppRelease(r, id, b.Channel); err != nil {
+		return none, err
+	}
+	if offer != nil {
+		if req.Mode == "apply" && offerID(*offer) != offerID(r) {
+			return none, errors.New("release changed, check again")
 		}
+		*offer = r
 	}
 	cmp, err := cliupdate.Compare(r.Version, m.Version)
 	if err != nil {
@@ -108,18 +97,27 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 	if cmp == 0 {
 		return InstalledUpdateResult{"up to date", ""}, nil
 	}
-	if bound && r.Seq <= b.Seq {
+	if r.Seq <= b.Seq {
 		return skipInstalled("release held by installed sequence or rollback")
 	}
 	art, ok := pickArtifact(r)
-	if !ok || art.Size > channels.MaxArtifactSize || (!followed && len(art.Mirrors) == 0) {
+	if !ok || art.Size > channels.MaxArtifactSize || (b.Repository != "" && repositoryAsset(b.Repository, r.Version, art) != nil) {
 		return skipInstalled("no compatible platform offer")
 	}
 	if req.Mode == "check" {
+		if _, live := src.(githubLatest); live && b.Repository != "" && declaresPairedUI(m) {
+			prior, existed := d.hostedJobs.verified.Swap(id, repositoryOffer{b, r})
+			if !existed || offerID(prior.(repositoryOffer).release) != offerID(r) {
+				go d.notifyPairedApps()
+			}
+		}
 		return InstalledUpdateResult{"available", r.Version}, nil
 	}
 
 	guard := func(candidate *sol.Manifest) error {
+		if candidate != nil && (!slices.Equal(m.Android, candidate.Android) || !slices.Equal(m.Scopes, candidate.Scopes) || !slices.Equal(m.Reads, candidate.Reads) || !slices.Equal(m.Folders, candidate.Folders)) {
+			return errors.New("permissions changed, review this app separately")
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -132,29 +130,27 @@ func (d *Daemon) updateInstalled(ctx context.Context, src releaseSource, id stri
 		if !ok || cur != m {
 			return errors.New("installation changed or removed")
 		}
-		now, exists := cs.binding(id)
-		if exists != bound || now != b {
+		now, err := cs.installedSource(m)
+		if err != nil || now != b {
 			return errors.New("publisher or installed release changed")
 		}
-		if followed {
+		if b.Repository == "" {
 			latest, ok := cs.latest(b.Channel, id)
-			if !ok || latest.Seq != r.Seq {
+			if !ok || offerID(latest) != offerID(r) {
 				return errors.New("channel offer changed")
 			}
 		}
-		if candidate != nil && (!slices.Equal(m.Android, candidate.Android) || !slices.Equal(m.Scopes, candidate.Scopes) || !slices.Equal(m.Reads, candidate.Reads) || !slices.Equal(m.Folders, candidate.Folders)) {
-			return errors.New("permissions changed, review this app separately")
-		}
 		return nil
 	}
-	var prev *appBinding
-	manual := m.Version
-	if bound {
-		prior := b
-		prev = &prior
-		manual = ""
+	prior := b
+	// The signed, exact-version compatibility marker permits a binary-only
+	// rollback. Never infer data compatibility from a successful start.
+	var install func(string, appBinding, identity.Release) error
+	line, _, _ := strings.Cut(r.Notes, "\n")
+	if m.UI != "" && line == "Sol-No-Data-Change-From: "+b.Version {
+		install = d.installHealthyApp
 	}
-	if _, err := cs.applyChecked(ctx, r, art, prev, manual, false, PolicyOff, guard, nil); err != nil {
+	if _, err := cs.applyChecked(ctx, r, art, &prior, b.Repository, false, PolicyOff, guard, install); err != nil {
 		return none, err
 	}
 	return InstalledUpdateResult{"updated", r.Version}, nil

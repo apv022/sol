@@ -34,6 +34,7 @@ func (d *Daemon) hostHealth() pairedHostHealth {
 }
 
 type pairedAppChoice struct {
+	Digest  string `json:"digest,omitempty"`
 	Target  string `json:"target,omitempty"`
 	From    string `json:"from,omitempty"`
 	To      string `json:"to,omitempty"`
@@ -185,7 +186,7 @@ func (d *Daemon) peerApps(w http.ResponseWriter, r *http.Request) {
 		sol.WriteError(w, sol.Errorf("forbidden", "Sol updates are local only"))
 		return
 	}
-	if c.Target != "" || c.From != "" || c.To != "" {
+	if c.Digest != "" || c.Target != "" || c.From != "" || c.To != "" {
 		result, err := d.queueHostedUpdate(p, c)
 		if err != nil {
 			sol.WriteError(w, err)

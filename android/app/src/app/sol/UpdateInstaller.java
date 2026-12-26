@@ -66,11 +66,24 @@ final class UpdateInstaller {
     }
 
     @SuppressWarnings("deprecation")
+    private static long code(PackageInfo info) {
+        return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    }
+
+    static boolean upgrade(PackageManager pm, String pkg, String version, File apk) throws Exception {
+        PackageInfo installed = pm.getPackageInfo(pkg, ConnectActivity.signingFlags());
+        PackageInfo next = pm.getPackageArchiveInfo(apk.getPath(), ConnectActivity.signingFlags());
+        return next != null && pkg.equals(installed.packageName) &&
+                ApkPolicy.upgrade(pkg, version, code(installed), ConnectActivity.signingHistory(installed),
+                        next.packageName, next.versionName, code(next), ConnectActivity.signingHistory(next));
+    }
+
+    @SuppressWarnings("deprecation")
     static void open(Activity activity, String id, String hash) {
         try {
             File receipt = new File(NodeService.dataDir(activity), "android-install.json");
-            org.json.JSONObject stage = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(receipt.toPath()),
-                    java.nio.charset.StandardCharsets.UTF_8));
+            byte[] approval = java.nio.file.Files.readAllBytes(receipt.toPath());
+            org.json.JSONObject stage = new org.json.JSONObject(new String(approval, java.nio.charset.StandardCharsets.UTF_8));
             if (!id.equals(stage.getString("app")) || !hash.equals(stage.getString("hash"))) throw new SecurityException();
             String pkg = stage.getString("package");
             if (id.equals("sol") != pkg.equals(activity.getPackageName())) throw new SecurityException();
@@ -90,20 +103,26 @@ final class UpdateInstaller {
             for (byte b : digest.digest()) actual.append(String.format("%02x", b));
             if (!hash.equals(actual.toString())) throw new SecurityException();
             PackageManager pm = activity.getPackageManager();
-            PackageInfo installed = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
-            PackageInfo next = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
-            if (next == null || !ApkPolicy.upgrade(pkg, stage.getString("version"), installed.versionCode,
-                    installed.signatures, next.packageName, next.versionName, next.versionCode, next.signatures))
-                throw new SecurityException();
+            if (!upgrade(pm, pkg, stage.getString("version"), apk)) throw new SecurityException();
             try (ZipFile archive = new ZipFile(apk)) {
                 boolean nativeCode = archive.stream().anyMatch(e -> e.getName().startsWith("lib/"));
                 if (nativeCode && Arrays.stream(Build.SUPPORTED_ABIS).noneMatch(abi ->
                         archive.stream().anyMatch(e -> e.getName().startsWith("lib/" + abi + "/"))))
                     throw new SecurityException();
             }
-            Intent intent = new Intent(Intent.ACTION_VIEW)
+            // Resolve the OS installer only. Never hand the grant to an APK
+            // viewer selected as a default by another app.
+            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE)
                 .setDataAndType(OpenProvider.uri(apk), "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            android.content.pm.ResolveInfo target = pm.resolveActivity(intent,
+                    PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
+            if (target == null || target.activityInfo == null) throw new SecurityException();
+            intent.setClassName(target.activityInfo.packageName, target.activityInfo.name);
+            // A large copy can outlive a revocation or a newer offer.
+            if (!Arrays.equals(approval, java.nio.file.Files.readAllBytes(receipt.toPath()))) throw new SecurityException();
+            if (!id.equals("sol") && !stage.getString("cert").equals(ConnectActivity.certOf(pm, pkg)))
+                throw new SecurityException();
             activity.runOnUiThread(() -> {
                 try { activity.startActivity(intent); }
                 catch (RuntimeException e) { failure(activity); }

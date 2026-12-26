@@ -27,13 +27,18 @@ import (
 
 // Each executable has its own publisher. These are public channel fingerprints,
 // independent of the download service and of the Android signing certificates.
-var publisher = map[string]string{
+var corePublisher = map[string]string{
 	"sol":        "r2fqnx24uc3nfasntfv3cramdehlt5e7dl4ao5uvaeql4wdumz2q",
 	"sol-mobile": "c3rwev6cf7gs3jcbmvl7tojol4u6pakwwmozxg246w5pu5v3gbvq",
-	"raygent":    "f4mejrgcmxktd4i4bui35wdjwrwnt566ilmsrtk73dxmtkpazyza",
-	"raychat":    "bja6x4jgzws63iiuez76niakqnlhqcryyhtb5vbtxkbrw2r3k3tq",
-	"solcrypt":   "jomidbuxucdsuiiajcjndfat3zi5fxs6rx3yf6b76dqn62ogt5nq",
-	"ares":       "xh3kpowx4fkjkpq7uji4i4veedtopexmkx6vv5yqukp6f2bpkksa",
+}
+
+// Compatibility only for receipts predating update declarations or Android
+// clients without one. New publisher approvals never extend this list.
+var legacyPublisher = map[string]string{
+	"raygent":  "f4mejrgcmxktd4i4bui35wdjwrwnt566ilmsrtk73dxmtkpazyza",
+	"raychat":  "bja6x4jgzws63iiuez76niakqnlhqcryyhtb5vbtxkbrw2r3k3tq",
+	"solcrypt": "jomidbuxucdsuiiajcjndfat3zi5fxs6rx3yf6b76dqn62ogt5nq",
+	"ares":     "xh3kpowx4fkjkpq7uji4i4veedtopexmkx6vv5yqukp6f2bpkksa",
 }
 
 // androidPackage names the Android package of a pinned app whose package is not the
@@ -68,7 +73,7 @@ func pinnedApp(pkg string) string {
 			id = app
 		}
 	}
-	if id == "sol" || id == "sol-mobile" || pinFor(id) == "" || expectedPackage(id) != pkg {
+	if id == "sol" || id == "sol-mobile" || legacyPin(id) == "" || expectedPackage(id) != pkg {
 		return ""
 	}
 	return id
@@ -87,10 +92,15 @@ func drill() bool {
 	return (updateBase != "" || updatePins != "") && strings.Contains(Version, "-beta.")
 }
 
+const githubOrigin = "https://github.com/"
+
 // releaseURL is where repo's current signed channel record is fetched.
 func releaseURL(repo string) string {
 	if drill() && strings.HasPrefix(updateBase, "https://") && strings.HasSuffix(updateBase, "/") {
 		return updateBase + repo + "/sol-channel.bin"
+	}
+	if strings.Contains(repo, "/") {
+		return githubOrigin + repo + "/releases/latest/download/sol-channel.bin"
 	}
 	return "https://github.com/apv022/" + repo + "/releases/latest/download/sol-channel.bin"
 }
@@ -104,7 +114,7 @@ func pinFor(repo string) string {
 			}
 		}
 	}
-	return publisher[repo]
+	return corePublisher[repo]
 }
 
 type releaseSource interface {
@@ -166,6 +176,7 @@ type restartReply struct {
 }
 
 type updateRow struct {
+	Publisher string
 	ID        string
 	Installed string
 	Available string
@@ -179,6 +190,9 @@ func CheckPublisher(repo string, r identity.Release) error {
 	id := repo
 	if repo == "sol-mobile" {
 		id = "sol"
+	}
+	if corePublisher[repo] == "" {
+		return errors.New("unknown core publisher")
 	}
 	pin, err := identity.ParseID(pinFor(repo))
 	if err != nil || r.App != id || r.VerifyFrom(pin) != nil {
@@ -194,25 +208,32 @@ func selectUpdate(r identity.Release, repo, id, installed, platform string) (ide
 	return compatibleUpdate(r, installed, platform)
 }
 
-func compatibleUpdate(r identity.Release, installed, platform string) (identity.Artifact, error) {
+func compatibleVersion(candidate, installed string) error {
 	old, err := versionOrder(installed)
 	if err != nil {
-		return identity.Artifact{}, err
+		return err
 	}
-	next, err := versionOrder(r.Version)
+	next, err := versionOrder(candidate)
 	if err != nil {
-		return identity.Artifact{}, err
+		return err
 	}
 	for i := range old {
 		if next[i] > old[i] {
 			break
 		}
 		if next[i] < old[i] {
-			return identity.Artifact{}, errors.New("refusing downgrade")
+			return errors.New("refusing downgrade")
 		}
 		if i == 3 {
-			return identity.Artifact{}, errors.New("up to date")
+			return errors.New("up to date")
 		}
+	}
+	return nil
+}
+
+func compatibleUpdate(r identity.Release, installed, platform string) (identity.Artifact, error) {
+	if err := compatibleVersion(r.Version, installed); err != nil {
+		return identity.Artifact{}, err
 	}
 	kind := identity.KindSolApp
 	if strings.HasPrefix(platform, "android-") {
@@ -238,9 +259,13 @@ func (d *Daemon) updateTargets() map[string]updateTarget {
 	installed := map[string]updateTarget{"sol": {Version: Version}}
 	for _, a := range d.Apps() {
 		m, ok := d.Host.Manifest(a.ID)
-		// Pinned apps are the historical GitHub Latest clients. An app with its own update
-		// declaration follows its channel instead.
-		if !ok || a.ID == "sol" || a.ID == "sol-mobile" || m.Updates != nil || pinFor(a.ID) == "" {
+		if !ok || a.ID == "sol" || a.ID == "sol-mobile" {
+			continue
+		}
+		if _, ok := d.Host.Dir(a.ID); !ok {
+			continue
+		}
+		if _, err := d.chans.installedSource(m); err != nil {
 			continue
 		}
 		installed[a.ID] = updateTarget{Version: a.Version}
@@ -275,6 +300,9 @@ func (d *Daemon) androidTargets() map[string]updateTarget {
 		if id == "" || !ok || !found || a.Package == "app.sol" || binding.Package != a.Package || binding.Cert == "" || binding.Cert != pkg.Cert {
 			continue
 		}
+		if u := m.Updates; u != nil && u.Package != "" && (u.Package != a.Package || u.Cert != pkg.Cert) {
+			continue
+		}
 		if m.Updates == nil && d.hasOwnChannel(id) {
 			continue
 		}
@@ -282,7 +310,7 @@ func (d *Daemon) androidTargets() map[string]updateTarget {
 	}
 	for id, cert := range androidCert {
 		name := expectedPackage(id)
-		if pkg, found := packages[name]; found && !connected[name] && pkg.Cert == cert && pinFor(id) != "" && !d.hasOwnChannel(id) {
+		if pkg, found := packages[name]; found && !connected[name] && pkg.Cert == cert && legacyPin(id) != "" && !d.hasOwnChannel(id) {
 			installed[id] = updateTarget{pkg.Version, name, cert}
 		}
 	}
@@ -309,25 +337,60 @@ func (d *Daemon) lookupUpdate(ctx context.Context, src releaseSource, id, instal
 	var a identity.Artifact
 	var err error
 	pin := pinFor(repo)
-	if m, ok := d.Host.Manifest(id); ok && m.Updates != nil {
-		pin = m.Updates.Publisher
-		if !AndroidShell() || m.Updates.Format != identity.KindAPK {
-			row.Status = "unsupported app format"
-			return row, r, a
-		}
-		d.chans.fold()
-		key, e := identity.ParseID(pin)
-		var found bool
-		r, found = d.chans.latest(pin, id)
-		if e != nil || !found || r.App != id || r.VerifyFrom(key) != nil {
-			row.Status = "no verified offer from the selected channel"
-			return row, r, a
-		}
-		a, err = compatibleUpdate(r, installed, platform)
-	} else {
+	if id == "sol" {
 		r, err = src.Latest(ctx, repo)
 		if err == nil {
 			a, err = selectUpdate(r, repo, id, installed, platform)
+		}
+	} else if !AndroidShell() {
+		b, _ := d.chans.binding(id)
+		result, e := d.installedOffer(ctx, src, id, InstalledUpdateRequest{Version: installed, Channel: b.Channel, Mode: "check"}, &r)
+		if e != nil {
+			row.Status = e.Error()
+		} else if result.Status != "available" {
+			row.Status = strings.TrimSpace(result.Status + " " + result.Detail)
+		} else {
+			row.Status = "available"
+			row.Publisher = b.Channel
+			row.Available = r.Version
+			row.Offer = offerID(r)
+			a, _ = pickArtifact(r)
+		}
+		return row, r, a
+	} else {
+		m, connected := d.Host.Manifest(id)
+		repository := ""
+		if connected && m.Updates != nil {
+			pin = m.Updates.Publisher
+			d.chans.fold()
+			repository = m.Updates.Repository
+			if repository != "" {
+				r, err = src.Latest(ctx, repository)
+			} else {
+				origin, active := d.chans.followedOrigin(pin)
+				b, bound := d.chans.binding(id)
+				var ok bool
+				r, ok = d.chans.latest(pin, id)
+				if !ok || !active || (bound && (b.Revoked || b.Declaration != "" && (b.Onion != origin || b.Declaration != declaration(m)))) {
+					err = errors.New("no verified offer from the selected channel")
+				}
+			}
+		} else {
+			pin = legacyPin(id)
+			if pin == "" {
+				row.Status = "no approved publisher"
+				return row, r, a
+			}
+			r, err = src.Latest(ctx, id)
+		}
+		if err == nil {
+			err = verifyAppRelease(r, id, pin)
+		}
+		if err == nil {
+			a, err = compatibleUpdate(r, installed, platform)
+		}
+		if err == nil && repository != "" {
+			err = repositoryAsset(repository, r.Version, a)
 		}
 	}
 	if err != nil {
@@ -338,9 +401,14 @@ func (d *Daemon) lookupUpdate(ctx context.Context, src releaseSource, id, instal
 		row.Status = "channel, format or sequence conflict"
 		return row, r, a
 	}
-	digest := sha256.Sum256(r.Marshal())
-	row.Available, row.Status, row.Offer = r.Version, "available", hex.EncodeToString(digest[:])
+	row.Publisher = pin
+	row.Available, row.Status, row.Offer = r.Version, "available", offerID(r)
 	return row, r, a
+}
+
+func offerID(r identity.Release) string {
+	digest := sha256.Sum256(r.Marshal())
+	return hex.EncodeToString(digest[:])
 }
 
 func (d *Daemon) checkLatest(ctx context.Context, src releaseSource) []updateRow {
@@ -378,6 +446,19 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 	if row.Offer != offer {
 		return nil, errors.New("release changed or unavailable, check again")
 	}
+	if id != "sol" && !AndroidShell() {
+		b, _ := cs.binding(id)
+		expected := r
+		result, err := d.installedOffer(ctx, src, id, InstalledUpdateRequest{Version: installed, Channel: b.Channel, Mode: "apply"}, &expected)
+		if err != nil {
+			return nil, err
+		}
+		if result.Status != "updated" {
+			return nil, errors.New("offer no longer available")
+		}
+		row.Status = "installed"
+		return row, nil
+	}
 	if err := cs.blobs.Fetch(ctx, cs.client, a.Mirrors[0], a.Hash(), int64(a.Size)); err != nil {
 		return nil, err
 	}
@@ -396,6 +477,12 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 				return nil, errors.New("offer changed")
 			}
 			pkg, cert = target.Package, target.Cert
+		}
+		// Serialize the final target check and receipt with disconnect.
+		cs.installMu.Lock()
+		defer cs.installMu.Unlock()
+		if d.updateTargets()[id] != target {
+			return nil, errors.New("installed target changed")
 		}
 		receipt, _ := json.Marshal(map[string]string{"app": id, "package": pkg, "cert": cert, "hash": a.Hash(), "version": r.Version})
 		if err := fsutil.WriteFileAtomic(filepath.Join(d.dir, "android-install.json"), receipt, 0600); err != nil {
@@ -430,11 +517,7 @@ func (d *Daemon) installLatest(ctx context.Context, src releaseSource, id, offer
 		row.Status = "restarting"
 		return restartReply{row, done}, nil
 	}
-	if _, err := cs.applyManual(ctx, r, a, installed); err != nil {
-		return nil, err
-	}
-	row.Status = "installed"
-	return row, nil
+	return nil, errors.New("wrong core target")
 }
 
 // Stage beside the executable so the final rename is atomic. Keep the former
@@ -495,5 +578,33 @@ func replaceSol(path, blob string, a identity.Artifact, dir string) error {
 		return errors.Join(err, os.Rename(backup, path))
 	}
 	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+// Called under installMu when disconnecting an Android app. A different app
+// may have staged a newer request; do not discard that user's confirmation.
+func (d *Daemon) clearPendingAPK(id string) error {
+	if !AndroidShell() {
+		return nil
+	}
+	ext, ok := d.Host.External(id)
+	if !ok || ext.Package == "" {
+		return nil
+	}
+	path := filepath.Join(d.dir, "android-install.json")
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var stage struct{ Package string }
+	if json.Unmarshal(raw, &stage) == nil && stage.Package != ext.Package {
+		return nil
+	}
+	if err := os.Remove(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return nil
 }

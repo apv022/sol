@@ -14,3 +14,12 @@ for n in 1 2; do
  zipalign -f 4 unsigned.apk aligned.apk
  apksigner sign --ks $TC/debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias sol-debug --out ares-$n.apk aligned.apk
 done
+
+# No production registry entry. The alternate signer is a throwaway negative control.
+for n in 1 2; do
+ aapt2 link -o unsigned.apk -I "$jar" --manifest reader.xml --min-sdk-version 26 --target-sdk-version 34 --version-code $n --version-name 0.1.$n
+ zipalign -f 4 unsigned.apk aligned.apk
+ apksigner sign --ks "$TC/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias sol-debug --out reader-$n.apk aligned.apk
+done
+keytool -genkeypair -alias mismatch -keystore mismatch.jks -storepass android -keypass android -dname "CN=Temporary negative control" -keyalg RSA -validity 5
+apksigner sign --ks mismatch.jks --ks-pass pass:android --key-pass pass:android --out wrong-cert.apk aligned.apk

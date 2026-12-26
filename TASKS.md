@@ -1,5 +1,10 @@
 # TASKS.md
 
+## Native app publishing and updates
+
+- [x] Provide signed SDK package publication, verified first install and source-bound desktop updates, Android connection and installer checks, paired-host offer review and explicit direct-to-channel adoption. See [publisher setup](design/APP_PUBLISH.md) and [migration](design/API.md#moving-a-direct-installation-onto-a-followed-publisher).
+- [ ] Gitbox operator must verify data compatibility and authorize the first official signed git offer. Keep public ingress off for a real installation until upgrade, access and rollback have been verified.
+
 ## Public Gateway
 
 - [x] Add paired, service-scoped origin grants and Linux HTTPS routes with local CLI and Settings management. Exercise separate home, gateway and visitor networks, Git clone and authenticated push, renewal, restart and revocation. Provider DNS and public CA validation remain operator steps. See [operations](design/PUBLIC_GATEWAY.md).

@@ -446,8 +446,19 @@ Your app needs `INTERNET` and cleartext HTTP to `127.0.0.1` (a network security 
   certificate. The same id from another package or certificate is refused.
 - **In Sol's Apps grid** your app appears next to Files and Notes with your launcher icon (read
   from PackageManager at connect, drawn full bleed as a 192 px PNG; an adaptive icon without the
-  launcher's mask) and tapping it starts your launcher activity. Connecting again refreshes the
-  icon. There is no icon extra: what Sol shows is what Android says your app looks like.
+  launcher's mask) and tapping it starts your launcher activity. Package replacement refreshes
+  the icon. Removing or disabling the package hides the tile. Revoke any unused grant in
+  **Settings → Connected apps**. A hosted web app is updated on its host.
+- **Optional signed APK updates.** Supply an `updates` object in the manifest extra, e.g.
+  `{"method":"github-channel","format":"apk","repository":"owner/project","publisher":"<Sol channel ID>","package":"org.example.reader","cert":"<SHA-256>"}`.
+  Substitute the exact channel ID and original signing certificate fingerprint (64 lowercase
+  hex digits). Sol compares the package and certificate with Android's caller identity.
+  Check the repository, publisher and Android identity before choosing Allow.
+  Existing `sol-channel` registrations use the followed channel without a repository.
+  Changing source requires removing the old registration and connecting again.
+  Use the Sol update check to request the signed offer. Android must verify a strictly newer
+  version code and the same signing lineage. Confirm the update in the system installer.
+  If a check fails, leave the current app installed and ask the publisher for a corrected APK.
 - **Connecting again** shows the approval again and gives you a new token; the old one stops
   working. A `401` means the person removed you (Settings > Connected apps, or
   `sol app remove <id>`): connect again.

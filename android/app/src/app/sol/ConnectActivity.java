@@ -16,6 +16,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.util.JsonReader;
+import android.util.JsonToken;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -30,6 +32,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.StringReader;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -73,7 +77,7 @@ public class ConnectActivity extends Activity {
         if (caller.equals(getPackageName())) { fail("bad_request", null); return; }
         try {
             cert = certOf(getPackageManager(), caller);
-            manifest = manifestOf(getIntent());
+            manifest = manifestOf(getIntent(), caller, cert);
             appId = manifest.getString("id");
         } catch (Exception e) {
             fail("bad_request", e.getMessage());
@@ -125,28 +129,84 @@ public class ConnectActivity extends Activity {
 
     /** The SHA-256 of the package's original signing certificate (rotation keeps it). */
     static String certOf(PackageManager pm, String pkg) throws PackageManager.NameNotFoundException, NoSuchAlgorithmException {
-        Signature[] sigs;
-        if (Build.VERSION.SDK_INT >= 28) {
-            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
-            if (pi.signingInfo == null || pi.signingInfo.hasMultipleSigners())
-                throw new IllegalArgumentException("apps signed by several keys cannot connect");
-            sigs = pi.signingInfo.getSigningCertificateHistory();
-        } else {
-            sigs = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures;
-            if (sigs != null && sigs.length > 1) throw new IllegalArgumentException("apps signed by several keys cannot connect");
-        }
-        if (sigs == null || sigs.length == 0) throw new IllegalArgumentException("unsigned app");
+        Signature[] sigs = signingHistory(pm.getPackageInfo(pkg, signingFlags()));
         byte[] d = MessageDigest.getInstance("SHA-256").digest(sigs[0].toByteArray());
         StringBuilder sb = new StringBuilder();
         for (byte x : d) sb.append(String.format("%02x", x));
         return sb.toString();
     }
 
+    @SuppressWarnings("deprecation")
+    static int signingFlags() {
+        return Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+    }
+
+    @SuppressWarnings("deprecation")
+    static Signature[] signingHistory(PackageInfo pi) {
+        Signature[] sigs;
+        if (Build.VERSION.SDK_INT >= 28) {
+            if (pi.signingInfo == null || pi.signingInfo.hasMultipleSigners())
+                throw new IllegalArgumentException("expected one package signer");
+            sigs = pi.signingInfo.getSigningCertificateHistory();
+        } else {
+            sigs = pi.signatures;
+            if (sigs != null && sigs.length > 1) throw new IllegalArgumentException("expected one package signer");
+        }
+        if (sigs == null || sigs.length == 0) throw new IllegalArgumentException("unsigned app");
+        return sigs;
+    }
+
+    // Parse once for both consent and registration. JSONObject(String) silently
+    // replaces repeated fields and accepts non-JSON syntax. Go also folds case.
+    private static Object readValue(JsonReader in, int depth) throws IOException, JSONException {
+        if (depth > 32) throw new JSONException("manifest nesting too deep");
+        switch (in.peek()) {
+            case BEGIN_OBJECT:
+                JSONObject o = new JSONObject();
+                in.beginObject();
+                while (in.hasNext()) {
+                    String key = in.nextName();
+                    if (o.has(key)) throw new JSONException("duplicate manifest field");
+                    if (depth == 0 && !key.matches("id|name|version|description|exec|ui|android|paired_ui|icon|scopes|runs_on|folders|reads|actions|updates"))
+                        throw new JSONException("unexpected manifest field");
+                    o.put(key, readValue(in, depth + 1));
+                }
+                in.endObject();
+                return o;
+            case BEGIN_ARRAY:
+                JSONArray a = new JSONArray();
+                in.beginArray();
+                while (in.hasNext()) a.put(readValue(in, depth + 1));
+                in.endArray();
+                return a;
+            case STRING: return in.nextString();
+            case NUMBER: return new java.math.BigDecimal(in.nextString());
+            case BOOLEAN: return in.nextBoolean();
+            case NULL: in.nextNull(); return JSONObject.NULL;
+            default: throw new JSONException("invalid manifest");
+        }
+    }
+
     /** The manifest the caller asked for: its "manifest" extra, or one built from the others. */
-    static JSONObject manifestOf(Intent in) throws JSONException {
+    static JSONObject manifestOf(Intent in, String pkg, String cert) throws IOException, JSONException {
         String raw = in.getStringExtra("manifest");
-        JSONObject m = raw != null ? new JSONObject(raw) : new JSONObject();
-        if (raw == null) {
+        JSONObject m = new JSONObject();
+        if (raw != null) {
+            try (JsonReader reader = new JsonReader(new StringReader(raw))) {
+                m = (JSONObject) readValue(reader, 0);
+                if (reader.peek() != JsonToken.END_DOCUMENT) throw new JSONException("trailing manifest data");
+            }
+            if (m.has("updates")) {
+                JSONObject source = m.getJSONObject("updates");
+                java.util.Map<String,String> values = new java.util.HashMap<>();
+                for (java.util.Iterator<String> keys = source.keys(); keys.hasNext();) {
+                    String key = keys.next();
+                    if (!(source.get(key) instanceof String)) throw new JSONException("expected string in updates");
+                    values.put(key, source.getString(key));
+                }
+                if (!ApkPolicy.source(values, pkg, cert)) throw new JSONException("invalid APK update source or package identity");
+            }
+        } else {
             m.put("id", in.getStringExtra("app_id"));
             m.put("name", in.getStringExtra("name"));
             if (in.getStringExtra("description") != null) m.put("description", in.getStringExtra("description"));
@@ -225,7 +285,13 @@ public class ConnectActivity extends Activity {
             col.addView(text(getString(R.string.connect_as, name, appId, caller), 14, false));
             List<String> lines = new ArrayList<>();
             JSONObject updates = manifest.optJSONObject("updates");
-            if (updates != null) lines.add("APK updates from signing channel " + updates.optString("publisher"));
+            if (updates != null) {
+                col.addView(text("Trust this source for APK updates?", 16, true));
+                col.addView(text(updates.has("repository") ? "GitHub · " + updates.optString("repository") : "Sol channel", 15, false));
+                col.addView(text("Publisher · " + updates.optString("publisher"), 14, false));
+                col.addView(text("Android package · " + caller + "\nSigning certificate (SHA-256) · " + cert, 14, false));
+                col.addView(text("Android asks you before installing each update.", 14, false));
+            }
             JSONArray androidFeatures = manifest.optJSONArray("android");
             if (androidFeatures != null) lines.add("Android features requested: " + androidFeatures);
             JSONArray sc = manifest.optJSONArray("scopes");
@@ -284,6 +350,9 @@ public class ConnectActivity extends Activity {
 
     /** Allow: start the node if needed, register the app, hand the token back. */
     private void approve() {
+        try {
+            if (!cert.equals(certOf(getPackageManager(), caller))) throw new SecurityException();
+        } catch (Exception changed) { fail("bad_request", "Android app changed. Connect again."); return; }
         allow.setEnabled(false);
         deny.setEnabled(false);
         status.setText(R.string.connect_working);

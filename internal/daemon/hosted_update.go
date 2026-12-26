@@ -20,6 +20,10 @@ import (
 type hostedJobs struct {
 	sync.Mutex
 	byApp map[string]hostedJob
+	// Only a local host check populates this cache. Directory reads never
+	// cause outbound GitHub requests. Recheck the exact record on apply.
+	verified sync.Map // app ID -> repositoryOffer
+
 }
 
 type hostedJob struct {
@@ -29,28 +33,52 @@ type hostedJob struct {
 	active    bool
 }
 
+type repositoryOffer struct {
+	binding appBinding
+	release identity.Release
+}
+
+func (o repositoryOffer) Latest(_ context.Context, repository string) (identity.Release, error) {
+	if repository != o.binding.Repository {
+		return identity.Release{}, errors.New("repository changed")
+	}
+	return o.release, nil
+}
+
 func (d *Daemon) hostedOffer(p session.Peer, id string) (*pairedAppChoice, string) {
 	b, ok := d.chans.binding(id)
 	m, installed := d.Host.Manifest(id)
 	if !installed || !d.allowPairedUI(p, m) || !ok || b.App != id || b.Version != m.Version {
 		return nil, "Requires installation from a trusted app channel"
 	}
-	check, err := d.updateInstalled(d.ctx, nil, id, InstalledUpdateRequest{Version: b.Version, Channel: b.Channel, Mode: "check"})
+	var src releaseSource
+	var r identity.Release
+	if b.Repository != "" {
+		v, found := d.hostedJobs.verified.Load(id)
+		if !found || v.(repositoryOffer).binding != b || !d.serviceAdmin(p.Device) {
+			return nil, "Check for updates on the host"
+		}
+		src = v.(repositoryOffer)
+	}
+	check, err := d.installedOffer(d.ctx, src, id, InstalledUpdateRequest{Version: b.Version, Channel: b.Channel, Mode: "check"}, &r)
 	if err != nil {
 		return nil, "Cannot verify release"
 	}
 	if check.Status != "available" {
 		return nil, strings.TrimSpace(check.Status + " " + check.Detail)
 	}
-	r, ok := d.chans.latest(b.Channel, id)
-	if !ok || r.Version != check.Detail || r.Seq <= b.Seq || r.Seq > 1<<53-1 {
+	if r.Version != check.Detail || r.Seq <= b.Seq || r.Seq > 1<<53-1 {
 		return nil, "Refresh release"
 	}
 	line, _, _ := strings.Cut(r.Notes, "\n")
 	if line != "Sol-No-Data-Change-From: "+b.Version {
 		return nil, "Requires verified backup and reversible migration or signed no-data-change confirmation"
 	}
-	return &pairedAppChoice{Target: d.DeviceID(), App: id, Update: true, From: b.Version, To: r.Version, Channel: b.Channel, Seq: r.Seq}, ""
+	digest := ""
+	if b.Repository != "" {
+		digest = offerID(r)
+	}
+	return &pairedAppChoice{Digest: digest, Target: d.DeviceID(), App: id, Update: true, From: b.Version, To: r.Version, Channel: b.Channel, Seq: r.Seq}, ""
 }
 
 func grantChoice(c pairedAppChoice) pairedAppChoice {
@@ -137,7 +165,17 @@ func (d *Daemon) runHostedUpdate(p session.Peer, c pairedAppChoice, admin bool) 
 	defer cancel()
 	b, _ := d.chans.binding(c.App)
 	m, _ := d.Host.Manifest(c.App)
-	r, _ := d.chans.latest(c.Channel, c.App)
+	var r identity.Release
+	if b.Repository != "" {
+		fresh, err := (githubLatest{d.chans.client}).Latest(ctx, b.Repository)
+		if err != nil || offerID(fresh) != c.Digest {
+			d.hostedProgress(c.App, "Release changed or unavailable · check on host", false)
+			return
+		}
+		r = fresh
+	} else {
+		r, _ = d.chans.latest(c.Channel, c.App)
+	}
 	art, ok := pickArtifact(r)
 	guard := func(next *sol.Manifest) error {
 		cur, _ := d.Host.Manifest(c.App)
@@ -156,7 +194,7 @@ func (d *Daemon) runHostedUpdate(p session.Peer, c pairedAppChoice, admin bool) 
 	result := "Failed · refresh and retry"
 	key, keyErr := identity.ParseID(c.Channel)
 	if keyErr == nil && ok && r.App == c.App && r.Seq == c.Seq && r.Version == c.To && r.VerifyFrom(key) == nil && guard(nil) == nil {
-		_, err := d.chans.applyChecked(ctx, r, art, &b, "", false, PolicyOff, guard, d.installHealthyApp)
+		_, err := d.chans.applyChecked(ctx, r, art, &b, b.Repository, false, PolicyOff, guard, d.installHealthyApp)
 		switch err {
 		case nil:
 			result = "Healthy"
@@ -204,7 +242,7 @@ func (d *Daemon) installHealthyApp(root string, old appBinding, r identity.Relea
 		return err
 	}
 	restore := func(path string) error {
-		if _, err := d.Host.Install(path); err != nil || !d.healthyHostedUI(r.App, old.Version) || d.chans.putBinding(old) != nil {
+		if _, err := d.Host.Install(path); err != nil || !d.healthyHostedUI(r.App, old.Version) || (old.Seq != 0 && d.chans.putBinding(old) != nil) {
 			return errRecovery
 		}
 		if path == snap {
@@ -220,6 +258,10 @@ func (d *Daemon) installHealthyApp(root string, old appBinding, r identity.Relea
 		return restore(snap)
 	}
 	next := old
+	if installed, ok := d.Host.Manifest(r.App); ok {
+		next.Declaration = declaration(installed)
+	}
+
 	next.PrevVersion, next.Version, next.Seq = old.Version, r.Version, r.Seq
 	if d.chans.putBinding(next) != nil {
 		return restore(dst)

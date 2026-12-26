@@ -73,6 +73,22 @@ adb shell -T "run-as app.sol sh -c 'cat > files/sol/android-install.json'" <ares
 adb shell am instrument -e app ares -e digest "$hash" app.sol.review/.Upgrade
 python3 tap.py installer 'Ares stand-in'
 timeout 90 bash -c 'until adb shell dumpsys package io.solarae.ares | grep -F "versionName=0.1.2"; do sleep 2; done'
+# A generic declared repository with an unlisted package. Verify the Android
+# archive parser rejects a changed signer and a different package before tapping.
+adb install reader-1.apk
+for f in reader-2.apk wrong-cert.apk ares-2.apk; do
+ adb shell -T "run-as app.sol sh -c 'cat > files/$f'" <"$f"
+done
+adb shell am instrument -w -e known org.example.reader app.sol.review/.Upgrade | tee reader.log
+sed -n 's/^INSTRUMENTATION_RESULT: versions=//p' reader.log >reader.json
+test -s reader.json
+(cd "$repo" && DRILL_APK=$TC/reader-2.apk DRILL_VERSIONS=$TC/reader.json go test -v -count=1 -overlay "$TC/overlay.json" ./internal/daemon -run '^TestDisposableReaderStage$')
+hash=$(sha256sum reader-2.apk | cut -d' ' -f1)
+adb shell -T "run-as app.sol sh -c 'cat > files/sol/channels/blobs/$hash'" <reader-2.apk
+adb shell -T "run-as app.sol sh -c 'cat > files/sol/android-install.json'" <reader-install.json
+adb shell am instrument -e app reader -e digest "$hash" app.sol.review/.Upgrade
+python3 tap.py installer 'Reader fixture'
+timeout 90 bash -c 'until adb shell dumpsys package org.example.reader | grep -F "versionName=0.1.2"; do sleep 2; done'
 # Only the disposable AOSP launcher sees the synthetic Reader shortcut.
 adb shell am instrument -w -e pin yes app.sol.review/.Upgrade >pin.log &
 pin_job=$!

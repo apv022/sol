@@ -1,5 +1,5 @@
 import { test, assert } from '../../kit/testing.js';
-import { connectedGrants, deviceKey, homeEntries, hostedShortcuts, resolveShortcut } from '../android.js';
+import { refreshPackages, connectedGrants, deviceKey, homeEntries, hostedShortcuts, resolveShortcut } from '../android.js';
 
 const oak = { id:'a'.repeat(52), name:'Oak', online:true };
 const birch = { id:'b'.repeat(51) + 'a', name:'Birch', online:true };
@@ -91,4 +91,37 @@ test('hosted artwork accepts only the current authenticated app, host and versio
     assert.ok(png.startsWith('iVBORw0KGgo'));
     assert.equal(calls,1);
   } finally { window.fetch = prior; }
+});
+
+test('unlisted Android app refreshes its icon and loses launch access without losing grants', () => {
+  const native = {id:'measure', external:true, package:'net.test.rule', cert:'12'.repeat(32)};
+  const rows = [native, {...native, id:'rule'}, {id:'notes'}];
+  let version = 'first', present = true, checks = 0;
+  const bridge = {
+    isInstalledApp(pkg,cert) { checks++; return present && pkg === native.package && cert === native.cert; },
+    packageIcon() { return version; },
+  };
+  refreshPackages(rows,bridge);
+  assert.equal(checks,1);
+  assert.equal(rows[1].icon,'data:image/png;base64,first');
+  version = 'next';
+  refreshPackages(rows,bridge);
+  assert.equal(rows[0].icon,'data:image/png;base64,next');
+  present = false;
+  refreshPackages(rows,bridge);
+  assert.deepEqual(rows.filter(a => !a.unavailable), [{id:'notes'}]);
+  assert.equal(connectedGrants(rows).length,2);
+  assert.ok(!rows[1].icon);
+});
+
+test('launcher snapshot carries the current hosted version and icon removal', async () => {
+  const key = await deviceKey(oak.id);
+  const row = {...app(key), version:'1.0.0', icon:'/app-icons/thoth'};
+  const hosts = new Map([[oak.id,{key,rows:[row]}]]);
+  const snapshot = () => hostedShortcuts([oak],hosts,port)[0];
+  assert.equal(snapshot().hasIcon,true);
+  delete row.icon;
+  row.version = '2.0.0';
+  assert.equal(snapshot().version,'2.0.0');
+  assert.equal(snapshot().hasIcon,false);
 });

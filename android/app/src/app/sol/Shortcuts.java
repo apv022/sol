@@ -102,6 +102,26 @@ final class Shortcuts {
         return apps(c, pins(c));
     }
 
+    // Use the daemon registration, even if the package has just been removed.
+    static boolean registeredPackage(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        try {
+            JSONArray apps = new JSONArray(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("apps", "[]"));
+            for (int i = 0; i < apps.length(); i++) {
+                JSONObject a = apps.getJSONObject(i);
+                if (a.optBoolean("external") && pkg.equals(a.optString("package"))) return true;
+            }
+        } catch (JSONException ignored) { }
+        return false;
+    }
+
+    static boolean installed(Context c, String pkg, String cert) {
+        try {
+            return pkg != null && !pkg.equals(c.getPackageName()) && matchesPackage(c, pkg, cert)
+                    && c.getPackageManager().getLaunchIntentForPackage(pkg) != null;
+        } catch (RuntimeException unavailable) { return false; }
+    }
+
     private static List<App> apps(Context c, MenuPins pins) {
         List<App> out = new ArrayList<>();
         String raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("apps", "[]");
@@ -110,7 +130,8 @@ final class Shortcuts {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 String id = o.optString("id");
-                boolean external = o.optBoolean("external") && !o.optString("package").isEmpty();
+                boolean external = o.optBoolean("external");
+                if (external && !installed(c, o.optString("package"), o.optString("cert"))) continue;
                 if (!validId(id) || !(o.optBoolean("ui", false) || external)) continue;
                 String name = o.optString("name", "").trim();
                 out.add(new App(id, name.isEmpty() ? id : name, null, external ? o.optString("package") : null, o.optString("cert")));
@@ -118,10 +139,11 @@ final class Shortcuts {
         } catch (JSONException ignored) { }
         try {
             JSONArray hosted = new JSONArray(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("hosted", "[]"));
+            Set<String> seen = new HashSet<>();
             for (int i = 0; i < hosted.length(); i++) {
                 JSONObject o = hosted.getJSONObject(i);
                 String id = o.getString("id"), host = o.getString("host"), name = o.getString("name").trim();
-                if (validId(id) && validHostKey(host) && !name.isEmpty())
+                if (validId(id) && validHostKey(host) && !name.isEmpty() && seen.add(host + ":" + id))
                     out.add(new App(id, name.substring(0, Math.min(80, name.length())), host, null, null));
             }
         } catch (JSONException ignored) { }
@@ -129,13 +151,38 @@ final class Shortcuts {
         return out;
     }
 
-    // Only Home publishes live paired-directory rows. They are labels, never navigation URLs.
+    private static java.util.Map<String,String> iconVersions(String json) throws JSONException {
+        java.util.Map<String,String> versions = new java.util.HashMap<>();
+        JSONArray rows = new JSONArray(json);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            String id = row.getString("id"), host = row.getString("host");
+            if (validId(id) && validHostKey(host) && row.optBoolean("hasIcon"))
+                versions.put("host:" + host + ":" + id, row.optString("version"));
+        }
+        return versions;
+    }
+
+    // Only Home publishes live paired-directory rows. Keep the launcher ID stable,
+    // but never reuse a previous release's pixels if a fresh fetch fails.
     static void syncHosted(Context c, String json) {
         if (json == null || json.length() > 262144) return;
         SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (json.equals(sp.getString("hosted", "[]"))) return;
-        try { new JSONArray(json); } catch (JSONException e) { return; }
-        sp.edit().putString("hosted", json).remove("sig").apply();
+        synchronized (ICON_LOCK) {
+            String previous = sp.getString("hosted", "[]");
+            if (json.equals(previous)) return;
+            try {
+                java.util.Map<String,String> next = iconVersions(json), old = iconVersions(previous);
+                File[] icons = iconDir(c).listFiles();
+                if (icons != null) for (File icon : icons) {
+                    String name = icon.getName();
+                    if (!name.startsWith("host:") || !name.endsWith(".png")) continue;
+                    String key = name.substring(0, name.length() - 4);
+                    if (!next.containsKey(key) || !next.get(key).equals(old.get(key))) icon.delete();
+                }
+            } catch (JSONException e) { return; }
+            sp.edit().putString("hosted", json).remove("sig").apply();
+        }
         refreshAsync(c);
     }
 
@@ -195,7 +242,7 @@ final class Shortcuts {
                 String png = packageIcon(c, a.pkg, a.cert);
                 if (png != null) savePNG(c, a.key, png);
                 else new File(iconDir(c), a.key + ".png").delete();
-            } else if (a.host == null) fetchIcon(c, a.id);
+            } else if (a.host == null && !fetchIcon(c, a.id)) new File(iconDir(c), a.key + ".png").delete();
             sig.append(a.key).append('=').append(a.name).append('/').append(ShortcutIcon.fingerprint(new File(iconDir(c), a.key + ".png"))).append(';');
         }
         String signature = pins.signature(sig.toString());
@@ -224,7 +271,7 @@ final class Shortcuts {
                     int rank = 0;
                     while (!apps.get(rank).key.equals(id)) rank++;
                     update.add(info(c, apps.get(rank), rank));
-                } else if (!id.startsWith("host:")) gone.add(id); // offline hosts can return
+                } else gone.add(id); // re-enabled only after fresh discovery
             }
             if (!update.isEmpty()) {
                 List<String> back = new ArrayList<>();
@@ -232,7 +279,7 @@ final class Shortcuts {
                 sm.enableShortcuts(back);
                 if (!sm.updateShortcuts(update)) return;
             }
-            if (!gone.isEmpty()) sm.disableShortcuts(gone, "This app is no longer in Sol");
+            if (!gone.isEmpty()) sm.disableShortcuts(gone, "Open Sol to check this app and its host");
             sp.edit().putString("sig", signature).apply();
         } catch (RuntimeException e) { // IllegalStateException when rate-limited: try next time
             Log.w(TAG, "shortcuts: " + e.getMessage());

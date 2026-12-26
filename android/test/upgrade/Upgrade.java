@@ -91,6 +91,25 @@ public class Upgrade extends Instrumentation {
             if (got.sameAs((android.graphics.Bitmap) read.invoke(null, activity, birch, "Reader")))
                 throw new AssertionError("mixed two hosts");
         }
+        JSONObject row = new JSONObject().put("id", "reader").put("name", "Reader")
+                .put("host", "0123456789abcdef").put("version", "1").put("hasIcon", true);
+        android.content.SharedPreferences prefs = activity.getSharedPreferences("shortcuts", Context.MODE_PRIVATE);
+        prefs.edit().putString("hosted", new org.json.JSONArray().put(row).toString()).commit();
+        Method sync = method("Shortcuts", "syncHosted", Context.class, String.class);
+        row.put("version", "2");
+        sync.invoke(null, activity, new org.json.JSONArray().put(row).put(row).toString());
+        java.io.File dir = new java.io.File(activity.getFilesDir(), "icons");
+        if (new java.io.File(dir, oak + ".png").exists() || new java.io.File(dir, birch + ".png").exists())
+            throw new AssertionError("stale icon after upgrade or revocation");
+        java.util.List<?> choices = (java.util.List<?>)method("Shortcuts", "apps", Context.class).invoke(null, activity);
+        int hosted = 0;
+        for (Object choice : choices) {
+            java.lang.reflect.Field field = choice.getClass().getDeclaredField("key");
+            field.setAccessible(true);
+            if (oak.equals(field.get(choice))) hosted++;
+        }
+        if (hosted != 1) throw new AssertionError("duplicate hosted shortcut");
+        sync.invoke(null, activity, "[]");
     }
 
     // Use the disposable Launcher's real confirmation UI and Android callback.
@@ -233,6 +252,43 @@ public class Upgrade extends Instrumentation {
         finish(Activity.RESULT_OK, out);
     }
 
+    // Test the same platform package parser and CONNECT parser that guard the
+    // real installer. Every control has a valid signature and the target version.
+    private JSONObject readerRegistration(String pkg) throws Exception {
+        android.content.pm.PackageManager pm = activity.getPackageManager();
+        String cert = (String) method("ConnectActivity", "certOf", android.content.pm.PackageManager.class,
+                String.class).invoke(null, pm, pkg);
+        Method installed = method("Shortcuts", "installed", Context.class, String.class, String.class);
+        if (!(boolean)installed.invoke(null, activity, pkg, cert)
+                || (boolean)installed.invoke(null, activity, pkg, "wrong")) throw new AssertionError("launcher identity");
+        Method verify = method("UpdateInstaller", "upgrade", android.content.pm.PackageManager.class,
+                String.class, String.class, java.io.File.class);
+        for (String file : new String[] {"reader-2.apk", "wrong-cert.apk", "ares-2.apk"}) {
+            java.io.File apk = new java.io.File(activity.getFilesDir(), file);
+            boolean accepted = (boolean) verify.invoke(null, pm, pkg, "0.1.2", apk);
+            if (accepted != file.equals("reader-2.apk")) throw new AssertionError("package check " + file);
+        }
+        String publisher = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        JSONObject src = new JSONObject().put("method", "github-channel").put("format", "apk")
+                .put("repository", "example/reader").put("package", pkg).put("cert", cert).put("publisher", publisher);
+        String json = new JSONObject().put("id", "reader").put("updates", src).toString();
+        Method parse = method("ConnectActivity", "manifestOf", Intent.class, String.class, String.class);
+        parse.invoke(null, new Intent().putExtra("manifest", json), pkg, cert);
+        for (String bad : new String[] {json.replace("updates", "Updates"), json.replace("publisher", "Publisher"),
+                json.replace(cert, "wrong"), json.replace(pkg, "app.sol"), json + "{}",
+                json.replace("\"publisher\"", "\"publisher\":\"bad\",\"publisher\""),
+                json.replace("\"updates\"", "\"updates\":{},\"updates\"")}) {
+            try {
+                parse.invoke(null, new Intent().putExtra("manifest", bad), pkg, cert);
+                throw new AssertionError("ambiguous update accepted");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof org.json.JSONException || expected.getCause() instanceof java.io.IOException))
+                    throw expected;
+            }
+        }
+        return new JSONObject().put("external", true).put("package", pkg).put("cert", cert).put("id", "reader");
+    }
+
     public void onStart() {
         try {
             Intent launch = new Intent().setClassName("app.sol","app.sol.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -248,10 +304,11 @@ public class Upgrade extends Instrumentation {
             if (pin) { confirmPin(); return; }
             if (known != null) {
                 shortcutImages(known);
-                // What Sol reads about an app that is not connected: known names its package.
+                org.json.JSONArray apps = new org.json.JSONArray();
+                if ("org.example.reader".equals(known)) apps.put(readerRegistration(known));
                 JSONObject versions = (JSONObject) method("UpdateInstaller", "versions",
                         android.content.pm.PackageManager.class, String.class, org.json.JSONArray.class)
-                        .invoke(null, activity.getPackageManager(), activity.getPackageName(), new org.json.JSONArray());
+                        .invoke(null, activity.getPackageManager(), activity.getPackageName(), apps);
                 if (!versions.has(known)) throw new AssertionError("Sol does not see " + known);
                 Bundle out = new Bundle();
                 out.putString("versions", versions.toString());

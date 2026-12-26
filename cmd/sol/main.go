@@ -162,6 +162,9 @@ const usage = `usage: sol <command> [flags]
   transports [--json] | transports enable <name> | transports disable <name>
   pair <link>
   apps [--json]
+  app bootstrap <id> <owner/repository> <publisher> [artifact-sha256]
+  app adopt <id> <installed-version> <publisher> [<reviewed-offer> <local|paired-ui>]
+  app trust-updates <id> <version> <owner/repository|sol-channel> <publisher> | app revoke-updates <id> <version>
   app install <dir> | app remove <id> | app run <id>
   app connect < request.json        register an external app (JSON {manifest, package, cert} on stdin); prints its token once
   do <app>.<action> [--name value ...] [--args JSON|-] [--json] [--dry-run] [--person ID] [--as-agent NAME]
@@ -476,6 +479,43 @@ func run(args []string) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.ID, a.Version, running, a.URL)
 		}
 		return tw.Flush()
+	case "app bootstrap":
+		if (fs.NArg() != 3 && fs.NArg() != 4) || !sol.ValidAppID(fs.Arg(0)) || os.Getenv("SOL_AGENT_KEY") != "" || os.Getenv("SOL_APP_TOKEN") != "" || fs.NArg() == 4 && fs.Arg(3) == "" {
+			return errors.New("local administrator: sol app bootstrap <id> <owner/repository> <publisher> [artifact-sha256]")
+		}
+		local, err := daemon.ConnectLocal(*dir)
+		if err != nil {
+			return err
+		}
+		var result struct{ ID, Version string }
+		if err := local.Do(ctx, "POST", "/admin/v1/updates/bootstrap/"+fs.Arg(0), daemon.Bootstrap{Repository: fs.Arg(1), Publisher: fs.Arg(2), SHA256: fs.Arg(3)}, &result); err != nil {
+			return err
+		}
+		fmt.Printf("Installed %s %s\n", result.ID, result.Version)
+		return nil
+	case "app adopt":
+		if (fs.NArg() != 3 && fs.NArg() != 5) || !sol.ValidAppID(fs.Arg(0)) || os.Getenv("SOL_AGENT_KEY") != "" || os.Getenv("SOL_APP_TOKEN") != "" {
+			return errors.New("local administrator: sol app adopt <id> <installed-version> <publisher> [<reviewed-offer> <local|paired-ui>]")
+		}
+		local, err := daemon.ConnectLocal(*dir)
+		if err != nil {
+			return err
+		}
+		var result map[string]any
+		if err := local.Do(ctx, "POST", "/admin/v1/updates/adopt/"+fs.Arg(0), daemon.Adoption{From: fs.Arg(1), Publisher: fs.Arg(2), Offer: fs.Arg(3), Access: fs.Arg(4)}, &result); err != nil {
+			return err
+		}
+		return printJSON(result)
+	case "app trust-updates", "app revoke-updates":
+		revoke := cmd == "app revoke-updates"
+		if (revoke && fs.NArg() != 2) || (!revoke && fs.NArg() != 4) || !sol.ValidAppID(fs.Arg(0)) || os.Getenv("SOL_AGENT_KEY") != "" || os.Getenv("SOL_APP_TOKEN") != "" {
+			return errors.New("use a local administrator shell: sol app trust-updates <id> <version> <owner/repository|sol-channel> <publisher> or sol app revoke-updates <id> <version>")
+		}
+		local, err := daemon.ConnectLocal(*dir)
+		if err != nil {
+			return err
+		}
+		return local.Do(ctx, "POST", "/admin/v1/updates/source/"+fs.Arg(0), daemon.SourceApproval{Version: fs.Arg(1), Repository: fs.Arg(2), Publisher: fs.Arg(3), Revoke: revoke}, nil)
 	case "app install":
 		if fs.NArg() != 1 {
 			return errors.New("usage: sol app install <dir>")

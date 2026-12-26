@@ -40,6 +40,7 @@ import java.util.List;
 public class NodeService extends Service {
     /** Broadcast (limited to this app) sent when the node says it is serving the UI. */
     public static final String ACTION_READY = "app.sol.READY";
+    static final String ACTION_PACKAGES = "app.sol.PACKAGES";
     /** Stops the node and the service (the notification's Stop button). */
     static final String ACTION_STOP = "app.sol.STOP";
     /** Re-reads the join state and redraws the notification (sent once a join link is redeemed). */
@@ -140,10 +141,34 @@ public class NodeService extends Service {
         return START_STICKY;
     }
 
+    // A replacement sends REMOVED and ADDED too. Refresh once, on the final
+    // replacement, without sending a package name or listing other apps to Home.
+    private final android.content.BroadcastReceiver packages = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent in) {
+            if (!ready || in.getData() == null || (in.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                    && !Intent.ACTION_PACKAGE_REPLACED.equals(in.getAction()))) return;
+            if (!Shortcuts.registeredPackage(c, in.getData().getSchemeSpecificPart())) return;
+            Shortcuts.iconsChanged(c);
+            sendBroadcast(new Intent(ACTION_PACKAGES).setPackage(getPackageName()));
+        }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        android.content.IntentFilter f = new android.content.IntentFilter();
+        f.addAction(Intent.ACTION_PACKAGE_ADDED);
+        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        f.addDataScheme("package");
+        registerReceiver(packages, f, Context.RECEIVER_NOT_EXPORTED);
+    }
+
     private volatile PlatformDns platformDns;
 
     @Override
     public void onDestroy() {
+        unregisterReceiver(packages);
         stopNode();
         if (platformDns != null) platformDns.close();
         if (cm != null && netCallback != null) {

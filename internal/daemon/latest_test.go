@@ -24,9 +24,9 @@ func TestManualSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := publisher["sol"]
-	publisher["sol"] = identity.ID(k.Ref())
-	defer func() { publisher["sol"] = old }()
+	old := corePublisher["sol"]
+	corePublisher["sol"] = identity.ID(k.Ref())
+	defer func() { corePublisher["sol"] = old }()
 	r := identity.Release{App: "sol", Version: "0.3.10", Time: 1700000000, Seq: 2, Artifacts: []identity.Artifact{{Kind: identity.KindSolApp, Platform: "linux-amd64", Size: 10, SHA256: make([]byte, 32), Mirrors: []string{"https://example.org/sol"}}}}
 	if err := r.Sign(k); err != nil {
 		t.Fatal(err)
@@ -58,14 +58,14 @@ func TestDrillChannelOnlyInBetaBuilds(t *testing.T) {
 	updateBase, updatePins = "https://drill.example/sol/", "sol-mobile=testpin, raygent = other"
 	gh := "https://github.com/apv022/sol-mobile/releases/latest/download/sol-channel.bin"
 	Version = "0.3.2"
-	if releaseURL("sol-mobile") != gh || pinFor("sol-mobile") != publisher["sol-mobile"] {
+	if releaseURL("sol-mobile") != gh || pinFor("sol-mobile") != corePublisher["sol-mobile"] {
 		t.Fatal("a stable build used the drill channel")
 	}
 	Version = "0.3.2-beta.1"
 	if got := releaseURL("sol-mobile"); got != "https://drill.example/sol/sol-mobile/sol-channel.bin" {
 		t.Fatalf("drill url %q", got)
 	}
-	if pinFor("sol-mobile") != "testpin" || pinFor("raychat") != publisher["raychat"] {
+	if pinFor("sol-mobile") != "testpin" || legacyPin("raychat") != legacyPublisher["raychat"] {
 		t.Fatal("drill pins wrong")
 	}
 	updateBase = "http://drill.example/"
@@ -88,10 +88,10 @@ func TestAndroidUpdateTargets(t *testing.T) {
 		}
 	}
 	original := d.updateTargets()
-	if original["raygent"].Version != "1" || original["raychat"].Version != "0.2.0" {
+	if len(original) != 1 {
 		t.Fatal(original)
 	}
-	if _, err := versionOrder(original["raygent"].Version); err == nil {
+	if _, err := versionOrder("1"); err == nil {
 		t.Fatal("placeholder accepted")
 	}
 	t.Setenv("SOL_ANDROID_SHELL", "1")
@@ -141,7 +141,7 @@ func TestAndroidPinnedPackage(t *testing.T) {
 			if c.id != "" {
 				m := &sol.Manifest{ID: c.id, Name: c.id, Version: "1.0.0"}
 				if c.updates {
-					m.Updates = &sol.UpdateSource{Method: "sol-channel", Format: "apk", Publisher: publisher["raychat"]}
+					m.Updates = &sol.UpdateSource{Method: "sol-channel", Format: "apk", Publisher: legacyPublisher["raychat"]}
 				}
 				if _, err := d.RegisterExternal(m, c.pkg, c.cert, nil); err != nil {
 					t.Fatal(err)
@@ -175,7 +175,7 @@ func TestAndroidNotInstalled(t *testing.T) {
 }
 
 func TestCLITrustPins(t *testing.T) {
-	if publisher["sol"] != cliupdate.SolPublisher || publisher["raygent"] != cliupdate.RaygentPublisher {
+	if corePublisher["sol"] != cliupdate.SolPublisher || legacyPublisher["raygent"] != cliupdate.RaygentPublisher {
 		t.Fatal("CLI and daemon publisher trust diverged")
 	}
 }

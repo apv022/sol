@@ -534,6 +534,39 @@ func (d *Daemon) adminHandler() http.Handler {
 
 	// Apps.
 	j("GET /admin/v1/apps", "", func(r *http.Request) (any, error) { return d.Apps(), nil })
+	j("POST /admin/v1/updates/bootstrap/{id}", "updates.bootstrap", func(r *http.Request) (any, error) {
+		if err := tokenOnly(r); err != nil {
+			return nil, err
+		}
+		var req Bootstrap
+		if err := body(r, &req); err != nil {
+			return nil, err
+		}
+		return d.chans.bootstrap(r.Context(), r.PathValue("id"), req)
+	})
+	j("POST /admin/v1/updates/adopt/{id}", "updates.adopt", func(r *http.Request) (any, error) {
+		if err := tokenOnly(r); err != nil {
+			return nil, err
+		}
+		var a Adoption
+		if err := body(r, &a); err != nil {
+			return nil, err
+		}
+		return d.chans.adopt(r.Context(), r.PathValue("id"), a)
+	})
+	j("POST /admin/v1/updates/source/{id}", "updates.source", func(r *http.Request) (any, error) {
+		if err := tokenOnly(r); err != nil {
+			return nil, err
+		}
+		var approval SourceApproval
+		if err := body(r, &approval); err != nil {
+			return nil, err
+		}
+		if err := d.chans.approveSource(r.PathValue("id"), approval); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"approved": !approval.Revoke}, nil
+	})
 	j("POST /admin/v1/updates/installed/{id}", "updates.installed", func(r *http.Request) (any, error) {
 		if err := tokenOnly(r); err != nil {
 			return nil, err
@@ -598,6 +631,9 @@ func (d *Daemon) adminHandler() http.Handler {
 		d.chans.installMu.Lock()
 		defer d.chans.installMu.Unlock()
 		id := r.PathValue("id")
+		if err := d.clearPendingAPK(id); err != nil {
+			return nil, err
+		}
 		if err := d.Host.Remove(id); err != nil {
 			return nil, err
 		}

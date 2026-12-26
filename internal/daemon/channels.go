@@ -92,12 +92,16 @@ type chanEntry struct {
 // appBinding is what Sol keeps about an app it installed from a channel (or, for an Android
 // app connected to Sol, the channel that offers its updates).
 type appBinding struct {
-	App     string `json:"app"`
-	Channel string `json:"channel"` // pinned on first install
-	Kind    string `json:"kind"`    // identity.KindSolApp or KindAPK
-	Seq     uint64 `json:"seq"`     // the highest release seq installed
-	Version string `json:"version"` // the version installed now
-	Policy  string `json:"policy"`
+	Repository  string `json:"repository,omitempty"`
+	Onion       string `json:"origin,omitempty"`
+	Declaration string `json:"declaration,omitempty"`
+	Revoked     bool   `json:"revoked,omitempty"`
+	App         string `json:"app"`
+	Channel     string `json:"channel"` // pinned on first install
+	Kind        string `json:"kind"`    // identity.KindSolApp or KindAPK
+	Seq         uint64 `json:"seq"`     // the highest release seq installed
+	Version     string `json:"version"` // the version installed now
+	Policy      string `json:"policy"`
 	// PrevVersion is the version kept in prev/<id> for rollback ("" when none).
 	PrevVersion string `json:"prev_version,omitempty"`
 	// AskedSeq is the release an Inbox item was filed for, so each release asks once.
@@ -247,12 +251,7 @@ func newChanState(d *Daemon, client *http.Client) (*chanState, error) {
 	// Mirrors are HTTPS; a redirect elsewhere is refused (the bytes would be checked anyway, but
 	// a plain-HTTP fetch shows the world what this device installs).
 	c := *client
-	c.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-		if r.URL.Scheme != "https" || len(via) > 5 {
-			return errors.New("mirrors may only redirect to https")
-		}
-		return nil
-	}
+	c.CheckRedirect = mirrorRedirect
 	cs := &chanState{d: d, dir: dir, blobs: blobs, client: &c, kick: make(chan struct{}, 1),
 		follows: map[string]*chanFollow{}, releases: map[string]map[string]identity.Release{},
 		streams: map[string]context.CancelFunc{}, state: map[string]string{}, apps: map[string]*appBinding{},
@@ -296,6 +295,7 @@ func (cs *chanState) Kick() {
 
 // start serves the hosted channels and runs the loop that follows the feed and holds streams.
 func (cs *chanState) start() {
+	cs.migrateSources()
 	cs.mu.Lock()
 	for _, h := range cs.hosted {
 		if err := cs.serveLocked(h); err != nil {
@@ -775,8 +775,17 @@ func (cs *chanState) binding(app string) (appBinding, bool) {
 func (cs *chanState) putBinding(b appBinding) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	old := cs.apps[b.App]
 	cs.apps[b.App] = &b
-	return cs.saveAppsLocked()
+	if err := cs.saveAppsLocked(); err != nil {
+		if old == nil {
+			delete(cs.apps, b.App)
+		} else {
+			cs.apps[b.App] = old
+		}
+		return err
+	}
+	return nil
 }
 
 // Updates lists the apps whose pinned channel has a newer release than the one installed.
@@ -793,6 +802,9 @@ func (cs *chanState) Updates() []UpdateInfo {
 	for _, id := range ids {
 		b, ok := cs.binding(id)
 		if !ok {
+			continue
+		}
+		if !cs.channelActive(b) {
 			continue
 		}
 		r, ok := cs.latest(b.Channel, id)
@@ -821,7 +833,7 @@ func (cs *chanState) installExpected(ctx context.Context, app, channel string, s
 	cs.mu.Lock()
 	var cands []identity.Release
 	for _, ch := range cs.followedLocked() {
-		if r, ok := cs.releases[ch][app]; ok && (channel == "" || channel == ch) {
+		if r, ok := cs.releases[ch][app]; ok && (channel == "" || channel == ch) && verifyAppRelease(r, app, ch) == nil {
 			cands = append(cands, r)
 		}
 	}
@@ -868,6 +880,9 @@ func (cs *chanState) updateExpected(ctx context.Context, app, channel string, se
 	b, ok := cs.binding(app)
 	if !ok {
 		return nil, sol.Errorf("not_found", app+" was not installed from a channel")
+	}
+	if !cs.channelActive(b) {
+		return nil, sol.Errorf("forbidden", "no active channel binding")
 	}
 	r, ok := cs.latest(b.Channel, app)
 	if !ok {
@@ -1004,31 +1019,19 @@ func (cs *chanState) apply(ctx context.Context, r identity.Release, art identity
 	return cs.applyChecked(ctx, r, art, prev, "", false, PolicyAuto, guard, nil)
 }
 
-func (cs *chanState) applyManual(ctx context.Context, r identity.Release, art identity.Artifact, installed string) (any, error) {
-	// The person asked for this very update: what it newly may do is said, not asked again.
-	var more []string
-	var name string
-	res, err := cs.applyChecked(ctx, r, art, nil, installed, false, PolicyOff, func(m *sol.Manifest) error {
-		if old, ok := cs.d.Host.Manifest(r.App); ok && m != nil {
-			more, name = newAccess(old, m), m.Name
-		}
-		return nil
-	}, nil)
-	if err == nil && len(more) > 0 {
-		if _, nerr := cs.d.API.PostNotice(SolAppID, name+" "+r.Version+" has more access", "The new version may also use: "+strings.Join(more, ", ")); nerr != nil {
-			cs.d.log.Warn("filing a notice about an app's new access", "app", r.App, "err", nerr)
-		}
-	}
-	return res, err
-}
-
-func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string) (any, error) {
-	return cs.applyChecked(ctx, r, art, prev, manual, preview, initialPolicy, nil, nil)
+func (cs *chanState) applyRelease(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, repo string, preview bool, initialPolicy string) (any, error) {
+	return cs.applyChecked(ctx, r, art, prev, repo, preview, initialPolicy, nil, nil)
 }
 
 // applyChecked keeps a bulk update tied to its original installation. Run the
 // guard again after downloading and validating, before touching the old app.
-func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, manual string, preview bool, initialPolicy string, guard func(*sol.Manifest) error, install func(string, appBinding, identity.Release) error) (any, error) {
+func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, repo string, preview bool, initialPolicy string, guard func(*sol.Manifest) error, install func(string, appBinding, identity.Release) error) (any, error) {
+	return cs.applyReviewed(ctx, r, art, prev, repo, preview, initialPolicy, guard, install, nil)
+}
+
+// Only the local adoption flow may replace an unbound installation.
+// It still uses the same signed release, artifact and manifest checks.
+func (cs *chanState) applyReviewed(ctx context.Context, r identity.Release, art identity.Artifact, prev *appBinding, repo string, preview bool, initialPolicy string, guard func(*sol.Manifest) error, install func(string, appBinding, identity.Release) error, adopting *sol.Manifest) (any, error) {
 	cs.installMu.Lock()
 	defer cs.installMu.Unlock()
 	if guard != nil {
@@ -1036,36 +1039,55 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 			return nil, err
 		}
 	}
-	if prev == nil && manual == "" {
-		if _, exists := cs.d.Host.Manifest(r.App); exists {
-			return nil, sol.Errorf("conflict", "app already installed on this host")
-		}
+	pin := identity.ID(r.Channel.Ref())
+	if err := verifyAppRelease(r, r.App, pin); err != nil {
+		return nil, err
 	}
-	if prev != nil { // re-check under the lock: another update may have won
-		b, ok := cs.binding(r.App)
-		if !ok || b.Channel != identity.ID(r.Channel.Ref()) {
-			return nil, sol.Errorf("conflict", r.App+" changed meanwhile; try again")
+	origin, followed := cs.followedOrigin(pin)
+	check := func() error {
+		if adopting != nil {
+			if err := guard(nil); err != nil {
+				return err
+			}
+		} else if prev == nil {
+			if _, exists := cs.d.Host.Manifest(r.App); exists || repo != "" && guard == nil {
+				return sol.Errorf("conflict", "app already installed on this host")
+			}
+		} else {
+			old, ok := cs.d.Host.Manifest(r.App)
+			if !ok {
+				return errors.New("installation removed")
+			}
+			b, e := cs.installedSource(old)
+			if e != nil || b != *prev || b.Repository != repo || b.Channel != pin || b.Seq >= r.Seq {
+				return sol.Errorf("conflict", "installed update source changed")
+			}
 		}
-		if b.Seq >= r.Seq {
-			return map[string]any{"id": r.App, "version": b.Version, "up_to_date": true}, nil
+		if prev != nil {
+			if _, e := versionOrder(prev.Version); e == nil {
+				if e := compatibleVersion(r.Version, prev.Version); e != nil {
+					return e
+				}
+			}
 		}
-		*prev = b
+		if repo != "" {
+			return repositoryAsset(repo, r.Version, art)
+		}
+		current, ok := cs.latest(pin, r.App)
+		now, active := cs.followedOrigin(pin)
+		if !followed || !active || origin != now || !ok || offerID(current) != offerID(r) {
+			return errors.New("channel or release changed")
+		}
+		return nil
 	}
-	if manual != "" {
-		if cs.d.updateTargets()[r.App].Version != manual {
-			return nil, errors.New("app changed during update")
-		}
-		b, ok := cs.binding(r.App)
-		if ok && (b.Channel != identity.ID(r.Channel.Ref()) || b.Seq >= r.Seq) {
-			return nil, errors.New("publisher or version changed")
-		}
-		if !ok {
-			b = appBinding{App: r.App, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindSolApp, Version: manual}
-		}
-		b.Policy = PolicyOff
-		prev = &b
+	if err := check(); err != nil {
+		return nil, err
 	}
-	if err := cs.fetch(ctx, r, art); err != nil {
+	if repo != "" {
+		if err := cs.blobs.Fetch(ctx, cs.client, art.Mirrors[0], art.Hash(), int64(art.Size)); err != nil {
+			return nil, err
+		}
+	} else if err := cs.fetch(ctx, r, art); err != nil {
 		return nil, err
 	}
 	stage := filepath.Join(cs.dir, "staging")
@@ -1095,23 +1117,37 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 	case strings.HasPrefix(m.Exec, "builtin:") || strings.HasPrefix(m.Exec, "external"):
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": an app from a channel brings its own executable")
 	}
-	if err := bundleSource(m, identity.ID(r.Channel.Ref())); err != nil {
+	if err := check(); err != nil {
 		return nil, err
+	}
+	if repo == "" {
+		if err := bundleSource(m, pin); err != nil {
+			return nil, err
+		}
+	} else if !matchesRepository(m, repo, pin) {
+		return nil, errors.New("candidate repository changed")
 	}
 	if prev != nil {
 		old, ok := cs.d.Host.Manifest(r.App)
-		if !ok || prev.Kind != identity.KindSolApp || prev.Channel != identity.ID(r.Channel.Ref()) || bundleSource(old, prev.Channel) != nil || (old.Updates != nil && (m.Updates == nil || *old.Updates != *m.Updates)) {
+		// A previously undeclared channel installation may document the
+		// same verified channel. No declaration can change an existing one.
+		if !ok || (old.Updates != nil && declaration(old) != declaration(m)) {
 			return nil, sol.Errorf("forbidden", "installed update source changed")
 		}
 	}
 	if err := cs.d.Host.Validate(m, root); err != nil {
 		return nil, sol.Errorf("bad_request", "refused "+r.App+": "+err.Error())
 	}
+	if adopting != nil {
+		if err := guard(m); err != nil {
+			return nil, err
+		}
+	}
 	if preview {
 		return map[string]any{"id": m.ID, "version": m.Version, "channel": identity.ID(r.Channel.Ref()), "seq": r.Seq, "scopes": m.Scopes, "reads": m.Reads, "folders": m.Folders, "paired_ui": declaresPairedUI(m)}, nil
 	}
 	// A new remote UI declaration requires a deliberate local install.
-	if prev != nil && declaresPairedUI(m) {
+	if adopting == nil && prev != nil && declaresPairedUI(m) {
 		if old, ok := cs.d.Host.Manifest(m.ID); !ok || !declaresPairedUI(old) {
 			return nil, sol.Errorf("forbidden", "paired UI access changed, review and install locally")
 		}
@@ -1154,6 +1190,11 @@ func (cs *chanState) applyChecked(ctx context.Context, r identity.Release, art i
 			b.PrevVersion = b.Version
 		}
 	}
+	b.Declaration = declaration(m)
+	b.Repository = repo
+	if repo == "" {
+		b.Onion = origin
+	}
 	b.Seq, b.Version = r.Seq, r.Version
 	if err := cs.putBinding(b); err != nil {
 		return nil, err
@@ -1195,6 +1236,10 @@ func (cs *chanState) Rollback(app string, dry bool) (any, error) {
 		_ = os.RemoveAll(snap)
 		return nil, err
 	}
+	prior, err := apphost.LoadBundleManifest(prevDir)
+	if err != nil || prior.ID != app || prior.Version != b.PrevVersion || (b.Repository != "" && !matchesRepository(prior, b.Repository, b.Channel)) || (b.Repository == "" && bundleSource(prior, b.Channel) != nil) {
+		return nil, errors.New("rollback source changed")
+	}
 	if _, err := cs.d.Host.Install(prevDir); err != nil {
 		_ = os.RemoveAll(snap)
 		return nil, err
@@ -1202,6 +1247,9 @@ func (cs *chanState) Rollback(app string, dry bool) (any, error) {
 	_ = os.RemoveAll(prevDir)
 	if err := os.Rename(snap, prevDir); err != nil {
 		return nil, err
+	}
+	if b.Declaration != "" {
+		b.Declaration = declaration(prior)
 	}
 	b.Version, b.PrevVersion = b.PrevVersion, b.Version
 	if err := cs.putBinding(b); err != nil {
@@ -1213,12 +1261,17 @@ func (cs *chanState) Rollback(app string, dry bool) (any, error) {
 
 // SetPolicy sets how app's updates are applied: auto, ask or off.
 func (cs *chanState) SetPolicy(app, policy string, dry bool) (any, error) {
+	cs.installMu.Lock()
+	defer cs.installMu.Unlock()
 	if policy != PolicyAuto && policy != PolicyAsk && policy != PolicyOff {
 		return nil, sol.Errorf("bad_request", "policy must be auto, ask or off")
 	}
 	b, ok := cs.binding(app)
 	if !ok {
 		return nil, sol.Errorf("not_found", app+" was not installed from a channel")
+	}
+	if policy != PolicyOff && !cs.channelActive(b) {
+		return nil, sol.Errorf("forbidden", "no active channel binding")
 	}
 	if b.Kind == identity.KindAPK && policy == PolicyAuto {
 		return nil, sol.Errorf("not_implemented", "Android apps cannot update automatically yet")
@@ -1257,6 +1310,9 @@ func (cs *chanState) react() {
 		if !ok {
 			continue
 		}
+		if !cs.channelActive(b) {
+			continue
+		}
 		r, ok := cs.latest(b.Channel, id)
 		if !ok || r.Seq <= b.Seq {
 			continue
@@ -1275,8 +1331,7 @@ func (cs *chanState) react() {
 				cs.d.log.Warn("filing an update notice", "app", id, "err", err)
 				continue
 			}
-			b.AskedSeq = r.Seq
-			_ = cs.putBinding(b)
+			cs.markAsked(b, r.Seq)
 		case b.Policy == PolicyAsk:
 			if b.AskedSeq >= r.Seq {
 				continue
@@ -1287,8 +1342,7 @@ func (cs *chanState) react() {
 				cs.d.log.Warn("filing an update approval", "app", id, "err", err)
 				continue
 			}
-			b.AskedSeq = r.Seq
-			_ = cs.putBinding(b)
+			cs.markAsked(b, r.Seq)
 		case b.Policy == PolicyAuto:
 			if b.AccessSeq >= r.Seq {
 				continue // its approval is in the Inbox
@@ -1313,6 +1367,16 @@ func (cs *chanState) react() {
 	}
 }
 
+// A notification racing an install or revocation must not restore a stale binding.
+func (cs *chanState) markAsked(b appBinding, seq uint64) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if current := cs.apps[b.App]; current != nil && *current == b {
+		current.AskedSeq = seq
+		_ = cs.saveAppsLocked()
+	}
+}
+
 // bindExternal pins, for an Android app connected to Sol that a followed channel offers as an
 // APK, the declared channel. A unique offer for a legacy client only enables notices.
 func (cs *chanState) bindExternal() {
@@ -1331,7 +1395,7 @@ func (cs *chanState) bindExternal() {
 		cs.mu.Lock()
 		var offers []identity.Release
 		for _, ch := range cs.followedLocked() {
-			if m.Updates != nil && m.Updates.Publisher != ch {
+			if m.Updates != nil && (m.Updates.Method != "sol-channel" || m.Updates.Publisher != ch) || m.Updates == nil && legacyPin(a.ID) != "" && legacyPin(a.ID) != ch {
 				continue
 			}
 			// A binding persists beyond this offer. Verify the record against
@@ -1346,7 +1410,11 @@ func (cs *chanState) bindExternal() {
 			continue // none, or ambiguous: the person installs from the channel they mean
 		}
 		r := offers[0]
-		b := appBinding{App: a.ID, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindAPK, Policy: PolicyAsk, Version: a.Version}
+		origin, active := cs.followedOrigin(identity.ID(r.Channel.Ref()))
+		if !active {
+			continue
+		}
+		b := appBinding{App: a.ID, Declaration: declaration(m), Onion: origin, Channel: identity.ID(r.Channel.Ref()), Kind: identity.KindAPK, Policy: PolicyAsk, Version: a.Version}
 		if r.Version == a.Version {
 			b.Seq = r.Seq // that release is what is installed
 		}

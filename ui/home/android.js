@@ -20,7 +20,7 @@ export function hostedShortcuts(devices, hosts, port = location.port) {
     const entry = hosts.get(d.id);
     if (d.this || !d.online || !entry?.key || entry.error) continue;
     for (const app of entry.rows) {
-      if (pairedURL(app, entry.key, port)) result.push({id: app.id, host: entry.key, name: app.name + ' · ' + d.name});
+      if (pairedURL(app, entry.key, port)) result.push({id: app.id, host: entry.key, version: app.version || '', hasIcon: !!app.icon, name: app.name + ' · ' + d.name});
     }
   }
   return result;
@@ -116,4 +116,23 @@ export async function shortcutPNG(app, device) {
     canvas.getContext('2d').drawImage(img,0,0,192,192);
     return canvas.toDataURL('image/png').split(',')[1];
   } finally { URL.revokeObjectURL(img.src); }
+}
+
+// One PackageManager check per connected package per registry load. Keep the
+// underlying registrations for Settings even when an app is no longer launchable.
+export function refreshPackages(rows, bridge) {
+  for (const {app, grants} of packageRows(connectedGrants(rows))) {
+    if (!app.package || !app.cert) continue;
+    let installed = false, png = '';
+    try {
+      installed = !bridge.isInstalledApp || bridge.isInstalledApp(app.package, app.cert);
+      if (installed) png = bridge.packageIcon?.(app.id, app.package, app.cert);
+    } catch { /* Package may have changed during the snapshot. */ }
+    for (const row of rows) {
+      if (!grants.some(g => g.id === row.id)) continue;
+      row.unavailable = !installed;
+      if (png) row.icon = 'data:image/png;base64,' + png;
+      else if (bridge.isInstalledApp) delete row.icon;
+    }
+  }
 }

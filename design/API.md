@@ -783,7 +783,129 @@ An exact public channel ID may be used instead. APKs registered through
 CONNECT must use format `apk` and an exact channel ID. Display that publisher
 during connection. The installed package and signer come from Android.
 Neither a web page nor a manifest may supply an executable update command,
-package destination, arbitrary release URL or replacement key. A source
-change needs explicit removal and installation. The existing legacy catalog
-continues to serve clients without declarations. Computer hosting excludes
-Android, including the emulator shell. Running local phone apps is separate.
+package destination, arbitrary release URL or replacement key. A change of publisher or repository requires a separate reviewed install.
+Computer hosting excludes Android, including the emulator shell. Running
+local phone apps is separate.
+
+### Installed update trust
+
+Install a signed bundle from a followed channel with `sol do sol.apps.install`
+using its ID, channel and sequence. Sol saves the signing key, followed onion,
+manifest declaration, artifact kind, version and sequence on the host. A
+signed channel may name HTTPS mirrors for individual verified blobs. Redirects
+stay on that origin, with GitHub release delivery restricted to its repository
+and dedicated asset CDN. The host rejects a different onion even for the same
+key. An undeclared bundle may add a declaration for its existing channel
+during a signed update. Subsequent releases must retain it.
+
+A separately installed desktop bundle can describe a GitHub Latest channel.
+Replace the placeholder below with the actual public signing fingerprint.
+
+    {"updates":{"method":"github-channel","repository":"owner/repo","publisher":"<fingerprint>","format":"sol-app"}}
+
+For a new desktop installation, verify the publisher fingerprint independently,
+then run `sol app bootstrap ID owner/repo FINGERPRINT [ARTIFACT_SHA256]`.
+This local administrator operation fetches the signed Latest record and only
+installs a matching bundle for this computer. The optional digest must identify
+that exact platform bundle. Existing installations are never overwritten.
+Subsequent manual updates use `sol update --apps`. Automatic updates stay off.
+Only the local admin token may call `POST /admin/v1/updates/bootstrap/{id}`.
+
+For desktop UIs, a signed first release-note line of
+`Sol-No-Data-Change-From: INSTALLED_VERSION` opts into verified restart and
+rollback on bulk and individual updates. Sol checks the old landing page
+before replacement, keeps its bundle, then checks the new page after restart.
+Failure restores and rechecks the old bundle. This does not snapshot mutable
+data. Never set this marker for a migration. Back up data and use the
+publisher's reviewed migration procedure for schema changes.
+
+After independently checking the fingerprint and repository, the local owner
+can bind that exact installed version with
+`sol app trust-updates ID VERSION owner/repo FINGERPRINT`. The manifest alone
+never authorizes a check. Settings, `sol update --app ID` and `sol update --apps`
+read the same binding. The repository must publish a signed `sol-channel.bin`
+with a single HTTPS mirror for the selected platform in that repository's
+`releases/download/vVERSION/` directory. A checksum file alone is insufficient.
+A local check on the host also makes a verified repository offer available
+to a paired manager for an opted-in app. Directory reads alone never contact
+GitHub. After a host restart, repeat the check. The host re-fetches and matches
+the reviewed release digest before installation. Hosted updates require the
+signed no-data-change statement and a successful health check. The client never
+downloads the desktop binary. The original followed-channel flow remains
+available for channel-bound apps.
+
+Use `sol app revoke-updates ID VERSION` to block future desktop updates.
+Reapprove the same repository with the original command, or use
+`sol app trust-updates ID VERSION sol-channel FINGERPRINT` for a previously
+installed channel still followed at the same address. Revocation preserves
+rollback and the release sequence. Reapproval leaves automatic updates off.
+Only the local admin token may call `POST /admin/v1/updates/source/{id}`.
+
+**Migrating older installs.** A signed desktop receipt with a positive sequence
+keeps its existing key and follow history, including unfollows. Without follow
+history, only the original Settings receipts matching the frozen Raygent,
+Raychat, Ares or SolCrypt publisher and repository qualify. Unbound manual copies
+require explicit approval of the original tuple or a reviewed channel install.
+Legacy Android registrations still require their original package, signer
+and publisher. Retire each compatibility pin after its undeclared receipts
+and APK registrations have migrated. Add new publishers through the SDK.
+Sol and Sol Mobile use separate bootstrap pins and cannot be app targets.
+
+For a separately connected Android client the GitHub method also requires
+`format: "apk"`, `package` and `cert` (64 lowercase hex characters, SHA-256).
+These are constraints checked against Android's installed package and signing
+certificate, never instructions to install another package. For a followed
+Sol channel, these two constraints may be omitted together. Confirm the
+publisher and source at Connect. A signed download still requires Android's
+package upgrade checks and the user's confirmation. Disconnect the app to
+remove its declared source.
+
+### Moving a direct installation onto a followed publisher
+
+Use a local administrator shell. This is a separate owner decision, not a
+normal update. Verify the publisher fingerprint and contact address out of
+band. Obtain a tested backup, pause writes, and disconnect public ingress.
+Follow that exact channel in Apps. Do not remove or rename the app.
+
+```sh
+sol app adopt git 0.3.0 "$FINGERPRINT"
+# Review the channel, sequence, version, scopes, folders, reads and paired UI.
+# Use the exact offer digest from that preview only if you approve.
+sol app adopt git 0.3.0 "$FINGERPRINT" "$OFFER" paired-ui
+sol do git.list --json
+sol update --app git --check
+sol update --apps --check
+```
+
+Use `local` instead of `paired-ui` for a candidate without paired access.
+Only the local admin token can post to `/admin/v1/updates/adopt/{id}`.
+The first command downloads and checks without running the candidate.
+The second rechecks the specific app and version, current signed offer,
+publisher and source, masked by neither an existing binding nor an active
+revocation. The proposed desktop bundle must declare sol-channel, preserve
+the executable, landing route, device support, scopes, reads, folders and
+Android capabilities. Only UI apps with a healthy before/after probe qualify.
+The first signed notes line must be `Sol-No-Data-Change-From: 0.3.0`
+(substitute the actual previous version). A developer must test compatibility
+before making that statement. Sol does not restore databases.
+
+Check repository tips, visibility, access revocations and paired access before
+reenabling writes or publication. A failed health check attempts to restore
+the old executable with no new publisher grant. After success, use
+`sol do sol.apps.rollback --id git` to restore the previous package. The
+approved source and sequence hold survive rollback. Use `sol app revoke-updates
+git 0.3.0` to disable that source. If recovery itself fails, keep access
+paused and restore the known-good private backup. For a publisher change,
+stop updates and review a separate migration with tested backup and restore.
+Never accept an offer as authority to change its own key.
+
+Gitbox 0.4.0 requires an authorized signed release for ID **git**. Its source
+and a provenance attestation do not supply that authority. The isolated
+regression uses a disposable signer, the original 0.3.0 archive and a 0.4.0
+source build, without contacting an official channel.
+
+```sh
+make build
+SOL_ADOPT_CLI="$PWD/bin/sol" SOL_GITBOX_TAR=/absolute/old.tar \
+  SOL_GITBOX_ADOPT=/absolute/new.tar go test -race -count=1 -run '^TestDirectAdoption$' ./internal/e2e
+```

@@ -74,7 +74,12 @@ public class MainActivity extends Activity {
     private View setup;
     private String pendingUrl;
     private final BroadcastReceiver readyReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { if (!joinPending() && setup == null) showWeb(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (NodeService.ACTION_PACKAGES.equals(i.getAction())) {
+                if (sw.web != null && PagePolicy.home(sw.web.getUrl(), NodeService.PORT))
+                    sw.web.evaluateJavascript("window.dispatchEvent(new Event('sol-packages'))", null);
+            } else if (!joinPending() && setup == null) showWeb();
+        }
     };
 
     @Override
@@ -88,7 +93,9 @@ public class MainActivity extends Activity {
         sw.onReset = this::confirmRemove;
         sw.edgeToEdge();
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
-        registerReceiver(readyReceiver, new IntentFilter(NodeService.ACTION_READY), Context.RECEIVER_NOT_EXPORTED);
+        IntentFilter events = new IntentFilter(NodeService.ACTION_READY);
+        events.addAction(NodeService.ACTION_PACKAGES);
+        registerReceiver(readyReceiver, events, Context.RECEIVER_NOT_EXPORTED);
         start(getIntent());
         debugCalendarSync(getIntent());
     }
