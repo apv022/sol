@@ -1033,6 +1033,12 @@ function appMenu(anchor) {
   // The kit dismisses on selection, Escape, outside click, blur or resize.
   const menu = document.querySelector('body > .menu');
   if (!menu) return;
+  if (phoneQ.matches) {
+    const viewport = $('main').getBoundingClientRect();
+    menu.style.maxHeight = Math.max(48, viewport.height - 16) + 'px';
+    const rect = menu.getBoundingClientRect();
+    menu.style.top = Math.max(viewport.top + 8, Math.min(rect.top, viewport.bottom - rect.height - 8)) + 'px';
+  }
   anchor.setAttribute('aria-expanded', 'true');
   const onClose = new MutationObserver(() => {
     if (menu.isConnected) return;
@@ -1162,6 +1168,18 @@ const TABS = [['home', 'Home', 'home', '#/'], ['apps', 'Apps', 'grid', '#/apps']
 const badge = (n, cls) => (n ? html`<span class="${cls}">${n}</span>` : '');
 const current = (name) => (route.name === name || (name === 'settings' && ['devices', 'sharing'].includes(route.name)) ? 'page' : 'false');
 
+// Home can use a dark wallpaper over a light theme. System icon contrast
+// follows each visible surface independently of the phone's theme.
+function syncBars() {
+  if (!window.SolAndroid?.lightBars) return;
+  const theme = document.documentElement.dataset.theme;
+  const light = theme ? theme === 'light' : !matchMedia('(prefers-color-scheme: dark)').matches;
+  const wallpaper = !$('wallpaper').hidden && (route.name === 'home' || !phoneQ.matches);
+  window.SolAndroid.lightBars(!wallpaper && light, phoneQ.matches ? light : !wallpaper && light);
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncBars);
+addEventListener('pageshow', syncBars);
+addEventListener('focus', syncBars);
 function chrome() {
   const apps = launcherApps();
   render($('side'), html`<a class="brand" href="${isAndroidApp() ? 'http://home.sol' : '#/'}" aria-label="Sol home" aria-current="${route.name === 'home' ? 'page' : 'false'}">${solLogo("brand-sun")}Sol</a>
@@ -1192,6 +1210,7 @@ function paint() {
   $('shell').hidden = locked;
   const shell = $('shell'), main = $('main');
   shell.dataset.route = route.name;
+  syncBars();
   const top = main.scrollTop;
   const views = { home: homeView, people: () => (route.id ? personView(route.id) : peopleView()), apps: appsView, devices: devicesView, inbox: inboxView, sharing: sharingView, settings: settingsView };
   if (directory && !directory.local) {

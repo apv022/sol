@@ -1,7 +1,7 @@
 set -e
 export JAVA_HOME=$TC/jdk PATH=$TC/sdk/build-tools/35.0.0:$PATH
 jar=$TC/sdk/platforms/android-35/android.jar
-aapt2 link -o unsigned.apk -I "$jar" --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34
+aapt2 link -o unsigned.apk -A assets -I "$jar" --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34
 javac -classpath "$jar" -source 11 -target 11 -d . Upgrade.java
 d8 --lib "$jar" --min-api 26 --output . app/sol/review/Upgrade.class
 zip -q unsigned.apk classes.dex

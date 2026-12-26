@@ -1,6 +1,12 @@
 # TASKS.md
 
+## Notes proportions
+
+- [ ] Review phone list and editor height in the standalone Notes source, including recorder spacing, text scaling and keyboard focus. Preserve recording behavior.
+
 ## Home shortcuts and navigation
+
+- [x] Extend Android Home, Apps, and the tab surface through system bars with one inset per edge. Keep old hosted controls safe and document CSS opt-in for paired pages.
 
 - [x] Confirm the synthetic Android shortcut using the clickable Launcher3 placement button and verify the one-shot callback and saved host.
 

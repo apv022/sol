@@ -3,7 +3,7 @@
 
 html, body { height: 100%; }
 body { overflow: hidden; background: var(--canvas); }
-.wallpaper { position: fixed; inset: 0; z-index: 0; }
+.wallpaper { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; }
 [hidden] { display: none !important; }
 
 /* ---------- shell ---------- */
@@ -153,14 +153,15 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
 @media (max-width: 760px) {
   .shell { display: block; padding: 0; }
   .sidebar { display: none !important; }
-  main { position: absolute; inset: 0; border-radius: 0; padding-bottom: calc(var(--tab-h) + var(--safe-bottom) + var(--space-4)); box-shadow: none !important; }
-  .shell:not([data-route="home"]) main { background: var(--canvas); }
+  main { position: absolute; inset: 0; border-radius: 0; box-shadow: none !important; }
+  /* The surface fills the window. Only the scrollport clears the bars. */
+  .shell:not([data-route="home"]) { background: var(--canvas); }
   .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: calc(var(--tab-h) + var(--safe-bottom)); padding: 0 var(--space-1) var(--safe-bottom); box-shadow: 0 calc(-1 * var(--hairline)) 0 var(--separator); }
   .tabbar a { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--label-2); font-size: 10px; line-height: 12px; font-weight: 500; }
   .tabbar a sol-icon { --size: 24px; }
   .tabbar a[aria-current="page"] { color: var(--tint-text); }
   .tabbar .badge { position: absolute; top: 4px; left: 54%; background: var(--red); color: var(--on-tint); }
-  .home { padding: calc(var(--space-3) + var(--safe-top)) var(--space-4) var(--space-5); }
+
   .hero { padding: var(--space-1) 0 var(--space-3); }
   .hero .greet { font-size: var(--fs-title-1); line-height: var(--lh-title-1); }
   .hero .date { font-size: var(--fs-subhead); }
@@ -172,7 +173,7 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
   .app-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4) var(--space-2); }
   .app { font-size: var(--fs-footnote); }
   .app sol-app-icon { --size: 60px; }
-  .page { padding: calc(var(--space-3) + var(--safe-top)) var(--space-4) var(--space-6); }
+
   .page-head h1 { font-size: var(--fs-title-1); line-height: var(--lh-title-1); letter-spacing: var(--tr-title-1); }
   .wps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .words { grid-template-columns: repeat(2, 1fr); }
@@ -290,7 +291,7 @@ body {
   .home .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .category-body { padding: var(--space-2); }
   .page-head h1 { font-size: 1.875rem; }
-  main { scroll-padding-bottom: calc(var(--tab-h) + var(--safe-bottom) + var(--space-4)); }
+  main { scroll-padding-block: var(--space-3); }
 }
 @media (forced-colors: active) {
   .sidebar [aria-current="page"], .tabbar [aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }

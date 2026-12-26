@@ -11,7 +11,7 @@ import org.json.JSONObject;
 /** Only installed in the disposable emulator, signed by its test keystore. */
 public class Upgrade extends Instrumentation {
     private String digest, app, known;
-    private boolean pin;
+    private boolean pin, edgeTest;
     private Activity activity;
 
     public void onCreate(Bundle args) {
@@ -20,6 +20,7 @@ public class Upgrade extends Instrumentation {
         app = args.getString("app", "sol");
         known = args.getString("known");
         pin = args.containsKey("pin");
+        edgeTest = args.containsKey("edges");
         start();
     }
 
@@ -148,10 +149,102 @@ public class Upgrade extends Instrumentation {
         finish(Activity.RESULT_OK, out);
     }
 
+    // Disconnected fixture, no node or account. Use the real SolWeb window,
+    // actual Home styles and synthetic pages, then sample Android screenshots.
+    private void edges() throws Exception {
+        java.lang.reflect.Field field = activity.getClass().getDeclaredField("sw");
+        field.setAccessible(true);
+        Object sw = field.get(activity);
+        Method build = method("SolWeb", "build");
+        java.lang.reflect.Field view = sw.getClass().getDeclaredField("web");
+        view.setAccessible(true);
+        runOnMainSync(() -> {
+            try { build.invoke(sw); } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        android.webkit.WebView web = (android.webkit.WebView) view.get(sw);
+        runOnMainSync(() -> {
+            web.bringToFront();
+            web.setVisibility(android.view.View.VISIBLE);
+            web.requestApplyInsets();
+        });
+        String css;
+        try (java.io.InputStream in = getContext().getAssets().open("edge.css");
+             java.util.Scanner source = new java.util.Scanner(in, "UTF-8").useDelimiter("\\A")) {
+            css = source.next();
+        }
+        StringBuilder log = new StringBuilder();
+        String[] pages = {"apps", "home", "paired", "apps"};
+        for (int i = 0; i < pages.length; i++) {
+            String page = pages[i];
+            boolean hosted = page.equals("paired"), home = page.equals("home");
+            String url = "http://" + (hosted ? "reader.0123456789abcdef.paired-app." : "") + "localhost:7777/test" + i;
+            String html = "<!doctype html><html data-theme='" + (home ? "dark" : "light") + "'>"
+                    + "<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+                    + "<style>" + css + "</style><body>" + (hosted
+                    ? "<style>body{margin:0;background:rgb(31,53,91)}</style>Reader"
+                    : "<div class='wp wallpaper' data-wallpaper='dusk'></div><div class='shell' data-route='" + page
+                    + "'><main><div style='height:200vh'>Example</div></main><nav class='tabbar glass'><a>Apps</a></nav></div>");
+            runOnMainSync(() -> web.loadDataWithBaseURL(url, html, "text/html", "UTF-8", url));
+            String[] state = {""};
+            for (int attempt = 0; attempt < 60; attempt++) {
+                Thread.sleep(150);
+                java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                runOnMainSync(() -> web.evaluateJavascript(
+                        "(()=>{if(location.href!=='" + url + "')return false;"
+                        + (hosted ? "return !!document.body;" :
+                          "let m=document.querySelector('main');if(!m)return false;m.scrollTop=150;"
+                          + "let t=m.getBoundingClientRect().top,b=document.querySelector('nav a').getBoundingClientRect().bottom;"
+                          + "return [t,innerHeight-b,m.scrollTop];") + "})()", value -> { state[0] = value; done.countDown(); }));
+                done.await(2, java.util.concurrent.TimeUnit.SECONDS);
+                if (hosted ? "true".equals(state[0]) : state[0].startsWith("[") && !state[0].startsWith("[0,")) break;
+            }
+            Thread.sleep(600);
+            int[] bounds = new int[4];
+            runOnMainSync(() -> {
+                android.graphics.Insets bars = web.getRootWindowInsets().getInsets(android.view.WindowInsets.Type.systemBars());
+                bounds[0] = bars.top;
+                bounds[1] = bars.bottom;
+                bounds[2] = web.getTop();
+                bounds[3] = ((android.view.View)web.getParent()).getHeight() - web.getBottom();
+            });
+            log.append(page).append(java.util.Arrays.toString(bounds)).append(state[0]);
+            if (bounds[0] <= 0 || bounds[1] <= 0 || bounds[2] != (hosted ? bounds[0] : 0)
+                    || bounds[3] != (hosted ? bounds[1] : 0)) throw new IllegalStateException(log.toString());
+            if (!hosted) {
+                org.json.JSONArray layout = new org.json.JSONArray(state[0]);
+                float density = activity.getResources().getDisplayMetrics().density;
+                if (Math.abs(layout.getDouble(0)*density - bounds[0]) > 3
+                        || Math.abs(layout.getDouble(1)*density - bounds[1]) > 3 || layout.getInt(2) < 100)
+                    throw new IllegalStateException(log.toString());
+            }
+            android.graphics.Bitmap shot = getUiAutomation().takeScreenshot();
+            int x = shot.getWidth() / 3;
+            int top = shot.getPixel(x, bounds[0] - 3), bottom = shot.getPixel(x, shot.getHeight() - 4);
+            shot.recycle();
+            log.append(String.format(" %08x/%08x ", top, bottom));
+            System.out.println("Android edge pixels " + log);
+            if (hosted ? top != 0xff1f355b || bottom != top
+                    : home ? android.graphics.Color.blue(top) < 12 || android.graphics.Color.blue(bottom) < 8
+                    : android.graphics.Color.red(top) < 215 || android.graphics.Color.red(bottom) < 200)
+                throw new IllegalStateException(log.toString());
+        }
+        Bundle out = new Bundle();
+        out.putString("edges", "passed " + log);
+        finish(Activity.RESULT_OK, out);
+    }
+
     public void onStart() {
         try {
             Intent launch = new Intent().setClassName("app.sol","app.sol.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = startActivitySync(launch);
+            if (edgeTest) {
+                try { edges(); } catch (Exception e) {
+                    Bundle failure = new Bundle();
+                    failure.putString("failed", e.toString());
+                    finish(Activity.RESULT_CANCELED, failure);
+                }
+                return;
+            }
             if (pin) { confirmPin(); return; }
             if (known != null) {
                 shortcutImages(known);

@@ -110,10 +110,11 @@ final class SolWeb {
     /** The system bar insets (status, navigation, cutout) and the keyboard's, in physical px. */
     int insTop, insBottom, insLeft, insRight, insIme;
 
-    private boolean hostedViewport;
+    private boolean hostedViewport, consumeInsets, pairedCSS;
+    private Boolean lightStatus, lightNavigation;
     private int barBottom;
 
-    /** Home and paired pages use native margins. Local apps can draw under the bars. */
+    /** Home and CSS-aware pages draw under the bars. Reserve the keyboard once. */
     void edgeToEdge() {
         android.view.Window w = act.getWindow();
         if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
@@ -125,7 +126,9 @@ final class SolWeb {
         }
         if (Build.VERSION.SDK_INT >= 28) {
             android.view.WindowManager.LayoutParams a = w.getAttributes();
-            a.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            a.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             w.setAttributes(a);
         }
         barIcons();
@@ -159,7 +162,7 @@ final class SolWeb {
             if (onInsets != null) onInsets.run();
             pushInsets();
             // Do not let a newer WebView add env() padding inside the safe viewport.
-            if (hostedViewport) {
+            if (consumeInsets) {
                 if (Build.VERSION.SDK_INT >= 30) return WindowInsets.CONSUMED;
                 if (Build.VERSION.SDK_INT >= 28) ins = ins.consumeDisplayCutout();
                 return ins.consumeSystemWindowInsets().consumeStableInsets();
@@ -176,23 +179,28 @@ final class SolWeb {
 
     /** Dark bar icons on a light theme, light icons on a dark one (the system's day/night mode). */
     void barIcons() {
-        boolean night = night();
+        boolean status = lightStatus == null ? !night() : lightStatus;
+        boolean nav = lightNavigation == null ? !night() : lightNavigation;
         if (Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController c = act.getWindow().getInsetsController();
             int both = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if (c != null) c.setSystemBarsAppearance(night ? 0 : both, both);
+            if (c != null) c.setSystemBarsAppearance(
+                    (status ? android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0)
+                    | (nav ? android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0), both);
         } else {
             int f = root.getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-            if (!night) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (status) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (nav) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             root.setSystemUiVisibility(f);
         }
     }
 
     /** Day/night switched: the window background and the bar icons follow. */
     void configurationChanged() {
-        root.setBackgroundResource(R.color.win_bg);
         barIcons();
+        root.requestApplyInsets();
+        if (web != null) web.post(() -> { if (web != null) pairedSurface(web.getUrl()); });
     }
 
     /** Recompute from absolute physical pixels, including on redirects and Back. */
@@ -200,19 +208,52 @@ final class SolWeb {
         if (web == null || url == null) return;
         Uri uri = Uri.parse(url);
         WebInsets m = new WebInsets(isLocal(uri) ? uri.getHost() : null,
-                insLeft, insTop, insRight, barBottom, insIme);
+                insLeft, insTop, insRight, barBottom, insIme, pairedCSS);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) web.getLayoutParams();
         if (lp.leftMargin != m.left || lp.topMargin != m.top || lp.rightMargin != m.right || lp.bottomMargin != m.bottom) {
             lp.setMargins(m.left, m.top, m.right, m.bottom);
             web.setLayoutParams(lp);
         }
-        if (hostedViewport != m.hosted) {
-            hostedViewport = m.hosted;
+        hostedViewport = m.hosted;
+        if (consumeInsets != m.consume) {
+            consumeInsets = m.consume;
             root.requestApplyInsets();
         }
     }
 
-    /** Only local apps need CSS insets. Home and paired pages already fit inside the bars. */
+    // Older hosted sites position fixed controls relative to the viewport.
+    // Continue their canvas behind the bars without moving those controls.
+    // Only an explicit opt-in hands the whole viewport to a paired document.
+    private void pairedSurface(String url) {
+        if (url == null || web == null || !isLocal(Uri.parse(url))
+                || !Uri.parse(url).getHost().endsWith(".paired-app.localhost")) return;
+        int epoch = navigation;
+        String js = "(function(){var b=getComputedStyle(document.body),h=getComputedStyle(document.documentElement);"
+                + "var bg=b.backgroundColor==='rgba(0, 0, 0, 0)'?h.backgroundColor:b.backgroundColor;"
+                + "var m=document.querySelector('meta[name=sol-insets]');"
+                + "return [!!m&&m.content==='css',bg,h.colorScheme==='dark'];})()";
+        web.evaluateJavascript(js, result -> {
+            if (web == null || navigation != epoch || !url.equals(web.getUrl())
+                    || result == null || result.length() > 128) return;
+            try {
+                org.json.JSONArray data = new org.json.JSONArray(result);
+                int color = data.getBoolean(2) ? Color.BLACK : Color.WHITE;
+                java.util.regex.Matcher rgb = java.util.regex.Pattern.compile(
+                        "rgb[(]([0-9]{1,3}), ([0-9]{1,3}), ([0-9]{1,3})[)]").matcher(data.getString(1));
+                if (rgb.matches()) color = Color.rgb(Integer.parseInt(rgb.group(1)),
+                        Integer.parseInt(rgb.group(2)), Integer.parseInt(rgb.group(3)));
+                root.setBackgroundColor(color);
+                lightStatus = lightNavigation = Color.luminance(color) > 0.18f;
+                barIcons();
+                if (pairedCSS != data.getBoolean(0)) {
+                    pairedCSS = data.getBoolean(0);
+                    pushInsets();
+                }
+            } catch (org.json.JSONException ignored) { }
+        });
+    }
+
+    /** Never add CSS insets inside a viewport already fitted by native margins. */
     void pushInsets() {
         if (web == null) return;
         String u = web.getUrl();
@@ -280,17 +321,26 @@ final class SolWeb {
             }
 
             @Override
-            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { navigation++; recCtx = null; capturing = false; finishMicrophone(false); pageUrl = url; layoutPage(url); }
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                navigation++; recCtx = null; capturing = false; finishMicrophone(false);
+                pageUrl = url;
+                pairedCSS = false;
+                lightStatus = lightNavigation = null;
+                root.setBackgroundResource(R.color.win_bg);
+                barIcons();
+                layoutPage(url);
+            }
 
             @Override
             public void doUpdateVisitedHistory(WebView v, String url, boolean reload) { pageUrl = url; }
 
             @Override
-            public void onPageCommitVisible(WebView v, String url) { pushInsets(); }
+            public void onPageCommitVisible(WebView v, String url) { pushInsets(); pairedSurface(url); }
 
             @Override
             public void onPageFinished(WebView v, String url) {
                 pushInsets();
+                pairedSurface(url);
                 // The login redirect has landed on /: now go where the user was headed (Files after a share).
                 if (afterLogin != null && HOME.equals(url)) { String t = afterLogin; afterLogin = null; v.loadUrl(t); }
             }
@@ -1152,6 +1202,18 @@ final class SolWeb {
             if (!local() || !Shortcuts.validId(appId) || !validPerson(personId)) return false;
             new Thread(() -> launchExternal(appId, personId), "sol-open-app").start();
             return true;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void lightBars(boolean status, boolean nav) {
+            String source = pageUrl;
+            if (!PagePolicy.own(source, NodeService.PORT)) return;
+            act.runOnUiThread(() -> {
+                if (web == null || !source.equals(web.getUrl())) return;
+                lightStatus = status;
+                lightNavigation = nav;
+                barIcons();
+            });
         }
 
         @android.webkit.JavascriptInterface

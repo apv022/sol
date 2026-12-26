@@ -33,6 +33,8 @@ echo "{\"Replace\":{\"$PWD/internal/daemon/drill_test.go\":\"$PWD/android/test/u
 go test -v -count=1 -overlay "$TC/overlay.json" ./internal/daemon -run '^TestDisposableAndroidStage$'
 hash=$(sha256sum "$DRILL_APK"|cut -d' ' -f1)
 cmp "$DRILL_APK" "$TC/$hash"
+mkdir -p "$TC/assets"
+cat ui/kit/tokens.css ui/kit/kit.css ui/home/wallpaper.css ui/home/home.css ui/home/mobile.css >"$TC/assets/edge.css"
 cp android/test/upgrade/* "$TC/"
 cd "$TC"
 bash build
@@ -78,3 +80,11 @@ python3 tap.py pin Reader
 wait "$pin_job"
 cat pin.log
 grep -F 'pin=confirmed exact host' pin.log
+
+# Exercise both the stock and gestural system-bar configurations.
+for mode in threebutton gestural; do
+ adb shell cmd overlay enable-exclusive --category "com.android.internal.systemui.navbar.$mode"
+ sleep 3
+ adb shell am instrument -w -e edges yes app.sol.review/.Upgrade | tee "edges-$mode.log"
+ grep -F 'edges=passed' "edges-$mode.log"
+done

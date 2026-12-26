@@ -257,9 +257,12 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   `SolDrive/Inbox-from-share` and Files opens.
 - **Safe areas**: Home and local apps draw under transparent system bars. Sol sets
   `--sol-inset-top/-bottom/-left/-right` in CSS pixels on the document, and
-  `ui/kit/tokens.css` folds them into `--safe-*`. For paired app origins the native shell
-  fits the WebView inside the system bars and cutout instead, even when the page uses no
-  Sol CSS. Navigation and rotation recalculate the margins. The keyboard reserves its
+  `ui/kit/tokens.css` folds them into `--safe-*`. For paired apps, opt in with
+  `<meta name="sol-insets" content="css">` and `viewport-fit=cover`. Paint full-window
+  backgrounds, then pad controls once with `--safe-*` (including sticky bars and dialogs).
+  Without the kit use `max(env(safe-area-inset-top, 0px), var(--sol-inset-top, 0px))`
+  and equivalent values on the other edges. Legacy paired pages keep a safe viewport
+  with their solid body or root background extended under the bars. The keyboard reserves its
   own space once, including any navigation bar it covers.
 - **Downloads**: a download the user asked for (`download=1`, or `Content-Disposition:
   attachment`) is saved to the Downloads folder under the file's own name. Anything else reached

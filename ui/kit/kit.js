@@ -704,3 +704,21 @@ if (document.querySelector('sol-nav,sol-app-shell,meta[name="follow-sol"]') && g
 }
 
 export { SolNav, SolIcon, SolAvatar, SolAppIcon, SolRing, SolAppShell, SolList, SolDialog, SolSheet, SolToast };
+
+// Bundled Android apps can choose a scheme independently of Android. The
+// Home document drives its two bars separately because it has wallpaper.
+if (location.hostname.endsWith('.localhost') && window.SolAndroid?.lightBars && window.SolAndroid?.isApp?.()) {
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const syncBarAppearance = () => {
+    const theme = document.documentElement.dataset.theme;
+    const light = theme ? theme === 'light' : !systemDark.matches;
+    window.SolAndroid.lightBars(light, light);
+  };
+  new MutationObserver(syncBarAppearance).observe(document.documentElement, {
+    attributes:true, attributeFilter:['data-theme'],
+  });
+  systemDark.addEventListener('change', syncBarAppearance);
+  addEventListener('pageshow', syncBarAppearance);
+  addEventListener('focus', syncBarAppearance);
+  syncBarAppearance();
+}
