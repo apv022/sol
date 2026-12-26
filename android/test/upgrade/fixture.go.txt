@@ -204,6 +204,8 @@ func TestPublicRelease(t *testing.T) {
 	old, next, pkg, cert := "0.1.57", "0.1.58", "io.solarae.ares", "a1f0d3f7f0a3946b572b34f3fbd7a5adfc14290a2c84b04f44427a7fd6b2e3e3"
 	switch id {
 	case "ares":
+	case "solcrypt":
+		old, next, pkg, cert = "0.3.17", "0.3.18", "app.solcrypt", "84c184c00d42e72dd26558a2f5c4e157860aab232004ca710aa043306cb07260"
 	case "raychat":
 		old, next, pkg, cert = "0.3.5", "0.3.6", "app.raychat", "4f2d2d0bbb2df01e7ee047f0c4cb69c0a55ba270fe08995c3192878fcf6370ea"
 	default:
@@ -228,7 +230,7 @@ func TestPublicRelease(t *testing.T) {
 			t.Fatalf("invalid offer for %s %s", id, version)
 		}
 		file := "ares.apk"
-		if id == "raychat" {
+		if id != "ares" {
 			file = id + "-" + version + ".apk"
 		}
 		data := read(version + ".apk")

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Only validation/android-public-039. Both channels and both APK signers must
+# Only validation/android-public-039. All channels and APK signers must
 # verify before any public payload may reach the disposable Package Manager.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -20,6 +20,7 @@ select_app(){
  dir=$out/$app
  case "$app" in
   ares) old=0.1.57; next=0.1.58; label=Ares; pkg=io.solarae.ares; cert=a1f0d3f7f0a3946b572b34f3fbd7a5adfc14290a2c84b04f44427a7fd6b2e3e3;;
+  solcrypt) old=0.3.17; next=0.3.18; label=SolCrypt; pkg=app.solcrypt; cert=84c184c00d42e72dd26558a2f5c4e157860aab232004ca710aa043306cb07260;;
   raychat) old=0.3.5; next=0.3.6; label=Raychat; pkg=app.raychat; cert=4f2d2d0bbb2df01e7ee047f0c4cb69c0a55ba270fe08995c3192878fcf6370ea;;
   *) exit 1;;
  esac
@@ -30,7 +31,7 @@ verify(){
 }
 download(){
  local v=$1 name=ares.apk
- if [[ $app == raychat ]];then name=raychat-$v.apk;fi
+ if [[ $app != ares ]];then name=$app-$v.apk;fi
  local base=https://github.com/apv022/$app/releases/download/v$v
  curl -qfsSL --retry 3 --max-time 60 --proto '=https' --max-filesize 40960 "$base/sol-channel.bin" -o "$dir/$v.bin"
  curl -qfsSL --retry 3 --max-time 120 --proto '=https' --max-filesize 536870912 "$base/$name" -o "$dir/$v.apk"
@@ -48,7 +49,7 @@ inspect(){
  codes[$app,$v]=$value
  echo "Verified $pkg version=$v code=$value signer=$actual"
 }
-targets=(ares raychat)
+targets=(ares raychat solcrypt)
 if [[ $mode == check && -n ${2:-} ]];then targets=("$2");fi
 for id in "${targets[@]}"; do
  select_app "$id"
@@ -112,7 +113,7 @@ if info != dict(version=v,code=int(code),cert=cert,hash=digest):
 print(f"PackageManager and installed base APK verified: {pkg} {v} ({code}) {digest}")
 PY
 }
-for id in ares raychat;do
+for id in "${targets[@]}";do
  select_app "$id"
  adb install "$dir/$old.apk"
  installed "$old"

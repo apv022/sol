@@ -296,7 +296,7 @@ public class Upgrade extends Instrumentation {
             activity = startActivitySync(launch);
             if (publicPackage != null) {
                 String pkg = publicPackage;
-                if (!pkg.equals("io.solarae.ares") && !pkg.equals("app.raychat")) throw new AssertionError("unexpected package");
+                if (!pkg.equals("io.solarae.ares") && !pkg.equals("app.raychat") && !pkg.equals("app.solcrypt")) throw new AssertionError("unexpected package");
                 android.content.pm.PackageManager pm = activity.getPackageManager();
                 android.content.pm.PackageInfo info = pm.getPackageInfo(pkg, 0);
                 org.json.JSONArray apps = new org.json.JSONArray().put(new JSONObject().put("external", true).put("package", pkg));
