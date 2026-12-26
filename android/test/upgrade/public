@@ -78,6 +78,10 @@ if ! test -f "$ANDROID_AVD_HOME/signed.ini";then
  test -s "$ANDROID_AVD_HOME/signed.avd/config.ini"
  printf 'avd.ini.encoding=UTF-8\npath=%s/signed.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/signed.ini"
 fi
+# The second system image install can recreate /dev/kvm. Apply the same
+# runner-only permission as the first guest immediately before launch.
+sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+emulator -accel-check
 emulator -avd signed -port 5566 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect >"$out/emu.log" 2>&1 &
 guest=$!
 trap 'tail -20 "$out/emu.log"; adb emu kill || true' EXIT
