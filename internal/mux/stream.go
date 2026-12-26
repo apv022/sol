@@ -159,11 +159,11 @@ func (st *Stream) Write(p []byte) (int, error) {
 	return total, nil
 }
 
-// sentFin reports whether this side closed or reset the stream.
-func (st *Stream) sentFin() bool {
+// writeErr preserves the same reset and close semantics after a queued write.
+func (st *Stream) writeErr() error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return st.localFin || st.reset
+	return st.writeErrLocked()
 }
 
 func (st *Stream) writeErrLocked() error {

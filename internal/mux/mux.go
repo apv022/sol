@@ -392,8 +392,8 @@ func (s *Session) writeLoop() {
 			}
 			// The stream closed while this write waited: its close may be out
 			// already, and data after it would end the session.
-			if req.st.sentFin() {
-				req.done <- net.ErrClosed
+			if err := req.st.writeErr(); err != nil {
+				req.done <- err
 				continue
 			}
 			_, err := s.conn.Write(req.frame)

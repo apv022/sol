@@ -625,3 +625,29 @@ func TestWindowOverflow(t *testing.T) {
 		t.Fatal("window grew past the largest int32")
 	}
 }
+
+// The peer can reject an Open after Write has reserved its window but
+// before the session writer processes the request. Reproduce that order
+// without relying on scheduler timing.
+func TestQueuedWriteAfterReset(t *testing.T) {
+	c, _ := pair(t)
+	st, err := c.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := writeReq{st: st, frame: frame(st.id, typeData, []byte("hi")), done: make(chan error, 1)}
+	st.abort(false)
+	select {
+	case c.dataCh <- req:
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer unavailable")
+	}
+	select {
+	case err := <-req.done:
+		if !errors.Is(err, ErrReset) {
+			t.Fatalf("queued write: %v, want ErrReset", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer did not respond")
+	}
+}

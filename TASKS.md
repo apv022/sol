@@ -1,5 +1,9 @@
 # TASKS.md
 
+## Stream rejection
+
+- [x] Preserve ErrReset when a peer rejects a stream between the window reservation and queued write. Reproduce this order directly and repeat the live stream-limit check without weakening it.
+
 ## Native app publishing and updates
 
 - [x] Provide signed SDK package publication, verified first install and source-bound desktop updates, Android connection and installer checks, paired-host offer review and explicit direct-to-channel adoption. See [publisher setup](design/APP_PUBLISH.md) and [migration](design/API.md#moving-a-direct-installation-onto-a-followed-publisher).
