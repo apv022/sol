@@ -151,7 +151,7 @@ test('Sol Home keeps exact registrations across duplicate IDs, offline, removal 
   render(el,registrationRow(home()[0], false, phone));
   assert.equal(el.querySelector('[data-act="app-actions"]').getAttribute('aria-label'),'Actions for Reader on Homelab');
   assert.equal(el.querySelector('[data-act="toggle-pin"]').getAttribute('aria-pressed'),'false');
-  assert.deepEqual(pinActions(home()[0],false,phone).map(p=>p.label),['Add to Sol Home','Add to Android home screen']);
+  assert.deepEqual(pinActions(home()[0],false,phone).map(p=>p.label),['Pin to Sol Home','Add to Android home screen']);
   assert.ok(!el.textContent.includes('0123456789abcdef'));
   assert.equal(shortcutHost(home()[0]),'0123456789abcdef');
   assert.equal(shortcutHost({...home()[0],url:'https://reader.example/',fallback:reader.url}),'0123456789abcdef');
@@ -211,4 +211,21 @@ test('Android packages launch and pin without a web process, only on their own p
   assert.equal(el.querySelectorAll('[data-act="open-native"]').length,2);
   assert.ok(!el.textContent.includes('Stopped'));
   assert.equal(homeShortcut({...files,running:false}).url,'');
+});
+
+test('Home abbreviates a sole local shortcut and keeps the full accessible location', () => {
+  const el = document.createElement('div');
+  const peer = {id:'other', name:'Loft', online:true};
+  function tile(device, remote) {
+    const hosts = new Map([[peer.id, {rows:remote ? [files] : []}]]);
+    const groups = instances([files], [peer], hosts, () => 'local');
+    const [item] = resolvePins([[files.id,device]],groups,[peer]);
+    render(el, appTile(homeShortcut(item), 0));
+    return el.firstElementChild;
+  }
+  const single = tile('local',false);
+  assert.equal(single.textContent,'Files');
+  assert.equal(single.getAttribute('aria-label'),'Files · This device');
+  assert.equal(tile('local',true).textContent,'Files · This device');
+  assert.equal(tile(peer.id,true).textContent,'Files · Loft');
 });

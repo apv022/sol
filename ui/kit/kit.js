@@ -622,12 +622,12 @@ export const toast = SolToast.show;
 
 // ---- theme and settings ----
 const SETTING_KEY = 'sol-settings';
-const SETTINGS = { density: ['compact'], radius: ['square'], glass: ['off'], font: ['inter', 'mono'] }; // "system" is the default and sets nothing: a theme's own font (Terminal's monospace) must show
+const SETTINGS = { density: ['compact'], radius: ['square'], glass: ['off'], font: ['inter', 'sans', 'serif', 'mono'] }; // "system" is the default and sets nothing: a theme's own font (Terminal's monospace) must show
 
 /**
  * Applies appearance settings to <html>: {scheme: 'auto'|'light'|'dark', accent: '#rrggbb' | '',
  * density: 'comfortable'|'compact', radius: 'rounded'|'square', glass: 'on'|'off',
- * font: 'system'|'inter'|'mono'}. Unknown or default values remove the attribute. Remembered per
+ * font: 'system'|'inter'|'sans'|'serif'|'mono'}. Unknown or default values remove the attribute. Remembered per
  * origin so the next page paints right away. Only the keys present are changed.
  */
 export function applySettings(s = {}) {

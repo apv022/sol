@@ -75,6 +75,8 @@ function routeCard(s, r, pending, check) {
 function overview(s, busy) {
   const disabled = busy ? raw('disabled') : '';
   return html`${summary(rows(s.routes))}
+  <h2 class="group-title">HTTPS &amp; Nostr relay</h2>
+  <p class="group-footer">For a Nostr relay, choose private or public WSS in the service grant and the matching HTTPS route.</p>
   <div class="list gw-start section">
     <div data-item class="wrap gw-toolbar gw-actions">
       <div class="grow">

@@ -37,7 +37,7 @@ var ThemeSettingValues = map[string][]string{
 	"density": {"comfortable", "compact"},
 	"radius":  {"rounded", "square"},
 	"glass":   {"on", "off"},
-	"font":    {"system", "inter", "mono"},
+	"font":    {"system", "inter", "sans", "serif", "mono"},
 	"accent":  nil,
 	// wallpaper is checked by checkThemeSetting (built-ins or custom:<id>), so it has no fixed list.
 	"wallpaper": nil,

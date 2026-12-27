@@ -75,6 +75,15 @@ func TestWallpapers(t *testing.T) {
 	if _, err := d.UpdateThemeSettings(map[string]string{"wallpaper": w.Setting}); err != nil {
 		t.Fatal(err)
 	}
+	// A text preference (and its reset) may sync. A private photo must stay on this device.
+	for _, patch := range []map[string]string{{"font": "serif", "density": "compact"}, {"font": "", "density": ""}} {
+		if _, err := d.UpdateThemeSettings(patch); err != nil {
+			t.Fatal(err)
+		}
+		if d.themeSettings()["wallpaper"] != w.Setting || d.readAppearance("appearance.json")["wallpaper"] != "" {
+			t.Fatal("text settings displaced or shared the local photo")
+		}
+	}
 	// Served with its type and nosniff, to a session only, and never by a path trick.
 	g := uiReq(t, d, "GET", root, w.URL, "", cookie, "", nil)
 	b, _ := io.ReadAll(g.Body)
@@ -277,3 +286,35 @@ func TestAgentNewFromBrowser(t *testing.T) {
 }
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+
+func TestFontAndDensity(t *testing.T) {
+	d := testDaemon(t)
+	save := func(patch map[string]string) {
+		t.Helper()
+		if _, err := d.UpdateThemeSettings(patch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(map[string]string{"accent": "#e8af43", "wallpaper": "aurora"})
+	for _, font := range []string{"system", "inter", "sans", "serif", "mono"} {
+		save(map[string]string{"font": font})
+		for _, density := range []string{"comfortable", "compact"} {
+			save(map[string]string{"density": density})
+			s := d.Themes().Settings
+			if s["font"] != font || s["density"] != density {
+				t.Fatalf("saved settings %v", s)
+			}
+		}
+	}
+	if _, err := d.UpdateThemeSettings(map[string]string{"font": "url(https://example.invalid)"}); err == nil || d.themeSettings()["font"] != "mono" {
+		t.Fatal("invalid family changed preferences")
+	}
+	save(map[string]string{"font": "", "density": ""})
+	s := d.Themes().Settings
+	if len(s) != 2 || s["accent"] != "#e8af43" || s["wallpaper"] != "aurora" {
+		t.Fatalf("reset affected unrelated settings %v", s)
+	}
+	if event := string(d.themePayload()); !strings.Contains(event, `"font":"system"`) || !strings.Contains(event, `"density":"comfortable"`) {
+		t.Fatalf("reset event %s", event)
+	}
+}

@@ -89,7 +89,7 @@ Set by the Sol app (or `kit.js applySettings()` / `sol.js applyThemeSettings()`)
 | `data-density` | `compact`; absent = comfortable | smaller `--control-h`, `--row-h`, spacing |
 | `data-radius` | `square`; absent = rounded | `--radius-control/group/sheet` shrink to 2-4px |
 | `data-glass` | `off`; absent = on | `--glass` becomes `--surface`, no blur. `prefers-reduced-transparency` does the same |
-| `data-font` | `inter`, `mono` (`system` sets nothing: the theme's own font) | `--font-ui` |
+| `data-font` | `sans`, `serif`, `mono`, legacy `inter` (absent or `system` uses the theme font) | `--font-ui` |
 | inline `--tint` | any colour | the accent setting |
 
 The `theme` event payload may carry them: `{"settings": {"scheme": "dark", "accent": "#b58900",

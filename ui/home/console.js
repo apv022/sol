@@ -11,7 +11,7 @@ export function consolePage(tab, device, content) {
   return html`<div class="page console">
     <header class="page-head">
       <h1>Console</h1><span class="console-host">${icon('device')}<bdi>${device || 'This device'}</bdi></span>
-      ${tab === 'gateway' ? html`<button class="ghost icon-btn" aria-label="Refresh gateway" data-gateway="refresh">${icon('refresh')}</button>` : html`<button class="ghost icon-btn" aria-label="Refresh Console" data-hosting="refresh">${icon('refresh')}</button>`}
+      ${tab === 'gateway' ? html`<button class="ghost icon-btn" title="Refresh gateway" aria-label="Refresh gateway" data-gateway="refresh">${icon('refresh')}</button>` : html`<button class="ghost icon-btn" title="Refresh Console" aria-label="Refresh Console" data-hosting="refresh">${icon('refresh')}</button>`}
     </header>
     <nav class="console-nav" aria-label="Console">${sections.map(([id, label]) =>
       html`<a href="${link(id)}" aria-current="${(tab || '') === id ? 'page' : 'false'}">${label}</a>`)}</nav>

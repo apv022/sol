@@ -103,6 +103,16 @@ function fakeDoc() {
   assert.equal(root.props['--tint'], undefined);
 }
 {
+  const { root } = fakeDoc();
+  for (const font of ['inter', 'sans', 'serif', 'mono']) {
+    sol.applyThemeSettings({ font }, root);
+    sol.applyThemeSettings({ density: 'compact' }, root);
+    assert.deepEqual(root.attrs, { 'data-density': 'compact', 'data-font': font });
+  }
+  sol.applyThemeSettings({font: 'system', density: 'comfortable'}, root);
+  assert.deepEqual(root.attrs, {});
+}
+{
   // onTheme wires a `theme` event to the settings and the stylesheet.
   const doc = fakeDoc();
   const handlers = {};

@@ -163,3 +163,20 @@ test('live appearance keeps the last accent and clears it on reset', () => {
   followAppearance({ settings: { scheme: 'auto', accent: '' } });
   assert.equal(root.style.getPropertyValue('--tint'), '');
 });
+
+test('type and spacing follow the owner independently and reset together', () => {
+  const root = document.documentElement;
+  for (const font of ['inter', 'sans', 'serif', 'mono']) {
+    followAppearance({ settings: { font } });
+    for (const density of ['compact', 'comfortable']) {
+      followAppearance({ settings: { density } });
+      assert.equal(root.dataset.font, font);
+      assert.equal(root.hasAttribute('data-density'), density === 'compact');
+      const saved = JSON.parse(localStorage.getItem('sol-settings'));
+      assert.equal(saved.font, font);
+      assert.equal(saved.density, density);
+    }
+  }
+  followAppearance({ settings: { font: 'system', density: 'comfortable' } });
+  assert.ok(!root.hasAttribute('data-font') && !root.hasAttribute('data-density'));
+});

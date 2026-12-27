@@ -180,7 +180,7 @@ const usage = `usage: sol <command> [flags]
   inbox [--json] | inbox approve <id> | inbox deny <id> | inbox dismiss <id> | inbox clear
   events [--json]                   follow the admin events (inbox items, apps, ...) until interrupted
   notifications on|off|status       desktop notifications for Inbox items on this device (SOL_NOTIFY=off|on overrides)
-  theme list | theme set <name> | theme settings [--scheme S] [--accent #rrggbb] [--density D] [--radius R] [--glass on|off] [--font F]
+  theme list | theme set <name> | theme settings [--scheme S] [--accent #rrggbb] [--density D] [--radius R] [--glass on|off] [--font sans|serif|mono|system|inter]
   version                           this binary's version, and the running Sol's when it differs
   backup words | backup confirm
   reset --confirm NAME              remove Sol from this device (identity archived, synced folder kept), then set up again

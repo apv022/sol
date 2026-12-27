@@ -24,7 +24,7 @@ body { overflow: hidden; background: var(--canvas); }
 .side-none { padding: 0 var(--space-2); color: var(--label-2); font-size: var(--fs-subhead); }
 .side-sep { height: var(--hairline); margin: var(--space-2) var(--space-2); background: var(--separator); flex: none; }
 .spacer { flex: 1; }
-.me { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-control); }
+.me { color: inherit; text-decoration: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-control); }
 .me strong, .me small { display: block; line-height: 1.25; }
 .me > span { min-width: 0; }
 
@@ -35,7 +35,14 @@ main { position: relative; min-width: 0; scrollbar-width: thin; scrollbar-color:
 /* ---------- Home ---------- */
 .home { position: relative; max-width: 1040px; margin: 0 auto; padding: var(--space-6) var(--space-6) var(--space-7); color: var(--wp-ink); }
 /* a calm greeting and the date: small, not a clock */
-.hero { padding: var(--space-2) 0 var(--space-5); text-shadow: 0 1px 18px var(--wp-shadow); }
+.hero-profile { display: block; width: fit-content; line-height: 0; border-radius: 50%; }
+.change-wallpaper {
+  position: absolute; top: var(--space-2); right: 0; display: grid; place-items: center; width: var(--target); height: var(--target);
+  border-radius: var(--radius-control); color: inherit;
+}
+.change-wallpaper sol-icon { --size: 22px; filter: drop-shadow(0 1px 2px var(--wp-shadow)); }
+.change-wallpaper:hover, .me:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.hero { position: relative; padding: var(--space-2) calc(var(--target) + var(--space-2)) var(--space-5) 0; text-shadow: 0 1px 18px var(--wp-shadow); }
 .hero .greet { margin: 0; font-size: var(--fs-large-title); line-height: var(--lh-large-title); font-weight: 700; letter-spacing: var(--tr-large-title); color: var(--wp-ink); }
 .hero-avatar { margin-bottom: var(--space-2); box-shadow: 0 1px 18px var(--wp-shadow); }
 .profile-row { gap: var(--space-3); }
@@ -67,7 +74,10 @@ main { position: relative; min-width: 0; scrollbar-width: thin; scrollbar-color:
 .mini + .mini { border-top: var(--hairline) solid var(--separator); border-radius: 0; }
 .mini .row-title { white-space: normal; }
 .mini-actions { display: flex; gap: var(--space-2); }
-.mini-actions button { min-height: 28px; }
+.mini.notice { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: var(--space-1); }
+.mini-actions button { min-height: var(--target); }
+button.dismiss { padding: 0; width: var(--target); color: var(--label-2); }
+button.dismiss sol-icon { --size: 18px; }
 .empty-sm { padding: var(--space-4); text-align: center; color: var(--label-2); font-size: var(--fs-subhead); }
 
 
@@ -112,8 +122,10 @@ main { position: relative; min-width: 0; scrollbar-width: thin; scrollbar-color:
 .wps button { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: 0; background: none; min-height: 0; font-size: var(--fs-footnote); color: var(--label-2); justify-items: center; }
 .wps-item { position: relative; min-width: 0; }
 .wps-item > button:first-child { width: 100%; }
-.wp-del { position: absolute; top: var(--space-1); right: var(--space-1); width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 50%; background: var(--glass); color: var(--label); box-shadow: var(--shadow-1); }
-.wp-del sol-icon { --size: 14px; }
+.wps .personal > button:first-child { text-align: left; justify-items: stretch; gap: var(--space-2); padding-right: var(--target); min-height: var(--target); line-height: var(--target); }
+.wps .personal .wp { width: calc(100% + var(--target)); }
+.wps .wp-del { position: absolute; bottom: 2px; right: 0; width: var(--target); height: var(--target); align-items: center; }
+.wp-del sol-icon { --size: 18px; }
 .wps .wp { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--radius-group); box-shadow: inset 0 0 0 var(--hairline) var(--separator); }
 .wps .wp .sun { width: 60%; height: 60%; min-width: 0; min-height: 0; }
 .wps button[aria-pressed="true"] .wp { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--tint); }
@@ -162,7 +174,8 @@ code.inline { padding: 1px 5px; border-radius: 4px; background: var(--surface-2)
   .tabbar a[aria-current="page"] { color: var(--tint-text); }
   .tabbar .badge { position: absolute; top: 4px; left: 54%; background: var(--red); color: var(--on-tint); }
 
-  .hero { padding: var(--space-1) 0 var(--space-3); }
+  .hero { padding-block: var(--space-1) var(--space-3); }
+  .hero .change-wallpaper { top: var(--space-1); }
   .hero .greet { font-size: var(--fs-title-1); line-height: var(--lh-title-1); }
   .hero .date { font-size: var(--fs-subhead); }
   .widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--space-5); }  /* two columns, nothing cut off; the third widget spans both */
@@ -466,7 +479,7 @@ body { --label-2: color-mix(in srgb, var(--label) 72%, var(--surface)); }
   .console-stat { grid-template-columns: 1fr auto; }
   .console-stat sol-icon { display: none; }
   .console-stat strong, .gw-stat strong { font-size: var(--fs-title-2); }
-  .console .solnet-dev .grow { flex-basis: 100%; }
+  .console .solnet-dev .grow, .console .gw-start .grow { flex-basis: 100%; }
   .console > .page-head { flex-wrap: nowrap; gap: var(--space-1); }
   .console-host { font-size: var(--fs-footnote); }
   .console-heading { gap: var(--space-1); margin-bottom: var(--space-2); }
@@ -478,3 +491,36 @@ body { --label-2: color-mix(in srgb, var(--label) 72%, var(--surface)); }
 @media (forced-colors: active) {
   .console-nav [aria-current=page], .console-stat { outline: 1px solid Highlight; outline-offset: -2px; }
 }
+
+/* Keep the picture edge to edge. Give bare white text a local dark edge, leaving the glass alone. */
+:root[data-wallpaper="custom"] .home :is(.hero,.app,.home-apps,.android-tile) {
+  text-shadow: var(--wp-text-shadow);
+}
+:root[data-wallpaper="custom"] .change-wallpaper { background: var(--wp-shadow); }
+:root[data-density="compact"] .widgets { margin-bottom: var(--space-3); }
+:root[data-density="compact"] .widgets .widget { min-height: 0; padding-block: var(--space-2); }
+:root[data-density="compact"] .home-apps { margin-bottom: var(--space-2); }
+
+/* Type choices preview their own local stack. Text and spacing are independent. */
+.type-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shell .type-head .group-title { margin: 0; }
+.type-head button { color: var(--tint-text); }
+.type-settings .segmented { width: min(100%, 22rem); }
+.type-settings .segmented button { padding-inline: 6px; font-size: max(14px, var(--fs-subhead)); }
+.type-settings [data-v="sans"] { font-family: var(--font-sans); }
+.type-settings [data-v="serif"] { font-family: var(--font-serif); font-size: 1.06rem; }
+.type-settings [data-v="mono"] { font-family: var(--font-mono); }
+.type-settings .segmented [aria-pressed="true"] { background: var(--label); color: var(--surface); }
+.type-settings .segmented button:focus-visible { outline-color: currentColor; outline-offset: -4px; }
+:root[data-font="serif"] .shell :is(.greet,.page-head h1) { font-weight: 500; letter-spacing: -.03em; }
+:root[data-font="mono"] .shell :is(.greet,.page-head h1) { letter-spacing: -.04em; font-weight: 600; }
+@media (max-width: 600px) {
+  .shell .type-settings .list > [data-item] { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .type-settings .segmented { width: 100%; }
+  .type-settings .segmented button { padding-inline: 3px; }
+}
+
+.registration [data-act="toggle-pin"] { scroll-margin-block: var(--space-5); }
+.host-notes { margin-top: var(--space-3); font-size: var(--fs-subhead); }
+[data-results] a { text-decoration: none; color: var(--label); min-height: var(--target); }
+[data-found]:focus, [data-results] a:focus { outline: 2px solid var(--tint-text); outline-offset: -2px; }

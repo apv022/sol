@@ -145,8 +145,11 @@ tokens and kit components, so a theme restyles every app at once, including thir
 
 1. **Settings** in the Sol app: light / dark / auto, accent colour (any colour; the kit derives
    hover, pressed and on-accent shades), density (comfortable / compact), corner style (rounded /
-   square), glass on or off ("reduce transparency"), font (system, Inter, a monospace font, or any
-   font file you add), and the home wallpaper (any image from your files).
+   square), glass on or off ("reduce transparency"), font (sans serif, serif or mono), and a
+   local wallpaper (PNG, JPEG or WebP). Existing system and Inter choices still work. Reset under
+   Text & spacing clears only the font and density overrides. Sol defaults to sans serif and a
+   theme such as Terminal can supply its own default. The picture button on Home opens the
+   same picker as Settings → Appearance. The image stays on that device.
 2. **Built-in themes** to start from: *Sol* (the default above), *Graphite* (neutral, no gold),
    *Terminal* (monospace, flat, dark, high contrast; for the vim crowd), *Paper* (light,
    warm, low glass).

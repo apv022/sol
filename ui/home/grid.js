@@ -32,10 +32,11 @@ export function appArt(a) {
 /** One tile of the grid; i staggers the first paint's animation. */
 export function appTile(a, i, win = globalThis) {
   const art = appArt(a);
+  const label = a.compactName ? html`aria-label="${a.name}" title="${a.name}"` : '';
   if (a.status && !a.url) return html`<div class="app" aria-disabled="true">${art}<span>${a.name}</span></div>`;
   switch (appOpenKind(a, win)) {
-    case 'web': return html`<a class="app" data-var-i="${i}" data-location="${a.device || ''}" data-instance-id="${a.id}" href="${a.url}" ${a.running === false ? raw('data-off') : ''}>${art}<span>${a.name}</span></a>`;
-    case 'native': return html`<a class="app" data-var-i="${i}" href="#" role="button" data-act="open-native" data-id="${a.id}">${art}<span>${a.name}</span></a>`;
+    case 'web': return html`<a class="app" ${label} data-var-i="${i}" data-location="${a.device || ''}" data-instance-id="${a.id}" href="${a.url}" ${a.running === false ? raw('data-off') : ''}>${art}<span>${a.compactName || a.name}</span></a>`;
+    case 'native': return html`<a class="app" ${label} data-var-i="${i}" href="#" role="button" data-act="open-native" data-id="${a.id}">${art}<span>${a.compactName || a.name}</span></a>`;
     default: return html`<div class="app" data-var-i="${i}" data-native aria-disabled="true" title="An Android app: open it in Sol on your phone">${art}<span>${a.name}</span><small class="app-where">Android app</small></div>`;
   }
 }
@@ -68,17 +69,18 @@ export function instances(local, devices, hosts, preference) {
     }
   }
   return Array.from(groups, ([id, choices]) => {
+    for (const c of choices) c.onlyLocal = choices.length === 1 && c.device === 'local';
     const saved = preference(id);
     const choice = saved ? choices.find(a => a.device === saved) : choices.length === 1 && choices[0];
     if (!choice) return {id, choices, name: choices[0].name + ' · Choose location', icon: choices.find(a => a.icon)?.icon, url: '#/apps'};
-    const name = choice.device === 'local' && choices.length === 1 ? choice.name :
+    const name = choice.onlyLocal ? choice.name :
       choice.name + ' · ' + choice.location;
     return {...choice, choices, name: choice.status && choice.status !== 'Online' ? name + ' · ' + choice.status : name};
   });
 }
 
 export function instanceControls(a) {
-  if (a.device === 'local' && a.choices.length === 1) return '';
+  if (a.onlyLocal) return '';
   const offer = a.offer;
   return html`<section class="section" data-instance="${a.id}"><h3>${a.name}</h3>
     ${a.choices.length > 1 || !a.device ? html`<p>Each location has separate data. Choose where to open this app.</p>
@@ -139,6 +141,7 @@ export function homeShortcut(a, win = globalThis) {
   const stopped = appOpenKind(a, win) === 'web' && a.running === false;
   const status = a.status || (stopped ? 'Stopped' : '');
   return {...a, status, url: stopped ? '' : a.url,
+    compactName: a.onlyLocal && !status ? a.name : '',
     name: [a.name, a.location, status !== 'Online' && status].filter(Boolean).join(' · ')};
 }
 
@@ -146,7 +149,7 @@ export function pinActions(a, pinned, win = globalThis) {
   const actions = [];
   const available = canLaunch(a, win);
   if (pinned) actions.push({act:'unpin', label:'Remove from Sol Home', icon:'minus'});
-  else if (available) actions.push({act:'pin', label:'Add to Sol Home', icon:'pin'});
+  else if (available) actions.push({act:'pin', label:'Pin to Sol Home', icon:'pin'});
   if (available && (a.device === 'local' ? win.SolAndroid?.addToHomeScreen :
     shortcutHost(a) && win.SolAndroid?.pinHostedApp)) {
     actions.push({act:'phone-pin', label:'Add to Android home screen', icon:'phone'});
@@ -160,16 +163,16 @@ export function registrationRow(a, pinned, win = globalThis) {
   const status = a.status || (kind === 'native' || !a.url ? 'Android app' : a.running === false ? 'Stopped' : '');
   const info = html`${appArt(a)}<span class="grow"><strong>${a.name}</strong>
     <span class="row-sub wraps">${a.location}${status ? ' · ' + status : ''}${pinned ? ' · On Sol Home' : ''}</span></span>`;
-  return html`<div data-item class="registration" data-filter="${a.name} ${a.id} ${a.location} ${status}">
+  return html`<div data-item class="registration" tabindex="-1" data-app="${a.id}" data-device="${a.device}" data-filter="pin shortcut sol home ${a.name} ${a.id} ${a.location} ${status}">
     ${!available ? html`<span class="app-info" aria-disabled="true">${info}</span>` :
         kind === 'native' ? html`<button type="button" class="app-info" data-act="open-native" data-id="${a.id}">${info}</button>` :
         html`<a class="app-info" href="${a.url}" data-location="${a.device}" data-instance-id="${a.id}">${info}</a>`}
     ${available || pinned ? html`<button type="button" class="ghost" data-act="toggle-pin"
       data-app="${a.id}" data-device="${a.device}" aria-pressed="${pinned ? 'true' : 'false'}"
-      aria-label="Pin ${a.name} on ${a.location} to Sol Home" title="${pinned ? 'Remove from Sol Home' : 'Add to Sol Home'}">
+      aria-label="Pin ${a.name} on ${a.location} to Sol Home" title="${pinned ? 'Remove from Sol Home' : 'Pin to Sol Home'}">
       <sol-icon name="${pinned ? 'check' : 'pin'}"></sol-icon></button>` : ''}
-    ${pinActions(a, pinned, win).length ? html`<button type="button" class="ghost" data-act="app-actions"
-      data-app="${a.id}" data-device="${a.device}" aria-haspopup="menu" aria-label="Actions for ${a.name} on ${a.location}">
+    ${pinActions(a, pinned, win).length > 1 || win.SolAndroid?.editShortcuts ? html`<button type="button" class="ghost" data-act="app-actions"
+      data-app="${a.id}" data-device="${a.device}" aria-haspopup="menu" title="More actions" aria-label="Actions for ${a.name} on ${a.location}">
       <sol-icon name="more"></sol-icon></button>` : ''}
   </div>`;
 }

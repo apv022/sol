@@ -61,7 +61,9 @@
   --orange-subtle: rgba(255, 149, 0, .18);
 
   /* ---- type ---- */
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Sol", system-ui, Roboto, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Sol", system-ui, Roboto, sans-serif;
+  --font-serif: ui-serif, Georgia, "Liberation Serif", serif;
+  --font-ui: var(--font-sans);
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   /* desktop sizes; the phone block below raises them. Each style is size / line height / weight / tracking */
   --fs-large-title: 26px; --lh-large-title: 32px; --fw-large-title: 700; --tr-large-title: -0.02em;
@@ -229,7 +231,8 @@
 @media (prefers-reduced-transparency: reduce) {
   :root { --glass: var(--surface); --glass-filter: none; --glass-edge: transparent; }
 }
-:root[data-font="system"] { --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Sol", system-ui, Roboto, sans-serif; }
+:root[data-font="system"], :root[data-font="sans"] { --font-ui: var(--font-sans); }
+:root[data-font="serif"] { --font-ui: var(--font-serif); }
 :root[data-font="inter"] { --font-ui: "Inter Sol", system-ui, sans-serif; }
 :root[data-font="mono"] { --font-ui: var(--font-mono); }
 

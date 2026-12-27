@@ -45,6 +45,7 @@ const saveCache = () => { if (locked) return; try { localStorage.setItem(CACHE, 
 // Signed out: nothing of the person's stays behind in this browser or on the page.
 function lock() {
   locked = true;
+  findReturn = findTarget = null;
   consoleJump = null;
   gateway.clear();
   hosting.clear();
@@ -70,8 +71,9 @@ const fetchers = {
 // Loads of one key can overlap (an event per change); only the newest answer is kept, or an older
 // one arriving last would show stale data (appearance flipping back after quick changes).
 const loadSeq = {};
-// Appearance settings saved but not confirmed yet: kept over whatever a load returns meanwhile.
-let pendingSettings = {};
+// Keep previews separate from confirmed settings, including during event-stream refreshes.
+const pendingSettings = new Set();
+let saveQueue = Promise.resolve();
 async function load(key) {
   const n = (loadSeq[key] = (loadSeq[key] || 0) + 1);
   try {
@@ -79,7 +81,7 @@ async function load(key) {
     if (locked || n !== loadSeq[key]) return; // a newer load of this key is on its way
     if (key === 'apps' && window.SolAndroid) refreshPackages(list(v), window.SolAndroid);
     freshKeys.add(key);
-    state[key] = key === 'theme' && v ? { ...v, settings: { ...(v.settings || {}), ...pendingSettings } } : v;
+    state[key] = v;
     if (key === 'theme') { wallpaperReady = !!v?.settings; applyTheme(); }
     if (key === 'status') refreshSites(v?.solnet);
     if (key === 'devices') {
@@ -121,7 +123,7 @@ const act = async (fn, done) => { try { await fn(); if (done) toast(done); } cat
 const onlineDevices = (p) => list(p.devices).filter((d) => d.online).length;
 const isOnline = (p) => p.online ?? onlineDevices(p) > 0;
 const inboxCount = () => list(state.inbox).length;
-const settings = () => state.theme?.settings || {};
+const settings = () => Object.assign({}, state.theme?.settings, ...pendingSettings);
 
 // ?theme=light|dark (kit) forces a scheme for this view; the saved setting must not undo it.
 const FORCED_SCHEME = ['light', 'dark'].includes(new URLSearchParams(location.search).get('theme'));
@@ -129,7 +131,7 @@ function applyTheme() {
   const s = settings();
   applySettings({ ...(FORCED_SCHEME ? {} : { scheme: s.scheme || 'auto' }), accent: s.accent || '', density: s.density, radius: s.radius, glass: s.glass, font: s.font });
   syncFavicon();
-  const wp = dashboardWallpaper(!locked && wallpaperReady ? state.theme : null);
+  const wp = dashboardWallpaper(!locked && wallpaperReady ? {settings: s} : null);
   const el = $('wallpaper');
   el.hidden = !wp;
   for (const target of [document.documentElement, el]) {
@@ -545,7 +547,7 @@ function personRow(p) {
 }
 
 function pageHead(title, actions = '', back = '') {
-  return html`<header class="page-head">${back ? html`<a class="btn plain back" href="${back}" aria-label="Back">${ic('back')}</a>` : ''}<div class="grow"><h1>${title}</h1></div>${actions}</header>`;
+  return html`<header class="page-head">${back ? html`<a class="btn plain back" href="${back}" aria-label="Back" title="Back">${ic('back')}</a>` : ''}<div class="grow"><h1>${title}</h1></div>${actions}</header>`;
 }
 
 function peopleView() {
@@ -619,9 +621,9 @@ function inboxItem(i, mini = false) {
   // Only an open approval is answered; a notice or an answered approval is dismissed (removed).
   const open = (i.kind || 'approval') === 'approval' && !i.answer;
   const approval = open;
-  const actions = html`<span class="${mini ? 'mini-actions' : 'inline-actions'}">${open ? html`<button class="primary" type="button" data-act="approve" data-id="${i.id}">Approve</button><button type="button" data-act="deny" data-id="${i.id}">Deny</button>` : html`<button type="button" data-act="dismiss" data-id="${i.id}">Dismiss</button>`}</span>`;
+  const actions = html`<span class="${mini ? 'mini-actions' : 'inline-actions'}">${open ? html`<button class="primary" type="button" data-act="approve" data-id="${i.id}">Approve</button><button type="button" data-act="deny" data-id="${i.id}">Deny</button>` : html`<button type="button" class="ghost dismiss" data-act="dismiss" data-id="${i.id}" aria-label="Dismiss ${i.title}" title="Dismiss">${ic('close')}</button>`}</span>`;
   return mini
-    ? html`<div class="mini"><span><span class="row-title">${i.title}</span><span class="row-sub">${i.app} · ${relTime(i.time)}</span></span>${actions}</div>`
+    ? html`<div class="mini ${open ? '' : 'notice'}"><span><span class="row-title">${i.title}</span><span class="row-sub">${i.app} · ${relTime(i.time)}</span></span>${actions}</div>`
     : html`<div data-item class="wrap"><span class="grow"><span class="row-title wraps">${i.title}</span><span class="row-sub wraps">${i.body || ''}</span>${approval && !i.answer && i.action ? html`<span class="row-sub wraps"><code class="inline">${callText(i.action)}</code></span>` : ''}<span class="row-sub">${i.app} · ${relTime(i.time)}</span></span>${actions}</div>`;
 }
 function inboxView() {
@@ -654,7 +656,7 @@ function directOnions() {
 }
 
 const ACCENTS = ['#E8A100', '#FF6B4A', '#E0489B', '#8E5CF7', '#0A84FF', '#1FB5A0', '#34C759'];
-const seg = (key, opts, cur) => html`<div class="segmented" role="group">${opts.map(([v, l]) => html`<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`)}</div>`;
+const seg = (key, opts, cur, label = key) => html`<div class="segmented" role="group" aria-label="${label}">${opts.map(([v, l]) => html`<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`)}</div>`;
 const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], ['slate', 'Slate']];
 
 // Solnet (design/SOLNET.md): this device's opt-in private network with my other devices. User
@@ -709,7 +711,7 @@ let updateRows = [], updateMessage = '', updateBusy = false;
 
 function updateView() {
   return html`<section class="section"><h3 class="group-title">Updates</h3>
-    <button type="button" class="plain" data-act="check-latest" ${updateBusy ? raw('disabled') : ''}>${ic('refresh')}Check for updates</button>
+    <button type="button" class="plain" data-act="check-latest" data-terms="software upgrade version refresh" ${updateBusy ? raw('disabled') : ''}>${ic('refresh')}Check for updates</button>
     <div class="list">
     ${updateRows.map((r) => html`<div data-item class="wrap">
       <span class="grow"><span class="row-title wraps">${r.ID} · ${r.Installed}</span>
@@ -775,6 +777,22 @@ function consoleView() {
   return consolePage(route.id, state.status?.me?.device?.name, content);
 }
 
+// A saved Inter preference stays in use until the owner picks another face.
+// With no override, a custom theme can supply its own font.
+function typeSettings(s) {
+  const themeDefault = (!s.font || s.font === 'system') && state.theme?.name && state.theme.name !== 'sol';
+  const font = themeDefault ? '' : ['serif', 'mono'].includes(s.font) ? s.font : 'sans';
+  return html`<section class="section type-settings">
+    <div class="type-head"><h3 class="group-title">Text &amp; spacing</h3>
+      <button type="button" class="ghost" data-act="reset-type" aria-label="Reset font and density">Reset</button></div>
+    <div class="list">
+      <div data-item><span class="grow">Font${themeDefault ? html`<span class="row-sub">Theme default</span>` : ''}</span>
+        ${seg('font', [['sans', 'Sans serif'], ['serif', 'Serif'], ['mono', 'Mono']], font, 'Font')}</div>
+      <div data-item><span class="grow">Density</span>
+        ${seg('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']], s.density || 'comfortable', 'Density')}</div>
+    </div></section>`;
+}
+
 function settingsView() {
   const s = settings(), st = state.status || {};
   const bk = state.backup || {};
@@ -786,31 +804,32 @@ function settingsView() {
   return html`<div class="page">${pageHead('Settings')}
     ${st.upgrade ? html`<section class="section"><h3 class="group-title">Quantum-safe upgrade</h3><div class="list"><div data-item class="wrap"><span class="grow"><span class="row-title wraps">This Sol moved to post-quantum keys</span><span class="row-sub wraps">Your files, notes, tasks, calendars and settings came along${st.upgrade.entries_copied ? ` (${st.upgrade.entries_copied} entries of app data)` : ''}. Still to do: ${list(st.upgrade.redo).join('; ')}.</span></span></div></div></section>` : ''}
     ${finder('Search settings')}
+    <div class="list section" data-results hidden></div>
     ${phoneQ.matches ? html`<div class="list section" data-filter="Devices Sharing pairing network services"><a data-item data-chevron href="#/devices"><span class="row-icon">${ic('device')}</span><span class="grow">Devices</span></a></div>` : ''}
     ${category('account', 'user', 'Account', 'Profile, picture and browser sessions', html`
     ${profileCard(st)}
     <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
     `, 'name avatar photo sign out logout revoke')}
-    <a class="category-link" href="#/apps" data-filter="Apps Home installed pinned shortcuts locations default device">${ic('grid')}Apps &amp; Home${ic('chevron')}</a>
-    <a class="category-link" href="#/console" data-filter="Console Sharing Hosting Public Gateway HTTPS Nostr WebSocket WSS relay domain website publishing service route ingress Tor onion I2P">${ic('storage')}Console${ic('chevron')}</a>
-    ${category('updates', 'refresh', 'Updates & about', 'Check for new versions of Sol and apps', html`
-    ${updateView()}
-    <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
-    `, 'version release')}
-    ${category('appearance', 'sun', 'Appearance', 'Theme, font, layout and wallpaper', html`
+    ${category('appearance', 'sun', 'Appearance', 'Font, density, theme and wallpaper', html`
+    ${typeSettings(s)}
     <section class="section"><div class="list">
       <div data-item><span class="grow">Look</span>${seg('scheme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], s.scheme || 'auto')}</div>
       <div data-item><span class="grow">Accent</span><span class="swatches">${ACCENTS.map((c) => html`<button type="button" class="swatch" data-var-sw="${c}" data-set="accent" data-v="${c === ACCENTS[0] ? '' : c}" aria-label="Accent ${c}" aria-pressed="${acc.kind === 'swatch' && acc.value.toLowerCase() === (c === ACCENTS[0] ? '' : c.toLowerCase())}"></button>`)}
         <label class="swatch-pick" data-on="${acc.kind === 'custom'}" data-var-sw="${acc.kind === 'custom' ? acc.value : ACCENTS[0]}" title="Pick any colour"><input type="color" data-accent-picker value="${acc.kind === 'custom' ? acc.value : ACCENTS[0].toLowerCase()}" aria-label="Custom accent colour"></label></span></div>
-      <div data-item><span class="grow">Density</span>${seg('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']], s.density || 'comfortable')}</div>
       <div data-item><span class="grow">Corners</span>${seg('radius', [['rounded', 'Rounded'], ['square', 'Square']], s.radius || 'rounded')}</div>
       <label data-item><span class="grow">Glass<span class="row-sub">Translucent bars and panels</span></span><input type="checkbox" role="switch" data-toggle="glass" aria-label="Glass" ${s.glass === 'off' ? '' : raw('checked')}></label>
-      <div data-item><span class="grow">Font</span><select data-select="font" class="fit" aria-label="Font">${[['system', 'System'], ['inter', 'Inter'], ['mono', 'Monospace']].map(([v, l]) => html`<option value="${v}" ${(s.font || 'system') === v ? raw('selected') : ''}>${l}</option>`)}</select></div>
       <div data-item><span class="grow">Theme</span><select data-select="theme" class="fit" aria-label="Theme">${list(state.themes?.themes).map((t) => html`<option value="${t.name}" ${t.name === (state.theme?.name || state.themes?.active) ? raw('selected') : ''}>${t.title || t.name}</option>`)}</select></div></div></section>
-    <section class="section"><h3 class="group-title">Wallpaper</h3><div class="list"><div class="wps">${WALLPAPERS.map(([v, l]) => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${v}" aria-pressed="${wp.name === v}"><span class="wp" data-wallpaper="${v}"><span class="sun"></span></span>${l}</button></div>`)}
-      ${customs.map((c, n) => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${c.setting}" aria-pressed="${wp.id === c.id}"><span class="wp" data-wallpaper="custom" data-var-wp-image="url(/wallpapers/${c.id})"></span>Mine ${n + 1}</button><button type="button" class="wp-del" data-act="del-wallpaper" data-id="${c.id}" aria-label="Delete this wallpaper">${ic('close')}</button></div>`)}</div>
-      <div data-item><span class="grow">Add your own<span class="row-sub">PNG, JPEG or WebP, up to 15 MB</span></span><button type="button" class="tinted" data-act="add-wallpaper">${ic('plus')}Choose image</button></div></div></section>
-    `, 'accent density compact comfortable corners glass light dark look colour background')}
+    <section class="section wallpaper-picker"><h3 class="group-title">Wallpaper</h3><div class="list">
+      <div data-item><span class="grow">Add your own<span class="row-sub">PNG, JPEG or WebP, up to 15 MB</span></span><button type="button" class="tinted" data-act="add-wallpaper" data-terms="custom picture wallpaper photo background change upload">${ic('plus')}Choose image</button></div>
+      <div class="wps">${WALLPAPERS.map(([v, l]) => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${v}" aria-pressed="${wp.name === v}"><span class="wp" data-wallpaper="${v}"><span class="sun"></span></span>${l}</button></div>`)}
+      ${customs.map((c, n) => html`<div class="wps-item personal"><button type="button" data-set="wallpaper" data-v="${c.setting}" aria-pressed="${wp.id === c.id}"><span class="wp" data-wallpaper="custom" data-var-wp-image="url(/wallpapers/${c.id})"></span>Mine ${n + 1}</button><button type="button" class="wp-del" data-act="del-wallpaper" data-id="${c.id}" aria-label="Delete wallpaper ${n + 1}" title="Delete wallpaper">${ic('trash')}</button></div>`)}</div></div></section>
+    `, 'font typeface typography sans serif mono text spacing accent density compact comfortable corners glass light dark look colour background')}
+    <a hidden data-search-only class="category-link" href="#/apps" data-filter="Apps Home installed pinned shortcuts locations default device">${ic('grid')}Apps &amp; Home${ic('chevron')}</a>
+    <a hidden data-search-only class="category-link" href="#/console" data-filter="Console Sharing Hosting Public WebSocket domain website publishing service route ingress Tor onion I2P">${ic('storage')}Console${ic('chevron')}</a>
+    ${category('updates', 'refresh', 'Updates & about', 'Check for new versions of Sol and apps', html`
+    ${updateView()}
+    <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
+    `, 'version release')}
     ${grants.length || window.SolAndroid?.revokeDeviceAccess ? category('access', 'lock', 'Permissions', 'Connected apps and device access', html`
     ${grants.length ? html`<section class="section"><h3 class="group-title">Connected apps</h3><div class="list">${grants.map(({app,grants:entries}) => html`<div data-item class="package-row">
       <span class="row-icon ext-icon">${appArt(app)}</span><div class="grow">
@@ -839,7 +858,7 @@ function settingsView() {
       <h3 class="group-title">Addresses</h3><div class="list">${list(st.endpoints).map((e) => html`<div data-item><span class="grow"><code>${e.addr}</code></span><span class="badge">${e.kind}</span></div>`)}</div>
       <h3 class="group-title">Transports</h3><div class="list">${transportRows(list(st.transports))}${wifiDirectRow()}${bleRow()}</div>
       <h3 class="group-title">Connections</h3><div class="list">${list(st.peer_sessions).length ? list(st.peer_sessions).map((x) => html`<div data-item><span class="grow"><span class="row-title">${x.peer}</span><span class="row-sub">${x.relation || ''} · since ${relTime(x.since)}</span></span></div>`) : html`<div data-item class="muted">None</div>`}</div>
-      <p class="group-footer"><button type="button" class="tinted" data-act="network">${ic('refresh')}Check network now</button></p>
+      <p class="group-footer"><button type="button" class="tinted" data-act="network" data-terms="connectivity diagnostics test">${ic('refresh')}Check network now</button></p>
     `, 'transport wireguard tor nearby bluetooth wifi agent scripts')}
     ${category('reset', 'device', 'Remove Sol', 'Reset this device', html`
     <section class="section"><h3 class="group-title">This device</h3><div class="list"><div data-item><span class="grow">Remove Sol from this device<span class="row-sub">${inApp ? 'Erases Sol and its files on this phone. You can then start new, add it to your Sol again, or restore from your backup words.' : 'Your identity is moved aside (not deleted) and the synced folder stays. You can then start new, add this computer to your Sol, or restore from your backup words.'}</span></span><button type="button" class="danger" data-act="reset">Remove…</button></div></div></section>
@@ -895,12 +914,16 @@ function homeView() {
   const preview = items.slice(0, 3);
   const tiles = resolvePins(pins(), apps, ds).map(a => homeShortcut(a));
   return html`<div class="home">
-    <header class="hero">${meAvatar() ? html`<sol-avatar class="hero-avatar" name="${meName() || '?'}" id="${meView(state.status).id}" size="56px" src="${meAvatar()}"></sol-avatar>` : ''}<div><h1 class="greet" id="greet">${greetingFor(meName(), now)}</h1><p class="date" id="date">${dateText(now)}</p></div></header>
+    <header class="hero">
+      ${meAvatar() ? html`<a class="hero-profile" href="#/settings/account" title="Account" aria-label="Account"><sol-avatar class="hero-avatar" name="${meName() || '?'}" id="${meView(state.status).id}" size="56px" src="${meAvatar()}"></sol-avatar></a>` : ''}
+      <div><h1 class="greet" id="greet">${greetingFor(meName(), now)}</h1><p class="date" id="date">${dateText(now)}</p></div>
+      <a class="change-wallpaper" href="#/settings/wallpaper" title="Change wallpaper" aria-label="Change wallpaper">${ic('image')}</a>
+    </header>
     <div class="widgets">
       <a class="widget" data-var-i="0" href="#/people"><span class="widget-title">${ic('people')}People online</span><span class="widget-body"><span class="widget-value">${online.length}</span>
         <span class="widget-row"><span class="faces">${online.slice(0, 4).map((p) => html`<sol-avatar name="${nameOf(p)}" id="${p.id}" size="24px" src="${p.avatar || ''}"></sol-avatar>`)}</span><span class="widget-sub">${ppl.length ? `of ${ppl.length}` : 'No one yet'}</span></span></span></a>
       <a class="widget" data-var-i="1" href="#/devices"><span class="widget-title">${ic('device')}My devices</span><span class="widget-body"><span class="widget-value">${ds.length}</span><span class="widget-sub">${ds.filter((d) => d.online).length} online</span></span></a>
-      ${st ? html`<a class="widget" data-var-i="2" href="#/settings"><span class="widget-title">${ic('storage')}Storage</span><span class="widget-body"><span class="widget-value">${st.value}</span><span class="widget-sub">${st.sub}</span></span></a>` : ''}
+      ${st ? html`<a class="widget" data-var-i="2" href="#/settings/recovery"><span class="widget-title">${ic('storage')}Storage</span><span class="widget-body"><span class="widget-value">${st.value}</span><span class="widget-sub">${st.sub}</span></span></a>` : ''}
     </div>
     <div class="home-cols">
       <section aria-label="Apps"><h2 class="home-apps">Shortcuts<a href="#/apps">Apps${ic('chevron')}</a></h2>
@@ -991,11 +1014,12 @@ async function refreshPairedLauncher(d) {
     try { localStorage.setItem('sol.instances.' + key, JSON.stringify(entry.rows.map(({id,name,version,icon}) => ({id,name,version,icon})))); } catch {}
   } catch (e) {
     if (pairedLaunchers.get(d.id) !== entry) return;
-    if (e.code === 'forbidden') {
+    const denied = e.status === 403 || e.code === 'forbidden';
+    if (denied) {
       entry.rows = [];
       try { localStorage.removeItem('sol.instances.' + key); } catch {}
     }
-    entry.error = e.code === 'forbidden' ? 'Not authorized' : 'Unavailable';
+    entry.error = denied ? 'Not authorized' : 'Unavailable';
   }
   syncShortcuts();
   draw();
@@ -1194,16 +1218,78 @@ function finder(label) {
   return html`<input type="search" data-find aria-label="${label}" placeholder="${label}">
     <p role="status" data-no-results hidden>No matches. Try another search.</p>`;
 }
+// Search uses visible control labels, never personal field values, session rows or backup words.
+// A result only navigates. The destination still requires its ordinary action and permissions.
+let findReturn = null, findTarget = null;
+function settingResults(q, matches) {
+  const results = [], categories = new Set(), saved = pins();
+  for (const el of $('main').querySelectorAll('details.category button[data-act]:not([data-id],[data-index])')) {
+    const category = el.closest('[data-category]');
+    const label = el.textContent.trim();
+    if (!label || !matches(label + ' ' + (el.dataset.terms || ''))) continue;
+    const id = category.dataset.category;
+    const context = category.querySelector('summary .grow').firstChild.textContent;
+    results.push(html`<a data-item data-chevron href="#/settings/${id}/${el.dataset.act}" data-result="${el.dataset.act}">
+      <span class="grow"><strong class="row-title wraps">${label}</strong><span class="row-sub">${context}</span></span></a>`);
+    categories.add(category);
+  }
+  for (const a of launcherApps().flatMap(g => g.choices)) {
+    if (!matches('pin shortcut sol home app ' + a.name + ' ' + a.id + ' ' + a.location)) continue;
+    const available = canLaunch(a);
+    const pinned = saved.some(([id, device]) => a.id === id && a.device === device);
+    results.push(html`<a data-item data-chevron href="#/apps" data-result="pin" data-app="${a.id}" data-device="${a.device}">
+      <span class="grow"><strong class="row-title wraps">${a.name} · ${a.location}</strong>
+      <span class="row-sub wraps">${pinned ? 'On Sol Home' : available ? 'Pin to Sol Home' : a.status || 'Unavailable here'}</span></span></a>`);
+  }
+  const host = state.status?.me?.device?.name || 'This device';
+  if (matches('nostr relay gateway https wss current host console ' + host))
+    results.push(html`<a data-item data-chevron href="#/console/gateway" data-result="gateway"><span class="grow">
+      <strong class="row-title wraps">HTTPS &amp; Nostr relay</strong><span class="row-sub wraps">Console · ${host}</span></span></a>`);
+  if (!results.length && /^(pin|shortcut)\b/.test(q))
+    results.push(html`<a data-item data-chevron href="#/apps" data-result="apps">Check apps and paired devices</a>`);
+  const box = $('main').querySelector('[data-results]');
+  render(box, html`${results}`);
+  box.hidden = !results.length;
+  return categories;
+}
+
 function filterRows(input) {
   const q = input.value.trim().toLowerCase();
-  let count = 0;
+  const terms = q.split(/\s+/);
+  const matches = text => terms.every(t => text.toLowerCase().includes(t));
+  const results = $('main').querySelector('[data-results]');
+  if (results) { results.hidden = true; results.replaceChildren(); }
+  const represented = results && q ? settingResults(q, matches) : new Set();
+  let count = results && !results.hidden ? 1 : 0;
   for (const el of $('main').querySelectorAll('[data-filter]')) {
-    el.hidden = !el.dataset.filter.toLowerCase().includes(q);
+    el.hidden = (!q && el.hasAttribute('data-search-only')) || represented.has(el) || !matches(el.dataset.filter);
     if (!el.hidden) count++;
   }
   $('main').querySelector('[data-no-results]').hidden = !q || count > 0;
 }
 document.addEventListener('input', e => { if (e.target.matches('[data-find]')) filterRows(e.target); });
+
+// Keep only an opaque marker in history. A query and its app/device never go into URLs or storage.
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-result]');
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (a.hash === location.hash) a.hash = a.hash.slice(0, a.hash.lastIndexOf('/'));
+  const marker = performance.now();
+  history.replaceState({...history.state, marker}, '');
+  findReturn = {marker, query:$('main').querySelector('[data-find]').value, ...a.dataset};
+  findTarget = {...findReturn, hash:a.hash};
+});
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.isComposing) return;
+  if (e.key === 'Enter' && !e.repeat && e.target.matches('[data-find]')) {
+    $('main').querySelector('[data-results]:not([hidden]) a')?.click();
+  }
+  // A live refresh may replace the focused segment between space-down and space-up.
+  if (e.key === ' ' && e.target.matches('.type-settings button[data-set]')) {
+    e.preventDefault();
+    if (!e.repeat) e.target.click();
+  }
+});
 
 function category(id, icon, label, hint, content, terms = '') {
   return html`<details class="category ${id}" data-filter="${label} ${hint} ${terms}" data-category="${id}">
@@ -1216,12 +1302,20 @@ function appsView() {
   const saved = pins();
   const rows = apps.flatMap(g => g.choices);
   const missing = resolvePins(saved, apps, list(state.devices)).filter(a => !rows.includes(a));
+  const hostNotes = list(state.devices).filter(d => !d.this).map(d => {
+    const entry = pairedLaunchers.get(d.id);
+    const status = !d.online ? 'Offline' : !entry ? 'Checking…' : entry.error ||
+      (!entry.rows.length ? 'No hosted apps available to this device' : '');
+    return status ? html`<div data-item><span class="grow wraps">${d.name} · ${status}</span>
+      ${d.online && status !== 'Checking…' ? html`<button type="button" class="ghost" data-act="refresh-instance" data-id="${d.id}">Retry</button>` : ''}</div>` : '';
+  }).filter(Boolean);
   const controls = apps.filter(a => a.device !== 'local' || a.choices.length > 1);
   return html`<div class="page">${pageHead('Apps')}
     ${finder('Search by app or device')}
     <section class="section"><h2 class="group-title">Your apps</h2>
-      <p class="group-footer">Pin adds a shortcut to Sol Home.${window.SolAndroid?.pinHostedApp ? ' Use More (…) for the Android home screen.' : ''}</p>
+      <p class="group-footer">${ic('pin')} Pin to Sol Home${window.SolAndroid?.pinHostedApp || window.SolAndroid?.addToHomeScreen ? ' · More (…) → Add to Android home screen' : ''}</p>
       <div class="list">${[...rows, ...missing].map(a => registrationRow(a, saved.some(([id, device]) => id === a.id && device === a.device)))}</div>
+      ${hostNotes.length ? html`<div class="list host-notes" role="status">${hostNotes}</div>` : ''}
       ${rows.length ? '' : html`<p>No apps available. Check your paired devices or browse signed releases.</p>`}
     </section>${siteTiles()}
     ${controls.length ? category('locations', 'device', 'App locations', 'Preferred device, connection status and updates', controls.map(instanceControls)) : ''}
@@ -1256,7 +1350,7 @@ function chrome() {
     <div class="side-group" role="group" aria-label="Apps">${apps.length ? apps.map((a) => sideApp(a)) : html`<span class="side-none">No apps available</span>`}</div>
     <div class="side-sep"></div>
     ${NAV.filter((n) => SIDE.includes(n[0])).map(([n, l, i, h]) => html`<a class="side-item" href="${h}" aria-current="${n === route.name ? 'page' : 'false'}">${ic(i)}${l}${n === 'inbox' ? badge(inboxCount(), 'badge tint') : ''}</a>`)}<span class="spacer"></span>
-    <div class="me"><sol-avatar name="${meName() || '?'}" id="${meView(state.status).id}" src="${meAvatar()}"></sol-avatar><span><strong>${meName()}</strong><small class="muted">${state.status?.me?.device?.name || ''}</small></span></div>`);
+    <a class="me" href="#/settings/account" title="Account"><sol-avatar name="${meName() || '?'}" id="${meView(state.status).id}" src="${meAvatar()}"></sol-avatar><span><strong>${meName()}</strong><small class="muted">${state.status?.me?.device?.name || ''}</small></span></a>`);
   render($('tabs'), html`${TABS.map(([n, l, i, h]) => html`<a href="${n === 'home' && isAndroidApp() ? 'http://home.sol' : h}" aria-current="${current(n)}">${ic(i)}${l}${n === 'inbox' ? badge(inboxCount(), 'badge') : ''}</a>`)}`);
 }
 
@@ -1292,6 +1386,12 @@ function paint() {
   const samePage = main.dataset.view === location.hash;
   const consoleFocus = samePage && route.name === 'console' && main.contains(document.activeElement) ? document.activeElement : null;
   const open = samePage ? Array.from(main.querySelectorAll('details[open][data-category]'), el => el.dataset.category) : [];
+  const result = !samePage && findTarget?.hash === location.hash && findTarget;
+  const back = !samePage && findReturn && history.state?.marker === findReturn.marker && route.name === 'settings';
+  if (!samePage) findTarget = null;
+  const shortcut = !samePage && route.name === 'settings' && ['account', 'recovery', 'wallpaper'].includes(route.id);
+  if (result && route.name === 'settings') open.push(route.id);
+  else if (shortcut) open.push(route.id === 'wallpaper' ? 'appearance' : route.id);
   const search = samePage && main.querySelector('[data-find]');
   const focus = samePage && main.contains(document.activeElement) ? document.activeElement : null;
   const cursor = search && search.selectionStart;
@@ -1300,20 +1400,25 @@ function paint() {
   render(main, views[route.name]());
   for (const el of main.querySelectorAll('details[data-category]')) el.open = open.includes(el.dataset.category);
   const input = main.querySelector('[data-find]');
-  if (search && input) {
-    input.value = search.value;
+  if ((search || back) && input) {
+    input.value = back ? findReturn.query : search.value;
     filterRows(input);
-    if (focus === search) {
+    if (search && focus === search) {
       input.focus({preventScroll:true});
       input.setSelectionRange(cursor, end);
     }
   }
-  if (focus?.matches('summary, [data-act="app-actions"], [data-act="toggle-pin"]')) {
-    const match = [...main.querySelectorAll('summary, [data-act="app-actions"], [data-act="toggle-pin"]')].find(el =>
+  if (focus?.matches('summary, [data-act="add-wallpaper"], [data-act="app-actions"], [data-act="toggle-pin"]')) {
+    const match = [...main.querySelectorAll('summary, [data-act="add-wallpaper"], [data-act="app-actions"], [data-act="toggle-pin"]')].find(el =>
       focus.tagName === el.tagName && (el.tagName === 'SUMMARY' ?
         el.parentElement.dataset.category === focus.parentElement.dataset.category :
         el.dataset.act === focus.dataset.act && el.dataset.app === focus.dataset.app && el.dataset.device === focus.dataset.device));
     (match || input)?.focus({preventScroll:true});
+  }
+  if (focus?.matches('[data-set], [data-act="reset-type"]')) {
+    const next = [...main.querySelectorAll('[data-set], [data-act="reset-type"]')].find(el =>
+      el.dataset.set === focus.dataset.set && el.dataset.v === focus.dataset.v);
+    next?.focus({preventScroll:true});
   }
   if (consoleFocus && !consoleFocus.matches('summary')) {
     // A pushed status change must not drop keyboard focus or select a different action.
@@ -1324,6 +1429,31 @@ function paint() {
   }
   chrome();
   main.scrollTop = top;
+  if (result || back || focus?.matches('[data-result], [data-found]')) {
+    const key = back ? findReturn : result || focus.dataset;
+    const sameApp = el => el.dataset.app === key.app && el.dataset.device === key.device;
+    let target;
+    if (back || (!result && key.result)) {
+      target = [...main.querySelectorAll('[data-result]')].find(el => el.dataset.result === key.result && sameApp(el)) || input;
+    } else if (route.name === 'apps') {
+      const row = [...main.querySelectorAll('.registration')].find(sameApp);
+      target = row?.querySelector('[data-act="toggle-pin"]') || row || input;
+    } else if (route.name === 'console') {
+      target = main.querySelector('.console-nav [aria-current=page]');
+    } else {
+      target = [...main.querySelectorAll('details[open] [data-act]')].find(el => el.dataset.act === (key.act || key.result));
+    }
+    if (target) {
+      if (!target.dataset.result) target.dataset.found = '';
+      target.focus({preventScroll:true});
+      if (result || back) target.scrollIntoView({block:route.name === 'apps' ? 'nearest' : 'center'});
+    }
+  } else if (shortcut) {
+    const picture = route.id === 'wallpaper';
+    const target = main.querySelector(picture ? '.wallpaper-picker' : 'details[open]');
+    target?.scrollIntoView({block:'start'});
+    target?.querySelector(picture ? '[data-act="add-wallpaper"]' : 'summary')?.focus({preventScroll:true});
+  }
   if (consoleJump && route.name === 'console') {
     const row = [...main.querySelectorAll('[data-console-item]')].find(el => el.dataset.consoleItem === consoleJump.name);
     if (row) {
@@ -1415,15 +1545,23 @@ function openNative(id, peer) {
 }
 
 /** Saves an appearance setting: updates the screen first, then tells the daemon. */
-async function setSetting(patch) {
-  const prev = state.theme;
-  pendingSettings = { ...pendingSettings, ...patch };
-  state.theme = { ...(prev || {}), settings: { ...settings(), ...patch } };
+function setSetting(patch) {
+  // Show every choice now, then commit in order so a slow reply cannot undo a later tap.
+  pendingSettings.add(patch);
   applyTheme(); draw();
-  try { await admin.themeSettings(patch); } catch (e) { state.theme = prev; applyTheme(); draw(); fail(e); } finally {
-    // Confirmed (or refused): drop what this call set, unless a newer change of the same key is pending.
-    for (const [k, v] of Object.entries(patch)) if (pendingSettings[k] === v) delete pendingSettings[k];
-  }
+  saveQueue = saveQueue.then(async () => {
+    try {
+      if (locked) return;
+      await admin.themeSettings(patch);
+      if (!locked) state.theme = { ...state.theme, settings: { ...state.theme?.settings, ...patch } };
+    } catch (e) {
+      if (!locked) fail(e);
+    } finally {
+      pendingSettings.delete(patch);
+      if (!locked) { applyTheme(); draw(); }
+    }
+  });
+  return saveQueue;
 }
 
 document.addEventListener('click', async (e) => {
@@ -1510,6 +1648,7 @@ document.addEventListener('click', async (e) => {
   }
   const t = e.target.closest('[data-act],[data-set]');
   if (!t) return;
+  if (t.dataset.act === 'reset-type') return setSetting({font: '', density: ''});
   if (t.dataset.set) { setSetting({ [t.dataset.set]: t.dataset.v }); return; }
   if (t.dataset.act === 'choose-instance') {
     try { localStorage.setItem('sol.instances.' + t.dataset.app, t.dataset.device); draw(); }
@@ -1654,7 +1793,6 @@ document.addEventListener('change', (e) => {
   else if (t.dataset.ble !== undefined) { try { window.SolAndroid.ble(t.checked); } catch (err) { fail(err); } }
   else if (t.dataset.anon) setAnonymous(t);
   else if (t.dataset.showdev) setShowDevices(t);
-  else if (t.dataset.select === 'font') setSetting({ font: t.value });
   else if (t.dataset.select === 'theme') act(async () => { await admin.setTheme(t.value); swapThemeCss(); }, 'Theme changed');
   else if (t.dataset.accentPicker !== undefined) setSetting({ accent: t.value });
 });
@@ -1789,6 +1927,24 @@ async function selftest() {
       empty: txt(document.querySelector('.home-empty')),
       overflow: document.documentElement.scrollWidth > innerWidth + 1,
     };
+  }
+  // Exercise the Home shortcut against the same picker used in Settings.
+  location.hash = '#/';
+  await settle('home');
+  document.querySelector('.change-wallpaper')?.click();
+  await settle('settings');
+  if (!document.querySelector('details.appearance[open] [data-act="add-wallpaper"]') ||
+      all('.type-settings [data-set="font"]').length !== 3 || all('.type-settings [data-set="density"]').length !== 2) {
+    out.errors.push('Home did not open the wallpaper picker and text controls');
+  }
+  const find = $('main').querySelector('[data-find]');
+  if (find) {
+    for (const [query, result] of [['custom picture','add-wallpaper'], ['check for updates','check-latest'],
+      ['check network now','network'], ['Nostr relay','gateway'], ['pin Files','pin']]) {
+      find.value = query;
+      filterRows(find);
+      if ($('main').querySelector('[data-results] a')?.dataset.result !== result) out.errors.push('Missing result: ' + query);
+    }
   }
   location.hash = '#/';
   out.errors.push(...cspViolations.map((v) => 'CSP ' + v));

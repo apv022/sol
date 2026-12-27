@@ -46,7 +46,8 @@
     background: var(--tint-subtle);
   }
   .menu [role="menuitem"] > sol-icon { margin-inline: 0; order: -1; color: inherit; --size: 1.125rem; }
-  sol-dialog .dlg-head .icon-btn, sol-dialog input:not([type="checkbox"]) { min-height: 48px; }
+  sol-dialog .dlg-head .icon-btn, sol-dialog input:not([type="checkbox"]),
+  sol-dialog .form :is(select, button) { min-height: 48px; }
   sol-dialog .dlg-head .icon-btn { min-width: 48px; }
 }
 
