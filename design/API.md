@@ -909,3 +909,11 @@ make build
 SOL_ADOPT_CLI="$PWD/bin/sol" SOL_GITBOX_TAR=/absolute/old.tar \
   SOL_GITBOX_ADOPT=/absolute/new.tar go test -race -count=1 -run '^TestDirectAdoption$' ./internal/e2e
 ```
+
+## Optional service operators
+
+A native app may declare `"operator":{"service":"albums","description":"Public gallery"}`
+as an untrusted display suggestion. The [optional node contract](CONSOLE_NODES.md)
+adds owner-only lifecycle hooks. Generic HTTP services require neither.
+Existing app IDs, signed sources, personal grants and data stay independent.
+See [Private Share, Host and Publish](CONSOLE.md) for separate consent boundaries.

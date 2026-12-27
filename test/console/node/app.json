@@ -1,0 +1,27 @@
+{
+  "id": "gallery",
+  "name": "Test gallery",
+  "version": "1.0.0",
+  "exec": "gallery.py",
+  "operator": {
+    "service": "albums",
+    "description": "Synthetic gallery on this device",
+    "node": {
+      "port": 39293,
+      "capacity": 4,
+      "data_volume": "albums",
+      "identity_volume": "signer",
+      "status": "gallery.state",
+      "health": "gallery.health",
+      "start": "gallery.start",
+      "stop": "gallery.stop"
+    }
+  },
+  "actions": [
+    {"name":"gallery.state","effect":"read"},
+    {"name":"gallery.health","effect":"read"},
+    {"name":"gallery.start","effect":"write"},
+    {"name":"gallery.stop","effect":"write"},
+    {"name":"gallery.browse","effect":"read"}
+  ]
+}

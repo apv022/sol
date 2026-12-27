@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -142,12 +143,13 @@ func solActions() ActionApp {
 	}}
 	app.Actions = append(app.Actions, exitActions()...)
 	app.Actions = append(app.Actions, gatewayActions()...)
+	app.Actions = append(app.Actions, consoleActions()...)
 	return app
 }
 
 // solSpec is the app API lookup. A local-only action has no delegated spec.
 func solSpec(action string) (sol.ActionSpec, bool) {
-	if isGatewayAction(action) {
+	if localHostingAction(action) {
 		return sol.ActionSpec{}, false
 	}
 	for _, s := range solActions().Actions {
@@ -183,6 +185,24 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 	if len(c.Args) > 0 {
 		if err := json.Unmarshal(c.Args, &raw); err != nil {
 			return nil, true, sol.Errorf("bad_request", "args are not a JSON object")
+		}
+	}
+	if localHostingAction(c.Action) && len(c.Args) > 0 {
+		// The schema has already checked the object. Count each raw field too
+		// so that a repeated access or confirmation can never override another.
+		dec := json.NewDecoder(bytes.NewReader(c.Args))
+		_, _ = dec.Token()
+		fields := 0
+		for dec.More() {
+			_, _ = dec.Token()
+			var discard json.RawMessage
+			if dec.Decode(&discard) != nil {
+				return nil, true, sol.Errorf("bad_request", "invalid hosting argument")
+			}
+			fields++
+		}
+		if fields != len(raw) {
+			return nil, true, sol.Errorf("bad_request", "duplicate hosting argument")
 		}
 	}
 	args := map[string]string{}
@@ -304,6 +324,20 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		}
 	case "sol.devices.list":
 		res = d.Devices()
+	case "sol.console.node", "sol.console.status", "sol.console.set", "sol.console.check", "sol.console.pause", "sol.console.resume", "sol.console.remove", "sol.console.rotate":
+		for k := range args {
+			if spec.Input.Properties[k] == nil {
+				return nil, true, sol.Errorf("bad_request", "unknown hosting option")
+			}
+		}
+		if c.Action == "sol.console.node" {
+			res, err = d.operateNode(ctx, args, c.DryRun)
+		} else {
+			res, err = d.consoleAction(strings.TrimPrefix(c.Action, "sol.console."), args, c.DryRun)
+		}
+		if err != nil {
+			return nil, true, err
+		}
 	case "sol.gateway.status", "sol.gateway.set", "sol.gateway.resume", "sol.gateway.pause", "sol.gateway.remove", "sol.gateway.check":
 		// The general schema allows extensions. Never silently drop an
 		// unknown restriction from a public service grant.

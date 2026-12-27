@@ -45,3 +45,30 @@ func gatewayCmd(args []string) int {
 	fmt.Fprintln(os.Stderr, gatewayUsage)
 	return cli.ExitUsage
 }
+
+func consoleCmd(args []string) int {
+	const usage = `sol console status | check --id NAME
+sol console set --id NAME --network onion|i2p --service WEB --prefix / --mode read|full --access private|public --confirm NAME [--address HOST] [--limit 8] [--rate 60]
+sol console resume|rotate|remove --id NAME --confirm NAME
+sol console pause --id NAME
+sol console node --app APP --operation status|health|start|stop --confirm APP
+
+Register with sol service add WEB PORT --http. Save a paused route first.
+Inspect status for router instructions. Pin its exact hostname with set before
+resume. Private requires X-Sol-Access from token_file. Rotate while paused.
+Public allows strangers. Keep application authentication enabled. Read allows
+Git fetch. Full permits writes. Limit counts connections, rate requests/minute.
+Listening only confirms a local Unix socket. Check tests local TCP reachability.
+For HTTPS via an independent edge run sol gateway --help and sol gateway status.
+Local owner only. Supports --dir DIR, --json, --dry-run and set --help.`
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
+		fmt.Println(usage)
+		return cli.ExitOK
+	}
+	switch args[0] {
+	case "node", "status", "check", "set", "resume", "pause", "rotate", "remove":
+		return doCmd(append([]string{"sol.console." + args[0]}, args[1:]...))
+	}
+	fmt.Fprintln(os.Stderr, usage)
+	return cli.ExitUsage
+}

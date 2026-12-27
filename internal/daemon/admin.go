@@ -851,8 +851,8 @@ func (d *Daemon) adminHandler() http.Handler {
 			sol.WriteError(w, err)
 			return
 		}
-		if isGatewayAction(c.Action) && browserSession(r.Context()) != "" && !d.localRoutingRequest(r) {
-			sol.WriteError(w, sol.Errorf("forbidden", "open Public Gateway in the local owner's Sol browser or use sol gateway on this device"))
+		if localHostingAction(c.Action) && browserSession(r.Context()) != "" && !d.localRoutingRequest(r) {
+			sol.WriteError(w, sol.Errorf("forbidden", "open Hosting on the local device"))
 			return
 		}
 		if c.Action == "sol.solnet.exit" && browserSession(r.Context()) != "" && !d.localRoutingRequest(r) {

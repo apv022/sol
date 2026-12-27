@@ -448,6 +448,7 @@ func (ps *portShare) cutLocked(name string, match func(*inStream) bool) {
 // ports Solnet forwards (a removed port's Solnet connections are cut, like its streams).
 func (ps *portShare) changed(name string, s *Service) {
 	ps.d.invalidateGateway("")
+	ps.d.invalidateConsole()
 	ps.d.solnetServicesChanged()
 	if s != nil {
 		ps.d.emit(EvService, s)

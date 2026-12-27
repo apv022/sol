@@ -1,5 +1,13 @@
 # TASKS.md
 
+## Sol Console branch
+
+- [x] Separate Private Share, Host and Publish in Settings → Hosting. Manage multiple scoped HTTP routes per registered service. Reuse the contact-only HTTPS edge and add local Tor v3 and i2pd router handoffs, private route credentials, limits and revocation. See [operations](design/CONSOLE.md).
+- [x] Offer optional [SDK node hooks](design/CONSOLE_NODES.md) and owner-only controls alongside independent HTTP services. Exercise a disposable application across an upgrade and verify no implicit route.
+- [x] Record the [interoperability decision](design/CONSOLE_DECISIONS.md) and exercise an approved Nostr event only in an isolated signer and relay fixture.
+- [ ] Before live use verify router isolation, key recovery and end-to-end client access in an owner-approved Tor and I2P environment. No external deployment in this branch.
+- [ ] Ares and RayTube need separate app-side adapters and lifecycle tests. WebSocket relay ingress, managed backups and enforced app storage/bandwidth budgets remain outside this HTTP implementation.
+
 ## Stream rejection
 
 - [x] Preserve ErrReset when a peer rejects a stream between the window reservation and queued write. Reproduce this order directly and repeat the live stream-limit check without weakening it.

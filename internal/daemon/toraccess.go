@@ -127,6 +127,7 @@ func (d *Daemon) watchAccess() {
 			}
 			// Bundle and local identity changes can also revoke active gateway streams.
 			d.invalidateGateway("")
+			d.invalidateConsole()
 			expiry = nil
 			if next := d.refreshAccess(); !next.IsZero() {
 				expiry = time.After(max(time.Until(next)+time.Second, time.Second))

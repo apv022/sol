@@ -1,4 +1,4 @@
-// Package gateway confines public HTTPS traffic to a single, explicitly
+// Package gateway confines public HTTPS and local overlay ingress to a single, explicitly
 // granted HTTP service. The home device enforces the same policy as the edge.
 package gateway
 
@@ -48,6 +48,12 @@ func (p Policy) Validate() error {
 	if !domainOK(p.Domain) {
 		return errors.New("use one lowercase public DNS name")
 	}
+	return p.ValidateRoute()
+}
+
+// ValidateRoute checks the prefix and access mode only. Callers must validate
+// the hostname against the rules of the selected transport separately.
+func (p Policy) ValidateRoute() error {
 	if len(p.Prefix) > 1024 || !subtree.MatchString(p.Prefix) || path.Clean(p.Prefix) != p.Prefix {
 		return errors.New("use / or a path such as /team without a trailing slash")
 	}
@@ -154,11 +160,20 @@ func solCookie(name string) bool {
 // transport and checks the actual request again without relying on edge trust.
 func (p Policy) Wrap(next http.Handler, edge bool) http.Handler {
 	valid := p.Validate() == nil
+	forward := p.forward(next, "https")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !valid || !p.authority(r, edge) {
 			http.Error(w, "unknown host", 421)
 			return
 		}
+		forward.ServeHTTP(w, r)
+	})
+}
+
+// forward runs only after checking the listener-specific authority. Never
+// derive scheme from a client header, URL or an upstream response.
+func (p Policy) forward(next http.Handler, scheme string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := r.URL
 		if u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || u.Fragment != "" || !p.target(u) || len(r.Trailer) != 0 || len(r.Header.Values("Authorization")) > 1 {
 			http.Error(w, "invalid target", 400)
@@ -181,7 +196,7 @@ func (p Policy) Wrap(next http.Handler, edge bool) http.Handler {
 		copyFields(out.Header, r.Header, "Accept Accept-Encoding Accept-Language Authorization Cache-Control Content-Encoding Content-Language Content-Type Content-Range Git-Protocol If-Match If-Modified-Since If-None-Match If-Range If-Unmodified-Since Origin Pragma Range Referer Sec-Fetch-Dest Sec-Fetch-Mode Sec-Fetch-Site Sec-Fetch-User User-Agent X-Csrf-Token X-Xsrf-Token X-Requested-With")
 		var cookies strings.Builder
 		for _, cookie := range r.Cookies() {
-			if solCookie(cookie.Name) {
+			if solCookie(cookie.Name) || scheme == "http" && consoleReserved(cookie.Name) {
 				continue
 			}
 			if cookies.Len() > 0 {
@@ -192,14 +207,17 @@ func (p Policy) Wrap(next http.Handler, edge bool) http.Handler {
 		if cookies.Len() > 0 {
 			out.Header.Set("Cookie", cookies.String())
 		}
-		out.Header.Set("X-Forwarded-Proto", "https")
+		if scheme == "http" {
+			out.Header.Del("Referer")
+		}
+		out.Header.Set("X-Forwarded-Proto", scheme)
 		out.Header.Set("X-Forwarded-Host", r.Host)
 		out.RemoteAddr = ""
 		out.Trailer = nil
 		if r.Body != nil && r.Body != http.NoBody {
 			out.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		}
-		safe := &response{dst: w, header: make(http.Header), request: out, policy: p}
+		safe := &response{dst: w, header: make(http.Header), request: out, policy: p, scheme: scheme}
 		next.ServeHTTP(safe, out)
 		if !safe.sent {
 			safe.WriteHeader(200)
@@ -212,6 +230,7 @@ type response struct {
 	header        http.Header
 	request       *http.Request
 	policy        Policy
+	scheme        string
 	sent, blocked bool
 }
 
@@ -226,9 +245,9 @@ func (w *response) WriteHeader(status int) {
 	h.Set("Referrer-Policy", "no-referrer")
 	if loc := w.header.Get("Location"); loc != "" {
 		r := w.request
-		base := &url.URL{Scheme: "https", Host: r.Host, Path: r.URL.Path}
+		base := &url.URL{Scheme: w.scheme, Host: r.Host, Path: r.URL.Path}
 		u, err := url.Parse(loc)
-		if err != nil || strings.ContainsAny(loc, "\\\r\n\t") || strings.TrimSpace(loc) != loc || strings.HasPrefix(loc, "//") || !w.safeLocation(base, u) {
+		if len(w.header.Values("Location")) != 1 || err != nil || strings.ContainsAny(loc, "\\\r\n\t") || strings.TrimSpace(loc) != loc || strings.HasPrefix(loc, "//") || !w.safeLocation(base, u) {
 			w.blocked = true
 			http.Error(w.dst, "invalid upstream redirect", 502)
 			return
@@ -241,7 +260,11 @@ func (w *response) WriteHeader(status int) {
 	for _, v := range w.header.Values("Set-Cookie") {
 		c, err := http.ParseSetCookie(v)
 		if err == nil && !solCookie(c.Name) && (c.Domain == "" || c.Domain == w.policy.Domain) {
-			c.Secure = true
+			if w.scheme == "https" {
+				c.Secure = true
+			} else if consoleReserved(c.Name) {
+				continue
+			}
 			c.Domain = ""
 			http.SetCookie(w.dst, c)
 		}
@@ -253,7 +276,7 @@ func (w *response) safeLocation(base, u *url.URL) bool {
 		return false
 	}
 	resolved := base.ResolveReference(u)
-	return resolved.Scheme == "https" && resolved.Host == base.Host && w.policy.target(resolved)
+	return resolved.Scheme == base.Scheme && resolved.Host == base.Host && w.policy.target(resolved)
 }
 func (w *response) Write(b []byte) (int, error) {
 	w.WriteHeader(200)
@@ -271,13 +294,17 @@ func (w *response) Flush() {
 // Origin forwards to exactly one registered loopback TCP port, never to a
 // destination from the client or environment. The service retains its Host.
 func Origin(port int) http.Handler {
+	return origin(port, "https")
+}
+
+func origin(port int, scheme string) http.Handler {
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	return &httputil.ReverseProxy{
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme = "http"
 			p.Out.URL.Host = addr
 			p.Out.Host = p.In.Host
-			p.Out.Header.Set("X-Forwarded-Proto", "https")
+			p.Out.Header.Set("X-Forwarded-Proto", scheme)
 			p.Out.Header.Set("X-Forwarded-Host", p.In.Host)
 		},
 		Transport: &http.Transport{

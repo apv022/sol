@@ -46,6 +46,7 @@ func (a ActionSpec) SecretArgs() bool { return a.Input.HasSecret() }
 
 // Manifest is an app's app.json.
 type Manifest struct {
+	Operator    *OperatorSpec `json:"operator,omitempty"` // Optional operator metadata and owner hooks. Never a registration or grant.
 	Updates     *UpdateSource `json:"updates,omitempty"`
 	ID          string        `json:"id"`
 	Name        string        `json:"name"`
@@ -165,6 +166,9 @@ func (m *Manifest) Validate() error {
 	if m.Version == "" || m.Exec == "" {
 		return fmt.Errorf("app.json: version and exec are required")
 	}
+	if err := m.Operator.validate(); err != nil {
+		return err
+	}
 	if err := m.Updates.validate(m.Exec); err != nil {
 		return err
 	}
@@ -222,6 +226,9 @@ func (m *Manifest) Validate() error {
 		default:
 			return fmt.Errorf("app.json: action %q: bad approval %q", a.Name, a.Approval)
 		}
+	}
+	if m.Operator != nil && m.Operator.Node != nil {
+		return m.Operator.Node.validate(m)
 	}
 	return nil
 }

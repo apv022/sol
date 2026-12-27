@@ -95,7 +95,11 @@ func (s *Server) actionList(q req, w http.ResponseWriter, r *http.Request) (any,
 	out := []sol.ActionSpec{}
 	for _, a := range s.cfg.Apps.List() {
 		if app == "" || a.Manifest.ID == app {
-			out = append(out, a.Manifest.Actions...)
+			for _, action := range a.Manifest.Actions {
+				if !a.Manifest.IsNodeAction(action.Name) {
+					out = append(out, action)
+				}
+			}
 		}
 	}
 	return out, nil
@@ -201,6 +205,9 @@ func (s *Server) run(ctx context.Context, requester string, c sol.ActionCall, wh
 	a, ok := s.cfg.Apps.App(appID)
 	if !ok {
 		return nil, sol.Errorf("not_found", "no app "+appID)
+	}
+	if a.Manifest.IsNodeAction(c.Action) {
+		return nil, sol.Errorf("forbidden", "use the local owner hosting console")
 	}
 	spec, ok := a.Manifest.Action(c.Action)
 	if !ok {
@@ -507,4 +514,24 @@ func (s *Server) PeerHandler() http.Handler {
 	mx.HandleFunc("POST /p/inbox", s.peerInbox)
 	mx.HandleFunc(PeerUIPath+"{app}/{path...}", s.peerUI)
 	return mx
+}
+
+// OperateNode dispatches an owner-confirmed operation to the installed
+// app's existing control socket. It is never exposed as an app API method.
+func (s *Server) OperateNode(ctx context.Context, id, op string, port int) (sol.NodeStatus, error) {
+	var state sol.NodeStatus
+	a, ok := s.cfg.Apps.App(id)
+	if !ok || a.Addr == "" || a.Manifest.Operator == nil || a.Manifest.Operator.Node == nil || a.Manifest.Operator.Node.Port != port {
+		return state, sol.Errorf("unavailable", "review the installed app and its endpoint")
+	}
+	n := a.Manifest.Operator.Node
+	action := map[string]string{"status": n.Status, "health": n.Health, "start": n.Start, "stop": n.Stop}[op]
+	if action == "" || !a.Manifest.IsNodeAction(action) {
+		return state, sol.Errorf("bad_request", "invalid node operation")
+	}
+	out, err := s.dispatch(ctx, a.Addr, sol.ActionCall{Action: action}, s.localCaller())
+	if err != nil || json.Unmarshal(out, &state) != nil {
+		return sol.NodeStatus{}, sol.Errorf("unavailable", "node did not confirm operation, check status before retrying")
+	}
+	return state, nil
 }

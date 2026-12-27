@@ -22,7 +22,7 @@ type UpdateSource struct {
 // json.Unmarshal otherwise merges duplicate objects, including case aliases.
 // Check the keys before decoding into any registration or installed manifest.
 // Preserve unrelated extension fields on the enclosing object.
-func uniqueFields(raw []byte, update bool) error {
+func uniqueFields(raw []byte, section string) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return errors.New("expected JSON object")
@@ -34,36 +34,51 @@ func uniqueFields(raw []byte, update bool) error {
 			return err
 		}
 		key := token.(string)
-		if update {
+		switch section {
+		case "updates":
 			switch key {
 			case "method", "format", "publisher", "repository", "package", "cert":
 			default:
 				return errors.New("unknown update source field")
 			}
-		} else {
-			for _, reserved := range []string{"id", "version", "exec", "updates"} {
+		case "operator":
+			if key != "service" && key != "description" && key != "node" {
+				return errors.New("unknown operator field")
+			}
+		case "node":
+			switch key {
+			case "status", "start", "stop", "health", "port", "capacity", "storage_bytes", "bandwidth_bytes_per_second", "identity_volume", "data_volume":
+			default:
+				return errors.New("unknown node field")
+			}
+		case "node status":
+			if key != "running" && key != "healthy" {
+				return errors.New("unknown node status field")
+			}
+		default:
+			for _, reserved := range []string{"id", "version", "exec", "updates", "operator"} {
 				if strings.EqualFold(key, reserved) && key != reserved {
-					return errors.New("invalid case for manifest identity or update field")
+					return errors.New("invalid case for reserved manifest field")
 				}
 			}
 		}
 		if seen[key] {
-			return errors.New("duplicate manifest or update field")
+			return errors.New("duplicate manifest field")
 		}
 		seen[key] = true
 		var value json.RawMessage
 		if err := dec.Decode(&value); err != nil {
 			return err
 		}
-		if (update || key == "updates") && string(value) == "null" {
-			return errors.New("empty update declaration")
+		if (section != "manifest" || key == "updates" || key == "operator") && string(value) == "null" {
+			return errors.New("empty manifest declaration")
 		}
 	}
 	return nil
 }
 
 func (m *Manifest) UnmarshalJSON(raw []byte) error {
-	if err := uniqueFields(raw, false); err != nil {
+	if err := uniqueFields(raw, "manifest"); err != nil {
 		return err
 	}
 	type manifest Manifest
@@ -71,7 +86,7 @@ func (m *Manifest) UnmarshalJSON(raw []byte) error {
 }
 
 func (s *UpdateSource) UnmarshalJSON(raw []byte) error {
-	if err := uniqueFields(raw, true); err != nil {
+	if err := uniqueFields(raw, "updates"); err != nil {
 		return err
 	}
 	type source UpdateSource

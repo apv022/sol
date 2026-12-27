@@ -156,7 +156,7 @@ export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail,
   }
   function view() {
     const reload = html`<button class="ghost icon-btn" aria-label="Refresh gateway" data-gateway="refresh"><sol-icon name="refresh"></sol-icon></button>`;
-    return html`<div class="page gateway">${pageHead('Public Gateway', reload, '#/settings')}
+    return html`<div class="page gateway">${pageHead('Public Gateway', reload, '#/settings/hosting')}
       ${error ? html`<p role="alert" class="card">${error} Check the local Sol session and refresh.</p>` : ''}
       ${status ? html`
         ${overview(status, pending)}

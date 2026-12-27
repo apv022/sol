@@ -377,6 +377,7 @@ type Daemon struct {
 	pets       *petnames
 	ports      *portShare
 	gateway    gatewayState
+	console    consoleState
 	proxyPort  atomic.Int64    // the Solnet proxy's configured port on loopback, 0 when off
 	onions     *publicOnions   // public onion services (onions.go)
 	chans      *chanState      // app channels: hosting, following, installing (channels.go)
@@ -570,7 +571,7 @@ func Start(o Options) (_ *Daemon, err error) {
 		Apps: apps, PairedUI: d.allowPairedUI, DataDir: o.Dir, Admin: d.admin, Agent: d.agentHandler(), Tap: d.tap, Petname: d.pets.get, Profile: d.appProfile, Avatar: d.Sessions.Avatar,
 		Builtin: &appapi.Builtin{ID: SolAppID, Spec: solSpec, Call: func(ctx context.Context, c sol.ActionCall) (json.RawMessage, error) {
 			// Transit consent cannot be delegated to an app or agent.
-			if c.Action == "sol.solnet.exit" {
+			if c.Action == "sol.solnet.exit" || localHostingAction(c.Action) {
 				return nil, errExitUnauthorized
 			}
 			out, _, err := d.callSol(ctx, c)
@@ -639,6 +640,7 @@ func Start(o Options) (_ *Daemon, err error) {
 	d.startExit()
 	d.startSolnetVPN()
 	d.startGateway()
+	d.startConsole()
 	return d, nil
 }
 
@@ -1024,6 +1026,7 @@ func (d *Daemon) Close() error {
 		d.events.close()
 	}
 	d.closeSolnet() // before the services and sessions it forwards to
+	d.closeConsole()
 	d.closeGateway()
 	if d.ports != nil {
 		d.ports.close()

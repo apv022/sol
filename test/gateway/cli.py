@@ -172,6 +172,14 @@ def drill(stack):
     for node in origin, edge:
         eventually(node.role + " peer", lambda: node.gateway("status")["peers"])
     print("PASS separate Sol identities paired as contacts")
+    # A private grant is independent of both public and overlay exposure.
+    contact = origin.gateway("status")["peers"][0]["person"]
+    origin.cli("service", "add", "personal", str(port()), "--http", "--with", contact)
+    personal = json.loads(origin.cli("console", "status", "--json"))
+    assert not personal["routes"] and not origin.gateway("status")["routes"]
+    assert any(s["name"] == "personal" and s["people"] == [contact] for s in personal["services"])
+    origin.cli("service", "remove", "personal")
+    print("PASS private peer grant created no hosting routes")
     public_ip = "10.89.0.1" if EDGE else BIND
     authority = f"{DOMAIN}:{https}"
     address = f"{public_ip}:{https}"

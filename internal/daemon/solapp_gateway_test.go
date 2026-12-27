@@ -44,11 +44,11 @@ func TestGatewayOwnerActions(t *testing.T) {
 		t.Fatalf("agent listing: %v", err)
 	}
 	for _, a := range apps[0].Actions {
-		if isGatewayAction(a.Name) {
+		if localHostingAction(a.Name) {
 			t.Fatalf("advertised %s to an agent", a.Name)
 		}
 	}
-	for _, s := range gatewayActions() {
+	for _, s := range append(gatewayActions(), consoleActions()...) {
 		call := sol.ActionCall{Action: s.Name, Args: json.RawMessage(`{}`), DryRun: true}
 		var se *sol.Error
 		if err := agent.Do(ctx, "POST", "/agent/v1/actions/call", call, nil); !errors.As(err, &se) || se.Code != "forbidden" {

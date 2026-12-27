@@ -74,6 +74,9 @@ import (
 func main() {
 	// Android has no /etc/resolv.conf; its shell names the DNS servers (internal/sysdns).
 	sysdns.Install()
+	if len(os.Args) > 1 && os.Args[1] == "console" {
+		os.Exit(consoleCmd(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "gateway" {
 		os.Exit(gatewayCmd(os.Args[2:]))
 	}
@@ -117,9 +120,9 @@ func doCmd(args []string) int {
 	}
 	var c *daemon.Client
 	var err error
-	if parsed, _ := cli.ParseDo(rest); strings.HasPrefix(parsed.Action, "sol.gateway.") {
-		if agent != "" || key != "" || parsed.Person != "" {
-			fmt.Fprintln(os.Stderr, "sol gateway requires the local owner. Use --peer to name a contact when setting up a route.")
+	if parsed, _ := cli.ParseDo(rest); strings.HasPrefix(parsed.Action, "sol.gateway.") || strings.HasPrefix(parsed.Action, "sol.console.") {
+		if agent != "" || key != "" || parsed.Person != "" || os.Getenv("SOL_APP_TOKEN") != "" {
+			fmt.Fprintln(os.Stderr, "Hosting requires the local owner on this device.")
 			return cli.ExitUsage
 		}
 		c, err = daemon.ConnectLocal(dir)
@@ -186,6 +189,7 @@ const usage = `usage: sol <command> [flags]
                                     the Android app's Wi-Fi Direct and Bluetooth LE plumbing (JSON; requests on stdin)
   open [--print] [app]              open the Sol app, or one app (sol open files), in the browser; --print only prints the URL
   service add <name> <port> [--http] [--with PERSON]... | service list | service remove <name>
+  console --help                    operate HTTP services over onion, I2P and public HTTPS
   gateway --help                    serve one HTTP service over public HTTPS through a separate Sol contact
   tunnel open <person> <service> [--port N] | tunnel list | tunnel close <id>
   ssh [user@]person [ssh args...]   ssh into a contact's device through their shared "ssh" service (they allow it with sol service add ssh 22 --with YOU)

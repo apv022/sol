@@ -1,0 +1,120 @@
+//go:build consolepublish
+
+// This test runs inside an archived SolCrypt tree via publish.sh.
+package solcrypt
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+func TestConsolePublicNote(t *testing.T) {
+	s := newShop(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	var connections, accepted atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		connections.Add(1)
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		var frame []json.RawMessage
+		var event note
+		if wsjson.Read(ctx, c, &frame) != nil || len(frame) != 2 || string(frame[0]) != `"EVENT"` || json.Unmarshal(frame[1], &event) != nil {
+			return
+		}
+		ok := verify(event)
+		reason := ""
+		if ok {
+			accepted.Add(1)
+		} else {
+			reason = "invalid: signature"
+		}
+		if wsjson.Write(ctx, c, []any{"OK", event.ID, ok, reason}) != nil {
+			t.Error("relay acknowledgement failed")
+		}
+	}))
+	defer server.Close()
+	// A relay set of exactly one, fixed to the test server. Never dial URLs
+	// supplied by an event, signer, environment proxy or proposed change.
+	relay := "ws" + strings.TrimPrefix(server.URL, "http")
+	client := &http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	send := func(event note) bool {
+		t.Helper()
+		c, _, err := websocket.Dial(ctx, relay, &websocket.DialOptions{HTTPClient: client})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.CloseNow()
+		var ack []any
+		if wsjson.Write(ctx, c, []any{"EVENT", event}) != nil || wsjson.Read(ctx, c, &ack) != nil || len(ack) != 4 || ack[0] != "OK" || ack[1] != event.ID {
+			t.Fatal("bad relay response")
+		}
+		return ack[2] == true
+	}
+	s.share() // get_public_key grants no signing or publishing
+	rawNote := s.unsigned(1, "[]", "Synthetic public note")
+	denied := s.asks("sign_event", "", rawNote)
+	s.no(denied)
+	if s.decide(denied).code == 200 {
+		t.Fatal("denial replayed")
+	}
+	k := s.asks("sign_event", "", rawNote)
+	if k.Preferred != s.me || k.Pending.Event == nil || k.Pending.Event.Content != "Synthetic public note" {
+		t.Fatal("unexpected signer review")
+	}
+	signed := s.signs(k)
+	if s.decide(k).code == 200 {
+		t.Fatal("approval replayed")
+	}
+	// Relay, audience and media origin are app review choices. They do
+	// not appear in the NIP-01 signature over a plain text note.
+	type reviewPlan struct{ identity, payload, audience, destination, media string }
+	approved := reviewPlan{s.me, rawNote, "public", relay, "none"}
+	publish := func(p reviewPlan, n note) bool {
+		var expected note
+		if p != approved || n.Pub != p.identity || !verify(n) || json.Unmarshal([]byte(p.payload), &expected) != nil {
+			return false
+		}
+		expected.Pub, expected.ID, expected.Sig = n.Pub, n.ID, n.Sig
+		return reflect.DeepEqual(n, expected) && send(n)
+	}
+	for _, field := range []string{"identity", "payload", "audience", "destination", "media"} {
+		p := approved
+		switch field {
+		case "identity":
+			p.identity = "other"
+		case "payload":
+			p.payload = s.unsigned(1, "[]", "edited")
+		case "audience":
+			p.audience = "private"
+		case "destination":
+			p.destination = "wss://unused.invalid"
+		case "media":
+			p.media = "private-file"
+		}
+		if publish(p, signed) {
+			t.Fatal("changed " + field + " reached relay")
+		}
+	}
+	if connections.Load() != 0 || !publish(approved, signed) || accepted.Load() != 1 {
+		t.Fatal("expected one approved publication")
+	}
+	changed := signed
+	changed.Content += " edited"
+	if send(changed) || accepted.Load() != 1 || connections.Load() != 2 {
+		t.Fatal("relay failed to reject changed event")
+	}
+}
