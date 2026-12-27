@@ -43,8 +43,18 @@ var ThemeSettingValues = map[string][]string{
 	"wallpaper": nil,
 }
 
-// BuiltinWallpapers are the wallpapers drawn in CSS (ui/home/wallpaper.css); "dusk" is the default.
-var BuiltinWallpapers = []string{"dusk", "aurora", "ember", "slate"}
+// BuiltinWallpapers includes the original CSS presets for existing selections and CLI compatibility.
+var BuiltinWallpapers = []string{"solstice", "orbit", "canopy", "courtyard", "dusk", "aurora", "ember", "slate"}
+
+// Resolve a new install's initial artwork only for display. Never write a default
+// back to the person's settings or sync the device's choice to another profile.
+func (d *Daemon) homeSettings() map[string]string {
+	s := d.themeSettings()
+	if s["wallpaper"] == "" && contains(BuiltinWallpapers, d.cfg.WallpaperDefault) {
+		s["wallpaper"] = d.cfg.WallpaperDefault
+	}
+	return s
+}
 
 // ThemeInfo is one theme `sol theme list` shows.
 type ThemeInfo struct {
@@ -92,7 +102,7 @@ func parseThemeHeader(name string, b []byte, builtin bool) ThemeInfo {
 
 // Themes lists the built-in themes and the person's own, the active one and the settings.
 func (d *Daemon) Themes() ThemeState {
-	st := ThemeState{Active: d.activeTheme(), Settings: d.themeSettings()}
+	st := ThemeState{Active: d.activeTheme(), Settings: d.homeSettings()}
 	seen := map[string]bool{}
 	if d.cfg.Files != "" {
 		ents, _ := os.ReadDir(filepath.Join(d.solDir(), "themes"))
@@ -273,7 +283,7 @@ func (d *Daemon) writeSol(name string, b []byte) error {
 // themePayload is the data of a theme event (TOKENS.md): the name and the full settings, with
 // the defaults spelled out so a UI can clear what was unset.
 func (d *Daemon) themePayload() []byte {
-	s := d.themeSettings()
+	s := d.homeSettings()
 	full := map[string]string{"scheme": "auto", "accent": "", "density": "comfortable", "radius": "rounded", "glass": "on", "font": "system", "wallpaper": "dusk"}
 	for k, v := range s {
 		full[k] = v

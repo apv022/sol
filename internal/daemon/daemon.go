@@ -93,6 +93,8 @@ type Config struct {
 	Files string `json:"files"`
 	// FilesMode is this computer's join choice. Empty preserves legacy defaults.
 	FilesMode string `json:"files_mode,omitempty"`
+	// Initial Home artwork is device-local. Older installations omit this and keep Dusk.
+	WallpaperDefault string `json:"wallpaper_default,omitempty"`
 	// DeviceName is the name a device made with --join gives itself when it joins (the join
 	// request carries it, PROTOCOL.md "Settled in C3"). Unused once the device belongs to a
 	// person: the device list holds its name.
@@ -150,6 +152,7 @@ func Init(dir string, o InitOptions) error {
 	if o.Join && o.Config.DeviceName == "" {
 		o.Config.DeviceName = o.Device
 	}
+	o.Config.WallpaperDefault = "solstice"
 	if err := prepareDir(dir, &o.Config, o.Builtins); err != nil {
 		return err
 	}

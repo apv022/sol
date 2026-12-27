@@ -963,7 +963,7 @@ func (d *Daemon) adminHandler() http.Handler {
 	// Appearance.
 	j("GET /admin/v1/themes", "", func(r *http.Request) (any, error) { return d.Themes(), nil })
 	j("GET /admin/v1/theme", "", func(r *http.Request) (any, error) {
-		return map[string]any{"name": d.activeTheme(), "settings": d.themeSettings()}, nil
+		return map[string]any{"name": d.activeTheme(), "settings": d.homeSettings()}, nil
 	})
 	j("POST /admin/v1/theme", "theme.set", func(r *http.Request) (any, error) {
 		var b struct {

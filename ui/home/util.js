@@ -106,8 +106,9 @@ export function parseRoute(hash) {
 
 // ---- appearance ----
 
-/** The wallpapers drawn in CSS (wallpaper.css); the daemon's BuiltinWallpapers. */
-export const BUILTIN_WALLPAPERS = ['dusk', 'aurora', 'ember', 'slate'];
+/** Bundled artwork for the picker. The original CSS scenes remain valid for saved choices. */
+export const WALLPAPERS = ['solstice', 'orbit', 'canopy', 'courtyard'];
+export const BUILTIN_WALLPAPERS = [...WALLPAPERS, 'dusk', 'aurora', 'ember', 'slate'];
 /** What an uploaded wallpaper may be, and how big (the daemon enforces the same). */
 export const WALLPAPER_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const MAX_WALLPAPER_BYTES = 15 * 1024 * 1024;

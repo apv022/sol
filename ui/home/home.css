@@ -493,10 +493,10 @@ body { --label-2: color-mix(in srgb, var(--label) 72%, var(--surface)); }
 }
 
 /* Keep the picture edge to edge. Give bare white text a local dark edge, leaving the glass alone. */
-:root[data-wallpaper="custom"] .home :is(.hero,.app,.home-apps,.android-tile) {
+:root[data-picture] .home :is(.hero,.app,.home-apps,.android-tile) {
   text-shadow: var(--wp-text-shadow);
 }
-:root[data-wallpaper="custom"] .change-wallpaper { background: var(--wp-shadow); }
+:root[data-picture] .change-wallpaper { background: var(--wp-shadow); }
 :root[data-density="compact"] .widgets { margin-bottom: var(--space-3); }
 :root[data-density="compact"] .widgets .widget { min-height: 0; padding-block: var(--space-2); }
 :root[data-density="compact"] .home-apps { margin-bottom: var(--space-2); }

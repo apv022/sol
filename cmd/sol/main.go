@@ -180,7 +180,7 @@ const usage = `usage: sol <command> [flags]
   inbox [--json] | inbox approve <id> | inbox deny <id> | inbox dismiss <id> | inbox clear
   events [--json]                   follow the admin events (inbox items, apps, ...) until interrupted
   notifications on|off|status       desktop notifications for Inbox items on this device (SOL_NOTIFY=off|on overrides)
-  theme list | theme set <name> | theme settings [--scheme S] [--accent #rrggbb] [--density D] [--radius R] [--glass on|off] [--font sans|serif|mono|system|inter]
+  theme list | theme set <name> | theme settings [--scheme S] [--accent #rrggbb] [--density D] [--radius R] [--glass on|off] [--font sans|serif|mono|system|inter] [--wallpaper NAME]
   version                           this binary's version, and the running Sol's when it differs
   backup words | backup confirm
   reset --confirm NAME              remove Sol from this device (identity archived, synced folder kept), then set up again
@@ -393,7 +393,7 @@ func run(args []string) error {
 	days := fs.Int("days", 0, "agent new/renew: lifetime in days (default 30, at most 90)")
 	out := fs.String("out", "", "agent new: where to write the key file (default <dir>/agents/<name>.key)")
 	settings := map[string]*string{}
-	for _, k := range []string{"scheme", "accent", "density", "radius", "glass", "font"} {
+	for _, k := range []string{"scheme", "accent", "density", "radius", "glass", "font", "wallpaper"} {
 		settings[k] = fs.String(k, "\x00", "theme settings: "+k+" (\"\" resets it)")
 	}
 	// `sol ssh` takes Sol's flags only before the person; everything after it is ssh's own

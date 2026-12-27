@@ -74,12 +74,16 @@
     radial-gradient(130% 34% at 85% 106%, var(--wp-hill-2) 0 62%, transparent 63%);
 }
 
-/* An uploaded image (Settings > Wallpaper > Add your own): the page and the picker tile set
-   --wp-image through the CSSOM. The image fills the surface; there is no sun or hills over it. */
-[data-wallpaper="custom"] {
+/* Files in art/ are public, embedded artwork. Only a private upload sets --wp-image
+   on the element via the CSSOM. Never derive a URL from an untrusted preference. */
+[data-wallpaper="solstice"] { --wp-image: url("/art/solstice.webp"); }
+[data-wallpaper="orbit"] { --wp-image: url("/art/orbit.webp"); }
+[data-wallpaper="canopy"] { --wp-image: url("/art/canopy.webp"); }
+[data-wallpaper="courtyard"] { --wp-image: url("/art/courtyard.webp"); }
+[data-picture] {
   --wp-ink: #fff; --wp-ink-2: rgba(255, 255, 255, .85); --wp-shadow: rgba(0, 0, 0, .55);
   --wp-text-shadow: 0 1px 2px #000, 0 0 4px #0009, 0 0 12px #0007;
 }
-.wp[data-wallpaper="custom"] { background: var(--wp-image, none) center / cover no-repeat, var(--canvas); }
-.wp[data-wallpaper="custom"] .sun { display: none; }
-.wp[data-wallpaper="custom"]::after { background: linear-gradient(var(--wp-veil), var(--wp-veil)); }
+.wp[data-picture] { background: var(--wp-image, none) center / cover no-repeat, var(--canvas); }
+.wp[data-picture] .sun { display: none; }
+.wp[data-picture]::after { background: linear-gradient(var(--wp-veil), var(--wp-veil)); }

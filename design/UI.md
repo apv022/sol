@@ -3,7 +3,16 @@
 Every app looks and feels like a well-made Apple app: macOS on desktop, iOS on phones, and the
 Sol app's home screen has a wallpaper, app icons, a few widgets and a sidebar for the rest.
 Clean, calm, generous, fast. The one thing that is Sol's own: a **gold accent** (the sun) and the
-**dusk wallpaper** on the home screen. Everything else stays quiet and disciplined.
+**Solstice wallpaper** on new Home screens.
+
+The picture button on Home and Settings → Appearance share an offline collection. Solstice
+is a pixel-exact lossless encoding of the original sunset from the Home review. Orbit, Canopy
+and Courtyard are original procedural illustrations made for Sol. The WebP files in
+`ui/home/art/` ship with the app under the repository license. No external images or services
+are required. To switch in the CLI use `sol theme settings --wallpaper orbit`, substituting
+`solstice`, `canopy` or `courtyard`. The original Dusk, Aurora, Ember and Slate scenes remain
+available by lowercase name and as existing preferences. Upgrades with no saved choice keep
+Dusk. An uploaded picture remains a private, device-local file.
 
 `ui/kit` implements all of this; apps use its tokens and components and add almost no CSS.
 

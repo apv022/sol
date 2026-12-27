@@ -2,6 +2,8 @@
 
 ## Home review branch
 
+- [x] Bundle four original Home wallpapers, start new profiles on Solstice and preserve uploaded pictures and legacy defaults. Test both orientations, offline selection, upgrades and CLI settings.
+
 - [x] Keep the full Home picture and glass layout. Open the existing picture picker, profile and storage settings directly. Offer independent font and spacing choices without changing the selected photo or accent. Check upgrades with disposable profiles and narrow screens.
 
 - [x] Find real actions and paired app locations in Settings. Focus the destination without triggering it, restore the last result on Back and distinguish Sol Home pins from Android launcher placement. Explain empty, unavailable and denied host directories without revealing hidden apps.

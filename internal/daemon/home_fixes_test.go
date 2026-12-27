@@ -17,8 +17,27 @@ import (
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
+func TestHomeWallpaperDefaults(t *testing.T) {
+	d := &Daemon{cfg: Config{Files: t.TempDir()}}
+	if d.homeSettings()["wallpaper"] != "" || !strings.Contains(string(d.themePayload()), `"wallpaper":"dusk"`) {
+		t.Fatal("a pre-collection profile must keep its original default")
+	}
+	d.cfg.WallpaperDefault = "solstice"
+	if d.homeSettings()["wallpaper"] != "solstice" || d.themeSettings()["wallpaper"] != "" {
+		t.Fatal("a fresh profile should display Solstice without writing a preference")
+	}
+	for _, name := range BuiltinWallpapers {
+		if err := d.writeSol("theme-settings.json", mustJSON(map[string]string{"wallpaper": name})); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.homeSettings()["wallpaper"]; got != name {
+			t.Fatalf("lost %s, got %s", name, got)
+		}
+	}
+}
+
 func TestWallpaperSetting(t *testing.T) {
-	for _, ok := range []string{"", "dusk", "aurora", "ember", "slate", "custom:0123456789abcdef"} {
+	for _, ok := range []string{"", "solstice", "orbit", "canopy", "courtyard", "dusk", "aurora", "ember", "slate", "custom:0123456789abcdef"} {
 		if err := checkThemeSetting("wallpaper", ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}

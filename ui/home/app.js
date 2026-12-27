@@ -15,7 +15,7 @@ import { createAdmin, followAdmin } from '/admin.js';
 import { instances, instanceControls, canLaunch, homeShortcut, registrationRow, pinActions, readPins, resolvePins, appArt, appTile, sideApp, appOpenKind } from '/grid.js';
 import { profileCard, meView, avatarFileError, encodeAvatar } from '/profile.js';
 import { websiteLinks, servicePanel, serviceRow, routingControls, requestRouting, exitControls } from '/solnet.js';
-import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, wallpaperOf, dashboardWallpaper, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
+import { greetingFor, dateText, msToNextMinute, relTime, minutesLeft, parseRoute, WALLPAPERS, wallpaperOf, dashboardWallpaper, wallpaperFileError, accentChoice, storageView, isAndroidApp, AGENT_NAME_RE, agentScopes, agentCommand, callText, solnetCommands, SOLNET_PROXY_PORT } from '/util.js';
 
 const $ = (id) => document.getElementById(id);
 // The UI root forbids inline styles (CSP style-src 'self'): markup uses classes and data-var-*
@@ -135,6 +135,7 @@ function applyTheme() {
   const el = $('wallpaper');
   el.hidden = !wp;
   for (const target of [document.documentElement, el]) {
+    target.toggleAttribute('data-picture', !!wp && (wp.name === 'custom' || WALLPAPERS.includes(wp.name)));
     if (wp) target.setAttribute('data-wallpaper', wp.name);
     else target.removeAttribute('data-wallpaper');
   }
@@ -657,7 +658,7 @@ function directOnions() {
 
 const ACCENTS = ['#E8A100', '#FF6B4A', '#E0489B', '#8E5CF7', '#0A84FF', '#1FB5A0', '#34C759'];
 const seg = (key, opts, cur, label = key) => html`<div class="segmented" role="group" aria-label="${label}">${opts.map(([v, l]) => html`<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`)}</div>`;
-const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], ['slate', 'Slate']];
+const wallpaperLabel = id => id[0].toUpperCase() + id.slice(1);
 
 // Solnet (design/SOLNET.md): this device's opt-in private network with my other devices. User
 // mode: programs reach my devices through the SOCKS5 proxy and `sol nc`; system routing (opt-in,
@@ -819,10 +820,10 @@ function settingsView() {
       <div data-item><span class="grow">Corners</span>${seg('radius', [['rounded', 'Rounded'], ['square', 'Square']], s.radius || 'rounded')}</div>
       <label data-item><span class="grow">Glass<span class="row-sub">Translucent bars and panels</span></span><input type="checkbox" role="switch" data-toggle="glass" aria-label="Glass" ${s.glass === 'off' ? '' : raw('checked')}></label>
       <div data-item><span class="grow">Theme</span><select data-select="theme" class="fit" aria-label="Theme">${list(state.themes?.themes).map((t) => html`<option value="${t.name}" ${t.name === (state.theme?.name || state.themes?.active) ? raw('selected') : ''}>${t.title || t.name}</option>`)}</select></div></div></section>
-    <section class="section wallpaper-picker"><h3 class="group-title">Wallpaper</h3><div class="list">
+    <section class="section wallpaper-picker"><h3 class="group-title">Wallpaper${!wp.id && !WALLPAPERS.includes(wp.name) ? ` · Current: ${wallpaperLabel(wp.name)}` : ''}</h3><div class="list">
       <div data-item><span class="grow">Add your own<span class="row-sub">PNG, JPEG or WebP, up to 15 MB</span></span><button type="button" class="tinted" data-act="add-wallpaper" data-terms="custom picture wallpaper photo background change upload">${ic('plus')}Choose image</button></div>
-      <div class="wps">${WALLPAPERS.map(([v, l]) => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${v}" aria-pressed="${wp.name === v}"><span class="wp" data-wallpaper="${v}"><span class="sun"></span></span>${l}</button></div>`)}
-      ${customs.map((c, n) => html`<div class="wps-item personal"><button type="button" data-set="wallpaper" data-v="${c.setting}" aria-pressed="${wp.id === c.id}"><span class="wp" data-wallpaper="custom" data-var-wp-image="url(/wallpapers/${c.id})"></span>Mine ${n + 1}</button><button type="button" class="wp-del" data-act="del-wallpaper" data-id="${c.id}" aria-label="Delete wallpaper ${n + 1}" title="Delete wallpaper">${ic('trash')}</button></div>`)}</div></div></section>
+      <div class="wps">${WALLPAPERS.map(v => html`<div class="wps-item"><button type="button" data-set="wallpaper" data-v="${v}" aria-pressed="${wp.name === v}"><span class="wp" data-picture data-wallpaper="${v}"></span>${wallpaperLabel(v)}</button></div>`)}
+      ${customs.map((c, n) => html`<div class="wps-item personal"><button type="button" data-set="wallpaper" data-v="${c.setting}" aria-pressed="${wp.id === c.id}"><span class="wp" data-picture data-wallpaper="custom" data-var-wp-image="url(/wallpapers/${c.id})"></span>Mine ${n + 1}</button><button type="button" class="wp-del" data-act="del-wallpaper" data-id="${c.id}" aria-label="Delete wallpaper ${n + 1}" title="Delete wallpaper">${ic('trash')}</button></div>`)}</div></div></section>
     `, 'font typeface typography sans serif mono text spacing accent density compact comfortable corners glass light dark look colour background')}
     <a hidden data-search-only class="category-link" href="#/apps" data-filter="Apps Home installed pinned shortcuts locations default device">${ic('grid')}Apps &amp; Home${ic('chevron')}</a>
     <a hidden data-search-only class="category-link" href="#/console" data-filter="Console Sharing Hosting Public WebSocket domain website publishing service route ingress Tor onion I2P">${ic('storage')}Console${ic('chevron')}</a>
