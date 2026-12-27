@@ -22,6 +22,15 @@ func TestGatewayOwnerActions(t *testing.T) {
 	if err := admin.Do(ctx, "POST", path, sol.ActionCall{Action: "sol.gateway.status"}, &status); err != nil || status.Device != d.DeviceID() || status.Person != d.PersonID() {
 		t.Fatalf("owner status: %v", err)
 	}
+	var overview map[string]json.RawMessage
+	if err := admin.Do(ctx, "POST", path, sol.ActionCall{Action: "sol.console.overview"}, &overview); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"hosting", "gateway", "onions", "tunnels"} {
+		if _, ok := overview[key]; !ok {
+			t.Errorf("missing %s", key)
+		}
+	}
 	k, pub, err := NewAgentKey("gate")
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +74,8 @@ func TestGatewayOwnerActions(t *testing.T) {
 		t.Fatal("filed a delegable request")
 	}
 	for _, call := range []sol.ActionCall{
+		{Action: "sol.console.overview", Person: "remote"},
+		{Action: "sol.console.overview", Args: json.RawMessage(`{"probe":true}`)},
 		{Action: "sol.gateway.status", Person: "remote"},
 		{Action: "sol.gateway.status", Args: json.RawMessage(`{"unknown":true}`)},
 		{Action: "sol.gateway.set", Args: json.RawMessage(`{"domain":"web.example"}`)},
@@ -82,14 +93,16 @@ func TestGatewayBrowserOwner(t *testing.T) {
 		d := testDaemonAs(t, func(_, _ netip.AddrPort) (bool, error) { return same, nil })
 		host := "localhost:" + strconv.Itoa(d.UIPort())
 		cookie := login(t, d)
-		for _, site := range []string{"same-origin", "cross-site"} {
-			resp := uiReq(t, d, "POST", host, "/admin/v1/actions/call", "http://"+host, cookie, `{"action":"sol.gateway.status","args":{}}`, map[string]string{"Sec-Fetch-Site": site})
-			want := 403
-			if same && site == "same-origin" {
-				want = 200
-			}
-			if resp.StatusCode != want || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-				t.Fatalf("same-user %v, %s: %d %s", same, site, resp.StatusCode, resp.Header.Get("Content-Type"))
+		for _, action := range []string{"sol.gateway.status", "sol.console.overview"} {
+			for _, site := range []string{"same-origin", "cross-site"} {
+				resp := uiReq(t, d, "POST", host, "/admin/v1/actions/call", "http://"+host, cookie, `{"action":"`+action+`","args":{}}`, map[string]string{"Sec-Fetch-Site": site})
+				want := 403
+				if same && site == "same-origin" {
+					want = 200
+				}
+				if resp.StatusCode != want || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+					t.Fatalf("%s same-user %v, %s: %d %s", action, same, site, resp.StatusCode, resp.Header.Get("Content-Type"))
+				}
 			}
 		}
 	}

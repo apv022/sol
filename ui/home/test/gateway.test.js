@@ -25,7 +25,7 @@ function fixture(snapshot = node()) {
       { ...snapshot.routes[0], state: 'verified', detail: 'Grant matched' } : {};
     return new Response(JSON.stringify(result));
   }});
-  const gateway = createGateway({ admin, copy: text => copied.push(text), pageHead: () => '', draw: () => render(page, gateway.view()),
+  const gateway = createGateway({ admin, copy: text => copied.push(text), pageHead: () => 'standalone gateway heading', draw: () => render(page, gateway.view()),
     toast() {}, fail: err => issues.push(err.message),
     dialog(title, content, setup) {
       render(sheet, content);
@@ -55,9 +55,9 @@ test('Gateway grants bind a contact device and an HTTP registration without a ra
   fields.domain.value = domain.toUpperCase();
   fields.prefix.value = '/docs';
   await form.onsubmit({preventDefault() {}});
-  assert.deepEqual(f.calls[1], { action: 'sol.gateway.set', args: { role: 'origin', domain, peer: 'peer', device: 'remote',
+  assert.deepEqual(f.calls[2], { action: 'sol.gateway.set', args: { role: 'origin', domain, peer: 'peer', device: 'remote',
     service: 'site', prefix: '/docs', mode: 'read', confirm: domain } });
-  assert.equal(f.calls.length, 3); // No implicit activation.
+  assert.equal(f.calls.length, 4); // No implicit activation.
 });
 
 test('Gateway listener setup identifies the certificate directory and allows a loopback test', async () => {
@@ -73,7 +73,7 @@ test('Gateway listener setup identifies the certificate directory and allows a l
   fields.listen.value = '127.0.0.1:8443';
   fields.mode.value = 'full';
   await form.onsubmit({preventDefault() {}});
-  assert.deepEqual(f.calls[1].args, { role: 'edge', domain, peer: 'peer', device: 'remote', service: 'docs',
+  assert.deepEqual(f.calls[2].args, { role: 'edge', domain, peer: 'peer', device: 'remote', service: 'docs',
     prefix: '/', mode: 'full', listen: '127.0.0.1:8443', confirm: domain });
 });
 
@@ -169,9 +169,9 @@ test('Private relay digests bind both roles without sending the clipboard creden
     assert.equal(f.calls.length,1);
     fields.digest.value = digest;
     await form.onsubmit({preventDefault() {}});
-    assert.equal(f.calls[1].args.access_hash,digest.slice(7));
-    assert.equal(f.calls[1].args.mode,'nostr-private');
-    assert.equal(f.calls[1].args.prefix,'/relay');
+    assert.equal(f.calls[2].args.access_hash,digest.slice(7));
+    assert.equal(f.calls[2].args.mode,'nostr-private');
+    assert.equal(f.calls[2].args.prefix,'/relay');
     assert.ok(!JSON.stringify(f.calls).includes(token));
   }
 });
@@ -203,4 +203,48 @@ test('Edge relay copies the configured port and exact path separately from the d
   f.click('url');
   f.click('digest');
   assert.deepEqual(f.copied,['wss://' + domain + ':8443/docs','sha256:' + 'f'.repeat(64)]);
+});
+
+test('Embedded gateway summarizes local states and splits origin grants from public edge routes', async () => {
+  const s = node(), f = fixture(s);
+  s.routes = [
+    {...origin, enabled:true, state:'ready', active:3},
+    {...origin, domain:'peer.example.org', enabled:true, state:'offline', detail:'Peer offline'},
+    {...origin, domain:'blocked.example.org', role:'edge', listen:':443', enabled:true, state:'blocked', detail:'Check certificate'},
+    {...origin, domain:'news.example.org', role:'edge', listen:':8443', mode:'nostr-public', state:'paused'},
+  ];
+  await f.gateway.refresh();
+  assert.ok(f.page.textContent.includes('standalone gateway heading'));
+  render(f.page, f.gateway.view({embedded:true}));
+  assert.ok(!f.page.textContent.includes('standalone gateway heading'));
+  assert.deepEqual([...f.page.querySelectorAll('.gw-stat strong')].map(el => el.textContent), ['1','2','1','3']);
+  const grants = f.page.querySelector('.gw-group[data-role=origin]');
+  const edges = f.page.querySelector('.gw-group[data-role=edge]');
+  assert.equal(grants.querySelectorAll('.gw-route').length,2);
+  assert.equal(edges.querySelectorAll('.gw-route').length,2);
+  assert.ok(grants.textContent.includes('Peer offline') && !grants.textContent.includes('wss://'));
+  assert.ok(edges.textContent.includes('Check certificate') && edges.textContent.includes('https://blocked.example.org/docs'));
+  assert.ok(edges.textContent.includes('wss://news.example.org:8443/docs'));
+  f.gateway.click({gateway:'url',domain:'blocked.example.org'});
+  assert.deepEqual(f.copied,['https://blocked.example.org/docs']);
+  assert.ok(f.page.querySelector('a[href="#/console/services"]') && f.page.querySelector('a[href="#/console/routes"]'));
+});
+
+test('Gateway rejects replaced grants on removal and newly rebound service ports on edit', async () => {
+  const s = node(), f = fixture(s);
+  s.routes = [origin];
+  await f.gateway.refresh();
+  f.click('remove');
+  s.routes = [{...origin, mode:'full'}];
+  await f.confirm();
+  assert.ok(f.issues[0].includes('changed'));
+  f.click('edit');
+  s.services[0].port++;
+  await f.sheet.querySelector('form').onsubmit({preventDefault() {}});
+  assert.ok(f.sheet.querySelector('[role=alert]').textContent.includes('Service changed'));
+  assert.ok(f.calls.every(c => c.action === 'sol.gateway.status'));
+  f.click('remove');
+  f.gateway.clear();
+  await f.confirm();
+  assert.ok(f.calls.every(c => c.action === 'sol.gateway.status'));
 });

@@ -271,7 +271,11 @@ func TestAdminEndpoints(t *testing.T) {
 	must(do("POST", "/admin/v1/services", Service{Name: "web", Port: 8080, HTTP: true}, &svc))
 	fail(sol.ErrConflict, do("POST", "/admin/v1/services", Service{Name: "web", Port: 8081}, nil))
 	fail(sol.ErrBadRequest, do("POST", "/admin/v1/services", Service{Name: "Bad Name", Port: 1}, nil))
-	must(do("PATCH", "/admin/v1/services/web", map[string]int{"port": 8082}, &svc))
+	original := svc
+	must(do("PATCH", "/admin/v1/services/web", map[string]any{"port": 8082, "expected": original}, &svc))
+	for _, stale := range []Service{original, {Name: "web", Port: 8082, HTTP: false}, {Name: "web", Port: 8082, HTTP: true, People: []string{"gone"}}} {
+		fail(sol.ErrConflict, do("PATCH", "/admin/v1/services/web", map[string]any{"port": 8083, "expected": stale}, nil))
+	}
 	if svc.Port != 8082 || !svc.HTTP {
 		t.Fatalf("%+v", svc)
 	}

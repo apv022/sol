@@ -96,7 +96,7 @@ export function serviceRow(device, net, s, manage, audience) {
   const link = local ? { address: '127.0.0.1:' + s.port, url: s.http ? 'http://127.0.0.1:' + s.port + '/' : '' } : serviceAddress(net, device, s);
   if (!link) return '';
   const title = html`${s.name} · Port ${s.port} · ${s.http ? 'HTTP' : 'TCP'}`;
-  return html`<div data-item class="wrap solnet-dev"><span class="grow">
+  return html`<div data-item class="wrap solnet-dev" data-console-item="${s.name}" tabindex="-1"><span class="grow">
     <span class="row-title wraps">${link.url ? html`<a rel="noopener noreferrer" target="_blank" href="${link.url}">${title}</a>` : title}</span>
     <span class="row-sub wraps">${device.name} · ${audience || (s.contacts ? 'My devices + contacts' : 'My devices')} · ${local && !net?.enabled ? 'Solnet off' : 'Registered'}</span>
     <span class="row-sub wraps"><code>${link.address}</code></span></span>
@@ -104,6 +104,7 @@ export function serviceRow(device, net, s, manage, audience) {
     ${link.direct ? html`<a class="btn" rel="noopener noreferrer" target="_blank" href="${link.direct}">Open on port ${s.port}</a>` : ''}
     ${link.fallback ? html`<a class="btn" rel="noopener noreferrer" target="_blank" href="${link.fallback}">Open without DNS</a>` : ''}
     ${!link.withoutDNS || link.url ? html`<button type="button" data-copy-solnet="${link.address}">Copy address</button>` : ''}
+    ${manage && local && audience ? html`<button type="button" data-act="edit-service" data-id="${s.name}">Edit</button>` : ''}
     ${manage && !s.contacts ? html`<button type="button" class="danger" data-act="rm-service" data-device="${device.id}" data-id="${s.name}">Stop sharing</button>` : ''}</div>`;
 }
 

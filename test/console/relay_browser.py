@@ -1,7 +1,7 @@
 """Run python3 test/console/relay_browser.py ./bin/sol on Linux.
 Requires Python 3.10+, Python Playwright, Chromium, openssl and websockets 16.
 Use a disposable runner with free loopback ports 38371–38372, 38471–38472,
-38377, 38379. Screenshots remain in a fresh temporary directory.
+38377, 38379. Set SOL_TEST_SCREENS for a screenshot parent directory.
 Tor and I2P clients are simulated at their local Unix socket boundaries.
 """
 import http.client
@@ -14,7 +14,7 @@ root = Path(profile.name)
 if not __debug__:
     raise SystemExit('Run with assertions enabled')
 sol = str(Path(sys.argv[1]).resolve())
-output = Path(tempfile.mkdtemp(prefix='hosting-screens-'))
+output = Path(tempfile.mkdtemp(prefix='relay_browser-', dir=os.getenv('SOL_TEST_SCREENS')))
 print('Screenshots', output)
 os.chdir(output)
 os.umask(0o077)
@@ -118,20 +118,21 @@ def run():
         errors=[]
         for role in addr:
             p=b.new_page(viewport={'width':1100,'height':950} if role=='origin' else {'width':380,'height':860},
-                         permissions=['clipboard-read','clipboard-write'])
+                         color_scheme='light' if role=='origin' else 'dark', permissions=['clipboard-read','clipboard-write'])
             p.on('pageerror',lambda e:errors.append(e))
             p.set_default_timeout(15000)
             windows[role]=p
             p.goto('http://localhost:'+str(addr[role])+'/?local=1#/settings')
-            p.locator('a[href="#/settings/hosting"]').click()
+            p.locator('#side a[href="#/console"]:visible, #tabs a[href="#/console"]:visible').click()
+            p.locator('.console-overview').wait_for()
             if role=='origin':
                 p.locator('[data-act=add-service]').first.click()
                 sh=p.locator('[data-share-form]')
                 sh.locator('[name=name]').fill('archive')
                 sh.locator('[name=port]').fill('38379')
                 sh.locator('[type=submit]').click()
-                p.locator('[data-hosting=onion]').wait_for()
-            p.locator('a[href="#/settings/gateway"]').click()
+                sh.wait_for(state='hidden')
+            p.locator('.console-nav a[href="#/console/gateway"]').click()
             p.locator('[data-gateway='+role+']').click()
             form=p.locator('form.gw-form')
             form.locator('[name=domain]').fill('docs.example.org')
@@ -186,7 +187,7 @@ def run():
         exchange()
         print('PASS edited public WSS supports native subscription')
         p=windows['origin']
-        p.locator('a[href="#/settings/hosting"]').click()
+        p.locator('.console-nav a[href="#/console/routes"]').click()
         for net,host in [('onion','aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dyp3kead.onion'),
                          ('i2p','aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dypq.b32.i2p')]:
             p.locator('[data-hosting='+net+']').click()

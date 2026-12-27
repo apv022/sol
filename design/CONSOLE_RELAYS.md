@@ -8,14 +8,14 @@ These routes are independent of personal Sol contacts, files and identities.
 
 ## Try locally first
 
-Use a separate profile and synthetic data. In **Settings → Hosting** add
+Use a separate profile and synthetic data. In **Console → Services** add
 the relay's HTTP website (for example, `relay` on 7447). Use a dedicated
 127.0.0.1 listener. An unprivileged container may map just this port.
 Anyone able to replace the process at this port can impersonate the relay.
 Never point at an admin/API listener or service that trusts local requests.
 Disable all other publication, including raw public onion and port grants.
 
-* For WSS use **Public Gateway**. Pair a separate Linux VM identity as a
+* For WSS use **Console → Gateway**. Pair a separate Linux VM identity as a
   contact only. Match the service, exact path, domain and Nostr access mode
   on both devices. Install a certificate on the VM. Review each paused grant.
 * For a private WSS route, generate the credential once on the first side.
@@ -53,15 +53,12 @@ sol gateway set --role edge --domain relay.example.test --confirm relay.example.
   --mode nostr-public --listen 127.0.0.1:8443
 ```
 
-For private WSS **instead** generate a 32-byte random credential once in
-owner-only storage. Do not use shell tracing. The following prints only a
-SHA-256 digest of the exact 64 lowercase hex characters, without a newline.
+For private WSS generate a 32-byte credential once in a new private
+directory under a trusted, unsynced parent. Keep the access file private.
+Only its path and the digest appear in the result.
 
 ```sh
-umask 077
-keydir=$(mktemp -d "$HOME/.sol-relay.XXXXXXXX")
-openssl rand -hex 32 | tr -d '\n' > "$keydir/access"
-test "$(wc -c < "$keydir/access")" -eq 64 && sha256sum "$keydir/access"
+sol gateway credential --output "$HOME/.sol-relay-private" --json
 ```
 
 Use `--mode nostr-private --access-hash "$DIGEST"` on **both** grants,

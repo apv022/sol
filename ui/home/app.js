@@ -1,4 +1,4 @@
-// The Sol app: Home, People, Devices, Inbox, Sharing and Settings (design/ADMIN.md). It reads the
+// The Sol app: Home, People, Devices, Inbox, Console and Settings (design/ADMIN.md). It reads the
 // admin API on the same origin and stays current from /admin/v1/events (no polling). Every value
 // from the API reaches the DOM through html`` (escaped). Dialogs live outside the re-rendered
 // screens, so a live update never wipes a form you are typing in.
@@ -8,6 +8,7 @@ import { icons } from '/kit/icons.js';
 import '/kit/qr.js';
 import { solLogo, syncFavicon, watchFavicon } from './brand.js';
 import { refreshPackages, packageRows, shortcutPNG, connectedGrants, deviceKey, hostedShortcuts, resolveShortcut } from '/android.js';
+import { consolePage } from './console.js';
 import { createHosting } from '/hosting.js';
 import { createGateway } from '/gateway.js';
 import { createAdmin, followAdmin } from '/admin.js';
@@ -33,6 +34,7 @@ const freshKeys = new Set();
 // The dashboard waits for this origin's authenticated theme reply before showing art.
 let wallpaperReady = false;
 let route = parseRoute(location.hash);
+let consoleJump; // Keep names and private host addresses out of navigation history.
 
 // Local data first: paint the last snapshot at once, then refresh.
 const CACHE = 'sol-home-cache';
@@ -43,6 +45,7 @@ const saveCache = () => { if (locked) return; try { localStorage.setItem(CACHE, 
 // Signed out: nothing of the person's stays behind in this browser or on the page.
 function lock() {
   locked = true;
+  consoleJump = null;
   gateway.clear();
   hosting.clear();
   window.SolAndroid?.syncHostedShortcuts?.('[]');
@@ -268,12 +271,16 @@ async function removeDevice(dev, force) {
   toast('Removed');
 }
 
-function serviceDialog(target) {
+function serviceDialog(target, old) {
   const dev = target || list(state.devices).find((d) => d.this);
   if (!dev) return;
   const people = dev.this ? list(state.people) : [];
-  const enable = dev.this && !state.status?.solnet?.enabled;
-  dialog('Share a service', html`<form class="form" data-share-form>
+  const enable = !old && dev.this && !state.status?.solnet?.enabled;
+  if (old && (!dev.this || !freshKeys.has('people') || !freshKeys.has('services') || list(old.people).some(id => !people.some(p => p.id === id)))) {
+    toast('Refresh services and contacts before editing.', {kind:'error'});
+    return;
+  }
+  dialog(old ? 'Edit service' : 'Share a service', html`<form class="form" data-share-form>
     <p>From <strong>${dev.name}</strong> · ${dev.this ? 'This device' : 'Paired device'}<span class="row-sub wraps">${list(state.status?.solnet?.devices).find((v) => v.id === dev.id)?.host || ''}</span></p>
     <label>Name<input name="name" placeholder="git" required maxlength="32" pattern="[a-z0-9](?:[a-z0-9\\x2d]{0,30}[a-z0-9])?" autocomplete="off" autocapitalize="none"></label>
     <label>Port on ${dev.name}<input name="port" type="number" min="1" max="65535" required placeholder="3690" inputmode="numeric"></label>
@@ -281,12 +288,36 @@ function serviceDialog(target) {
     <div>My devices (Solnet)<span class="row-sub">Share only a service you trust. Your devices can reach this port on ${dev.name}.</span></div>
     ${people.length ? html`<details><summary>Also share with contacts</summary>${people.map((p) => html`<label class="check"><input type="checkbox" name="p" value="${p.id}"> ${nameOf(p)}</label>`)} </details>` : ''}
     ${enable ? html`<p>Turning on Solnet also makes existing shares available to your devices.</p>` : ''}
-    <div class="dlg-actions"><button type="button" data-no>Cancel</button><button class="primary" type="submit">${enable ? 'Turn on Solnet and share' : 'Share'}</button></div></form>`, (d, close) => {
+    <div class="dlg-actions"><button type="button" data-no>Cancel</button><button class="primary" type="submit">${old ? 'Review changes' : enable ? 'Turn on Solnet and share' : 'Share'}</button></div></form>`, (d, close) => {
     d.querySelector('[data-no]').onclick = close;
-    d.querySelector('form').onsubmit = async (ev) => {
+    const form = d.querySelector('form');
+    if (old) {
+      form.elements.name.value = old.name;
+      form.elements.name.readOnly = true;
+      form.elements.port.value = old.port;
+      form.elements.protocol.value = old.http ? 'http' : 'tcp';
+      for (const box of form.querySelectorAll('[name=p]')) box.checked = list(old.people).includes(box.value);
+      if (list(old.people).length) form.querySelector('details').open = true;
+    }
+    form.onsubmit = async (ev) => {
       ev.preventDefault();
       const f = new FormData(ev.target), btn = ev.target.querySelector('[type="submit"]');
       const s = { name: f.get('name').trim(), port: Number(f.get('port')), http: f.get('protocol') === 'http', people: f.getAll('p') };
+      if (old) {
+        const audience = s.people.map(id => nameOf(people.find(p => p.id === id)));
+        close();
+        confirmDialog({ title: 'Update ' + old.name + '?', action: 'Save changes',
+          text: html`<strong>${dev.name}</strong> · ${old.http ? 'HTTP' : 'TCP'} ${old.port} → ${s.http ? 'HTTP' : 'TCP'} ${s.port}<br>
+            Access after saving · My devices${audience.length ? ' + ' + audience.join(', ') : ' only'}.<br>
+            Removed contacts lose access immediately. Changes can interrupt connections and invalidate existing routes. Review routes before enabling them again.`,
+          run: async () => {
+            if (locked || route.name !== 'console' || route.id !== 'services') return;
+            await admin.updateService(old.name, {expected:old, port:s.port, http:s.http, people:s.people});
+            await refreshShares(dev.id);
+            toast('Service updated');
+          } });
+        return;
+      }
       btn.disabled = true;
       try {
         if (enable) await admin.setSolnet(true);
@@ -330,7 +361,13 @@ function onionDialog() {
       ev.preventDefault();
       const f = new FormData(ev.target);
       const s = { name: f.get('name').trim(), port: Number(f.get('port')), onion_port: Number(f.get('onion_port')) || 0 };
-      close(); await act(async () => { await admin.addOnion(s); await load('onions'); }, 'Hosting; the address appears once Tor publishes it');
+      close();
+      confirmDialog({ title:'Expose port ' + s.port + ' publicly?', action:'Host on Tor',
+        text:'Anyone with the onion address can reach this port directly. Console route limits and private credentials do not apply.',
+        run: async () => {
+          if (locked || route.name !== 'console' || route.id !== 'routes') return;
+          await admin.addOnion(s); await load('onions'); toast('Waiting for Tor to publish the address');
+        } });
     };
   });
 }
@@ -594,16 +631,26 @@ function inboxView() {
 }
 
 function sharingView() {
-  const svcs = list(state.services), tns = list(state.tunnels), onions = list(state.onions);
+  const svcs = list(state.services), tns = list(state.tunnels);
   const who = (id) => { const p = list(state.people).find((x) => x.id === id); return p ? nameOf(p) : id; };
   const local = list(state.devices).find((d) => d.this);
-  return html`<div class="page">${pageHead('Sharing', html`<button type="button" class="primary" data-act="add-service">${ic('plus')}Share a service</button>`, phoneQ.matches ? '#/settings' : '')}
-    <div class="list section"><a data-item data-chevron href="#/devices">Solnet services on my other devices</a><a data-item data-chevron href="#/settings/hosting">Hosting</a></div>
-    <section class="section"><h3 class="group-title">Private Share</h3><p class="group-footer">Encrypted access from this device to your own devices and selected contacts. Sharing here creates no public route or announcement.</p><div class="list">${local && svcs.length ? svcs.map((v) => serviceRow(local, state.status?.solnet, v, true, ['My devices', ...list(v.people).map(who)].join(' + '))) : html`<div data-item class="muted">Nothing shared</div>`}</div></section>
-    <section class="section"><h3 class="group-title">Public on Tor</h3>${onions.length ? html`<div class="list">${onions.map((o) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${o.name}</span><span class="row-sub">Port ${o.port} · ${o.address ? html`<code>${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}</code>` : 'getting its address from Tor…'}</span></span>${o.address ? html`<button type="button" data-act="copy-onion" data-id="${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}">Copy</button>` : ''}<button class="danger" type="button" data-act="rm-onion" data-id="${o.name}">Remove</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">None. Anyone with a public onion's address can reach it, contact or not.</div></div>`}
-      <p class="group-footer"><button type="button" class="tinted" data-act="add-onion">${ic('plus')}Host on Tor</button></p></section>
+  return html`<div>
+    <header class="console-heading"><h2>Shared services</h2><button type="button" class="primary" data-act="add-service">${ic('plus')}Share a service</button></header>
+    <p class="console-note">Private Share gives your devices and selected contacts encrypted access to a local port. It creates no public route.</p>
+    <div class="list section">${local && svcs.length ? svcs.map(v => serviceRow(local, state.status?.solnet, v, true, ['My devices', ...list(v.people).map(who)].join(' + '))) : html`<div data-item class="muted">Nothing shared</div>`}
+      <a data-item data-chevron href="#/devices">${ic('device')}Services on my other devices</a></div>
     <section class="section"><h3 class="group-title">Tunnels I opened</h3>${tns.length ? html`<div class="list">${tns.map((t) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${t.service} from ${who(t.person)}</span><span class="row-sub"><code>127.0.0.1:${t.port}</code> · ${t.state}</span></span>${t.http ? html`<a class="btn tinted" href="http://127.0.0.1:${t.port}/">Open</a>` : ''}<button type="button" data-act="close-tunnel" data-id="${t.id}">Close</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">No tunnels open</div></div>`}
       <p class="group-footer"><button type="button" class="tinted" data-act="open-tunnel">${ic('plus')}Open a service</button></p></section></div>`;
+}
+
+function directOnions() {
+  const onions = list(state.onions);
+  return html`<div class="direct-onions">
+    <header class="console-heading"><h2>Direct public Tor ports</h2></header>
+    <p class="console-note">Anyone with the address can reach the port. These direct connections bypass all managed route controls.</p>
+    <section class="section">${onions.length ? html`<div class="list">${onions.map((o) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${o.name}</span><span class="row-sub">Port ${o.port} · ${o.address ? html`<code>${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}</code>` : 'getting its address from Tor…'}</span></span>${o.address ? html`<button type="button" data-act="copy-onion" data-id="${o.address}${o.onion_port && o.onion_port !== 80 ? ':' + o.onion_port : ''}">Copy</button>` : ''}<button class="danger" type="button" data-act="rm-onion" data-id="${o.name}">Remove</button></div>`)}</div>` : html`<div class="list"><div data-item class="muted">No public ports</div></div>`}
+      <p class="group-footer"><button type="button" class="tinted" data-act="add-onion">${ic('plus')}Host on Tor</button></p></section>
+</div>`;
 }
 
 const ACCENTS = ['#E8A100', '#FF6B4A', '#E0489B', '#8E5CF7', '#0A84FF', '#1FB5A0', '#34C759'];
@@ -613,7 +660,7 @@ const WALLPAPERS = [['dusk', 'Dusk'], ['aurora', 'Aurora'], ['ember', 'Ember'], 
 // Solnet (design/SOLNET.md): this device's opt-in private network with my other devices. User
 // mode: programs reach my devices through the SOCKS5 proxy and `sol nc`; system routing (opt-in,
 // the OS's permission once) adds an interface for only my /48 and a .sol resolver, so every
-// program does. My devices reach only this device's shared services (the Sharing page), never
+// program does. My devices reach only this device's shared services (Console → Services), never
 // anything else.
 let exitBusy = false;
 let routingBusy = false, routingFeedback = '';
@@ -654,7 +701,7 @@ function solnetView(network) {
     ${on ? html`<h3 class="group-title">Services shared from this device</h3><div class="list">${svcs.length
       ? svcs.map((v) => html`<div data-item><span class="row-icon">${ic('link')}</span><span class="grow"><span class="row-title">${v.name}</span><span class="row-sub">Port ${v.port}</span></span></div>`)
       : html`<div data-item class="muted">None. Your other devices reach only the services this device shares (for ssh: a service on port 22).</div>`}</div>
-      <p class="group-footer"><a href="#/sharing">Manage shared services on the Sharing page</a></p>` : ''}
+      <p class="group-footer"><a href="#/console/services">Manage shared services on Console → Services</a></p>` : ''}
     ${on && network.prefix ? html`<p class="group-footer">Your network: <code>${network.prefix}</code>. Each device turns Solnet on for itself.</p>` : ''}</section>`;
 }
 
@@ -711,19 +758,24 @@ async function manualUpdate(id) {
   finally { updateBusy = false; draw(); }
 }
 
-const hosting = createHosting({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy });
-const atHosting = () => !locked && route.name === 'settings' && route.id === 'hosting';
+const hosting = createHosting({ admin, draw, dialog, confirmDialog, toast, fail, copy, section:() => route.id });
 const gateway = createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy });
-const atGateway = () => !locked && route.name === 'settings' && route.id === 'gateway';
+const atHosting = () => !locked && route.name === 'console' && !['gateway','services'].includes(route.id);
+const atGateway = () => !locked && route.name === 'console' && route.id === 'gateway';
 
 function refreshHosting() {
   if (atHosting()) hosting.refresh();
   if (atGateway()) gateway.refresh();
 }
 
+function consoleView() {
+  const content = atGateway() ? gateway.view({embedded:true}) :
+    route.id === 'services' ? sharingView() :
+    route.id === 'routes' ? html`${hosting.view()}${directOnions()}` : hosting.view();
+  return consolePage(route.id, state.status?.me?.device?.name, content);
+}
+
 function settingsView() {
-  if (atHosting()) return hosting.view();
-  if (atGateway()) return gateway.view();
   const s = settings(), st = state.status || {};
   const bk = state.backup || {};
   const grants = packageRows(connectedGrants(list(state.apps)));
@@ -734,13 +786,13 @@ function settingsView() {
   return html`<div class="page">${pageHead('Settings')}
     ${st.upgrade ? html`<section class="section"><h3 class="group-title">Quantum-safe upgrade</h3><div class="list"><div data-item class="wrap"><span class="grow"><span class="row-title wraps">This Sol moved to post-quantum keys</span><span class="row-sub wraps">Your files, notes, tasks, calendars and settings came along${st.upgrade.entries_copied ? ` (${st.upgrade.entries_copied} entries of app data)` : ''}. Still to do: ${list(st.upgrade.redo).join('; ')}.</span></span></div></div></section>` : ''}
     ${finder('Search settings')}
-    ${phoneQ.matches ? html`<div class="list section" data-filter="Devices Sharing pairing network services"><a data-item data-chevron href="#/devices"><span class="row-icon">${ic('device')}</span><span class="grow">Devices</span></a><a data-item data-chevron href="#/sharing"><span class="row-icon">${ic('share')}</span><span class="grow">Sharing</span></a></div>` : ''}
+    ${phoneQ.matches ? html`<div class="list section" data-filter="Devices Sharing pairing network services"><a data-item data-chevron href="#/devices"><span class="row-icon">${ic('device')}</span><span class="grow">Devices</span></a></div>` : ''}
     ${category('account', 'user', 'Account', 'Profile, picture and browser sessions', html`
     ${profileCard(st)}
     <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
     `, 'name avatar photo sign out logout revoke')}
     <a class="category-link" href="#/apps" data-filter="Apps Home installed pinned shortcuts locations default device">${ic('grid')}Apps &amp; Home${ic('chevron')}</a>
-    <a class="category-link" href="#/settings/hosting" data-filter="Hosting Public Gateway HTTPS Nostr WebSocket WSS relay domain website publishing service route ingress Tor onion I2P">${ic('globe')}Hosting${ic('chevron')}</a>
+    <a class="category-link" href="#/console" data-filter="Console Sharing Hosting Public Gateway HTTPS Nostr WebSocket WSS relay domain website publishing service route ingress Tor onion I2P">${ic('storage')}Console${ic('chevron')}</a>
     ${category('updates', 'refresh', 'Updates & about', 'Check for new versions of Sol and apps', html`
     ${updateView()}
     <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>
@@ -1178,12 +1230,12 @@ function appsView() {
   </div>`;
 }
 
-const NAV = [['home', 'Home', 'home', '#/'], ['people', 'People', 'people', '#/people'], ['devices', 'Devices', 'device', '#/devices'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['sharing', 'Sharing', 'share', '#/sharing'], ['settings', 'Settings', 'settings', '#/settings']];
-// Sidebar: Apps group first, then these. Phone tab bar: Home, Apps (a page), People, Inbox, Settings.
-const SIDE = ['people', 'devices', 'inbox', 'sharing', 'settings'];
-const TABS = [['home', 'Home', 'home', '#/'], ['apps', 'Apps', 'grid', '#/apps'], ['people', 'People', 'people', '#/people'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['settings', 'Settings', 'settings', '#/settings']];
+const NAV = [['home', 'Home', 'home', '#/'], ['people', 'People', 'people', '#/people'], ['devices', 'Devices', 'device', '#/devices'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['console', 'Console', 'storage', '#/console'], ['settings', 'Settings', 'settings', '#/settings']];
+// Sidebar: Apps group first, then these. Phone tab bar: Home, Apps, People, Inbox, Console, Settings.
+const SIDE = ['people', 'devices', 'inbox', 'console', 'settings'];
+const TABS = [['home', 'Home', 'home', '#/'], ['apps', 'Apps', 'grid', '#/apps'], ['people', 'People', 'people', '#/people'], ['inbox', 'Inbox', 'inbox', '#/inbox'], ['console', 'Console', 'storage', '#/console'], ['settings', 'Settings', 'settings', '#/settings']];
 const badge = (n, cls) => (n ? html`<span class="${cls}">${n}</span>` : '');
-const current = (name) => (route.name === name || (name === 'settings' && ['devices', 'sharing'].includes(route.name)) ? 'page' : 'false');
+const current = (name) => (route.name === name || (name === 'settings' && route.name === 'devices') ? 'page' : 'false');
 
 // Home can use a dark wallpaper over a light theme. System icon contrast
 // follows each visible surface independently of the phone's theme.
@@ -1229,7 +1281,7 @@ function paint() {
   shell.dataset.route = route.name;
   syncBars();
   const top = main.scrollTop;
-  const views = { home: homeView, people: () => (route.id ? personView(route.id) : peopleView()), apps: appsView, devices: devicesView, inbox: inboxView, sharing: sharingView, settings: settingsView };
+  const views = { home: homeView, people: () => (route.id ? personView(route.id) : peopleView()), apps: appsView, devices: devicesView, inbox: inboxView, console: consoleView, settings: settingsView };
   if (directory && !directory.local) {
     const net = state.status?.solnet;
     const live = net?.enabled && list(net.devices).find((d) => d.id === directory.id && d.online);
@@ -1238,6 +1290,7 @@ function paint() {
   }
   // Live data replaces the DOM. Keep the current search, disclosures and keyboard position.
   const samePage = main.dataset.view === location.hash;
+  const consoleFocus = samePage && route.name === 'console' && main.contains(document.activeElement) ? document.activeElement : null;
   const open = samePage ? Array.from(main.querySelectorAll('details[open][data-category]'), el => el.dataset.category) : [];
   const search = samePage && main.querySelector('[data-find]');
   const focus = samePage && main.contains(document.activeElement) ? document.activeElement : null;
@@ -1262,8 +1315,23 @@ function paint() {
         el.dataset.act === focus.dataset.act && el.dataset.app === focus.dataset.app && el.dataset.device === focus.dataset.device));
     (match || input)?.focus({preventScroll:true});
   }
+  if (consoleFocus && !consoleFocus.matches('summary')) {
+    // A pushed status change must not drop keyboard focus or select a different action.
+    const candidates = main.querySelectorAll('a,button,[data-console-item]');
+    const match = [...candidates].find(el => el.tagName === consoleFocus.tagName &&
+      el.getAttribute('href') === consoleFocus.getAttribute('href') && JSON.stringify(el.dataset) === JSON.stringify(consoleFocus.dataset));
+    match?.focus({preventScroll:true});
+  }
   chrome();
   main.scrollTop = top;
+  if (consoleJump && route.name === 'console') {
+    const row = [...main.querySelectorAll('[data-console-item]')].find(el => el.dataset.consoleItem === consoleJump.name);
+    if (row) {
+      consoleJump = null;
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:'center'});
+    }
+  }
   if (firstPaint && route.name === 'home' && state.apps) { firstPaint = false; document.body.classList.add('first'); setTimeout(() => document.body.classList.remove('first'), 2600); }
   const t = route.name === 'apps' ? 'Apps' : (NAV.find((n) => n[0] === route.name) || NAV[0])[1];
   document.title = route.name === 'home' ? 'Sol' : `${t} · Sol`;
@@ -1294,8 +1362,14 @@ const ACTIONS = {
   'clear-inbox': () => act(() => admin.clearInbox(), 'Cleared'),
   'rm-ext-app': (el) => confirmDialog({ title: `Remove ${el.dataset.name}?`, text: `Grant ${el.dataset.id} will lose access immediately. Other grants and saved data stay in Sol.`, action: 'Remove', run: async () => { await admin.removeApp(el.dataset.id); await load('apps'); toast('Removed');
     requestAnimationFrame(() => document.querySelector('[data-category="access"] summary')?.focus()); } }),
+  'edit-service': el => {
+    if (locked || route.name !== 'console' || route.id !== 'services') return;
+    const old = list(state.services).find(s => s.name === el.dataset.id);
+    if (old) serviceDialog(null, old);
+  },
   'rm-service': stopService,
-  'close-tunnel': (el) => act(() => admin.closeTunnel(el.dataset.id), 'Closed'),
+  'close-tunnel': (el) => confirmDialog({title:'Close this tunnel?', text:'Disconnect clients using this local port. The original service stays available.', action:'Close tunnel',
+    run:async () => { await admin.closeTunnel(el.dataset.id); await load('tunnels'); } }),
   'revoke-agent': (el) => confirmDialog({ title: `Revoke ${el.dataset.id}?`, text: 'Its key stops working right away.', action: 'Revoke', run: async () => { await admin.revokeAgent(el.dataset.id); await load('agents'); toast('Revoked'); } }),
   'revoke-session': (el) => confirmDialog({ title: 'Revoke this browser session?', text: 'This browser will have to sign in again.', action: 'Revoke', run: async () => { await admin.revokeSession(el.dataset.id); await load('status'); } }),
   logout: () => act(async () => { await admin.logout(); lock(); }),
@@ -1353,7 +1427,15 @@ async function setSetting(patch) {
 }
 
 document.addEventListener('click', async (e) => {
+  const jump = e.target.closest('a[data-jump]');
+  if (jump && e.isTrusted && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    consoleJump = {hash:jump.hash, name:jump.dataset.jump};
+  }
   const host = e.target.closest('[data-hosting]');
+  if (host && e.isTrusted && !locked && route.name === 'console' && host.dataset.hosting === 'refresh') {
+    if (route.id === 'services') return Promise.all(['status','services','tunnels','people','devices'].map(load));
+    if (route.id === 'routes') load('onions');
+  }
   if (host && atHosting() && e.isTrusted) return hosting.click(host.dataset);
   const gw = e.target.closest('[data-gateway]');
   if (gw && atGateway() && e.isTrusted) return gateway.click(gw.dataset);
@@ -1536,6 +1618,7 @@ document.addEventListener('click', async (e) => {
     return changePin(t.getAttribute('aria-pressed') === 'true' ? 'unpin' : 'pin', t.dataset.app, t.dataset.device, pinKey());
   if (t.dataset.act === 'app-actions' && e.isTrusted) return appMenu(t);
   if (t.dataset.act === 'open-native') { e.preventDefault(); openNative(t.dataset.id, t.dataset.peer); return; }
+  if (!e.isTrusted && ['add-service','edit-service','rm-service','add-onion','rm-onion','open-tunnel','close-tunnel'].includes(t.dataset.act)) return;
   ACTIONS[t.dataset.act]?.(t);
 });
 document.addEventListener('change', (e) => {
@@ -1582,6 +1665,7 @@ function go() {
   gateway.clear();
   hosting.clear();
   route = parseRoute(location.hash);
+  if (consoleJump?.hash !== location.hash) consoleJump = null;
   refreshHosting();
   const deep = DEEP[route.name + '/' + route.id];
   if (deep) { history.replaceState(null, '', '#/' + route.name); route = parseRoute(location.hash); setTimeout(deep, 0); }
@@ -1599,7 +1683,7 @@ function connect() {
       const host = list(state.devices).find((d) => d.id === data?.device);
       if (host) refreshPairedLauncher(host);
     }
-    if (atHosting() && ['console', 'app', 'gateway', 'session', 'service', 'solnet-services'].includes(type)) hosting.refresh();
+    if (atHosting() && ['console', 'app', 'gateway', 'session', 'service', 'solnet-services', 'onion', 'tunnel', 'person'].includes(type)) hosting.refresh();
     if (atGateway() && ['gateway', 'person', 'session', 'service'].includes(type)) gateway.refresh();
     if (type === 'solnet_exit') load('status');
     if (type === 'session') load('devices');
@@ -1682,7 +1766,7 @@ async function selftest() {
   const out = { screens: {}, errors: [] };
   addEventListener('error', (e) => out.errors.push(String(e.message)));
   for (const r of ['', 'apps', 'people', 'devices', 'sharing', 'inbox', 'settings']) {
-    location.hash = '#/' + r; await settle(r);
+    location.hash = '#/' + r; await settle(parseRoute(location.hash).name);
     const main = $('main');
     if (r === 'apps') {
       const local = list(state.devices).find((d) => d.this);

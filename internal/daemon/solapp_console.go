@@ -19,6 +19,7 @@ func consoleActions() []sol.ActionSpec {
 	confirm := &sol.Schema{Type: "object", Required: []string{"id", "confirm"}, Properties: map[string]*sol.Schema{"id": str, "confirm": str}}
 	return []sol.ActionSpec{
 		{Name: "sol.console.node", Effect: sol.EffectDestructive, Input: &sol.Schema{Type: "object", Required: []string{"app", "operation", "confirm"}, Properties: map[string]*sol.Schema{"app": str, "confirm": str, "operation": choice("start", "stop", "status", "health")}}, Description: "Control an optional app node here. Repeat the app ID in confirm. No sharing or publication."},
+		{Name: "sol.console.overview", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{}}, Description: "Inspect this device's services, app nodes, gateway, overlays, raw onions and tunnels. No probes or changes."},
 		{Name: "sol.console.status", Effect: sol.EffectRead, Input: &sol.Schema{Type: "object", Properties: map[string]*sol.Schema{}}, Description: "Inspect local services, router instructions, route status and recent HTTP outcomes."},
 		{Name: "sol.console.set", Effect: sol.EffectWrite, Input: set, Description: "Stage or edit a paused HTTP route. Repeat id in confirm. Omit address for initial router setup. Set limit in connections and rate in requests per minute."},
 		{Name: "sol.console.check", Effect: sol.EffectRead, Input: id, Description: "Test local TCP reachability without contacting an overlay."},

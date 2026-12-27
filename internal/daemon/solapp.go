@@ -324,13 +324,25 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		}
 	case "sol.devices.list":
 		res = d.Devices()
-	case "sol.console.node", "sol.console.status", "sol.console.set", "sol.console.check", "sol.console.pause", "sol.console.resume", "sol.console.remove", "sol.console.rotate":
+	case "sol.console.overview", "sol.console.node", "sol.console.status", "sol.console.set", "sol.console.check", "sol.console.pause", "sol.console.resume", "sol.console.remove", "sol.console.rotate":
 		for k := range args {
 			if spec.Input.Properties[k] == nil {
 				return nil, true, sol.Errorf("bad_request", "unknown hosting option")
 			}
 		}
-		if c.Action == "sol.console.node" {
+		if c.Action == "sol.console.overview" {
+			// Snapshot each component independently. Never hold the two route locks together.
+			hosting, e := d.consoleAction("status", nil, c.DryRun)
+			if e != nil {
+				return nil, true, e
+			}
+			gateway, e := d.GatewayAction(ctx, "status", GatewayRoute{}, c.DryRun)
+			snapshot := map[string]any{"hosting": hosting, "gateway": gateway, "onions": d.onions.List(), "tunnels": d.ports.Tunnels()}
+			if e != nil {
+				snapshot["gateway_error"] = e.Error()
+			}
+			res = snapshot
+		} else if c.Action == "sol.console.node" {
 			res, err = d.operateNode(ctx, args, c.DryRun)
 		} else {
 			res, err = d.consoleAction(strings.TrimPrefix(c.Action, "sol.console."), args, c.DryRun)

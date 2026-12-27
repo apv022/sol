@@ -9,6 +9,7 @@ import (
 
 const gatewayUsage = `Sol Public Gateway
 
+  sol gateway credential --output NEW_DIRECTORY [--json]  (offline, prints digest and path only)
   sol gateway status [--json]
   sol gateway set --role origin|edge --domain DOMAIN --confirm DOMAIN
       --peer PERSON_ID --device DEVICE_ID --service NAME --prefix / --mode read|full|nostr-public|nostr-private
@@ -34,7 +35,7 @@ Public allows strangers. Private requires the same SHA-256 digest of a random
 Relay authorization remains separate. Ordinary HTTP routes reject upgrades.
 Pause before editing. Remove the origin grant to revoke access at the source.
 
-These local owner commands use sol do sol.gateway.<action> and accept --dir DIR,
+Except for offline credential generation, local owner commands use sol do sol.gateway.<action> and accept --dir DIR,
 --json and --dry-run. Run sol gateway set --help for the daemon's schema.`
 
 func gatewayCmd(args []string) int {
@@ -43,6 +44,8 @@ func gatewayCmd(args []string) int {
 		return cli.ExitOK
 	}
 	switch args[0] {
+	case "credential":
+		return credentialCmd(args[1:], os.Stdout, os.Stderr)
 	case "status", "set", "check", "pause", "resume", "remove":
 		return doCmd(append([]string{"sol.gateway." + args[0]}, args[1:]...))
 	}
@@ -51,7 +54,8 @@ func gatewayCmd(args []string) int {
 }
 
 func consoleCmd(args []string) int {
-	const usage = `sol console status | check --id NAME
+	const usage = `sol console overview [--json]     local services, nodes, gateway, overlays, raw onions and tunnels
+sol console status | check --id NAME
 sol console set --id NAME --network onion|i2p --service WEB --prefix / --mode read|full|nostr --access private|public --confirm NAME [--address HOST] [--limit 8] [--rate 60]
 sol console resume|rotate|remove --id NAME --confirm NAME
 sol console pause --id NAME
@@ -70,7 +74,7 @@ Local owner only. Supports --dir DIR, --json, --dry-run and set --help.`
 		return cli.ExitOK
 	}
 	switch args[0] {
-	case "node", "status", "check", "set", "resume", "pause", "rotate", "remove":
+	case "overview", "node", "status", "check", "set", "resume", "pause", "rotate", "remove":
 		return doCmd(append([]string{"sol.console." + args[0]}, args[1:]...))
 	}
 	fmt.Fprintln(os.Stderr, usage)

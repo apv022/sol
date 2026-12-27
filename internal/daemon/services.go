@@ -353,9 +353,11 @@ func (ps *portShare) AddService(s Service) (Service, error) {
 
 // ServicePatch changes a service; nil fields stay.
 type ServicePatch struct {
-	Port   *int      `json:"port"`
-	HTTP   *bool     `json:"http"`
-	People *[]string `json:"people"`
+	// Expected binds an interactive edit to the reviewed port, protocol and audience.
+	Expected *Service  `json:"expected,omitempty"`
+	Port     *int      `json:"port"`
+	HTTP     *bool     `json:"http"`
+	People   *[]string `json:"people"`
 }
 
 // UpdateService changes a service; people who lose access lose their open streams at once.
@@ -365,6 +367,9 @@ func (ps *portShare) UpdateService(name string, p ServicePatch) (Service, error)
 	ps.mu.Unlock()
 	if !ok {
 		return Service{}, sol.Errorf("not_found", "no service "+name)
+	}
+	if e := p.Expected; e != nil && (old.Name != e.Name || old.Port != e.Port || old.HTTP != e.HTTP || !slices.Equal(old.People, e.People)) {
+		return Service{}, sol.Errorf("conflict", "service changed, review it again before editing")
 	}
 	s := old
 	s.People = slices.Clone(old.People)

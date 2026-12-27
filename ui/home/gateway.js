@@ -13,9 +13,28 @@ const samePolicy = (a, b) => a && b && ['domain', 'enabled', 'role', 'person', '
 const blocked = (busy, op) => busy && !(busy === 'check' && (op === 'pause' || op === 'remove'));
 
 // Only the edge knows the listening port. An origin grant cannot infer an external port.
-function relayURL(r) {
+function edgeURL(r) {
   const port = r.listen?.split(':').pop();
-  return 'wss://' + r.domain + (port && port !== '443' ? ':' + port : '') + r.prefix;
+  return (isRelay(r.mode) ? 'wss://' : 'https://') + r.domain + (port && port !== '443' ? ':' + port : '') + r.prefix;
+}
+
+const routeState = r => r.enabled ? r.state || 'unknown' : 'paused';
+const stateTitle = r => ({ready:'Ready', paused:'Paused', blocked:'Blocked', offline:'Offline'})[routeState(r)] || 'Unknown';
+const endpoint = r => r.role === 'edge' ? edgeURL(r) : r.domain + r.prefix;
+const destination = r => r.role === 'origin' ? r.service + ' · Port ' + r.port : r.service + ' · Listen ' + r.listen;
+
+function summary(routes) {
+  const ready = routes.filter(r => routeState(r) === 'ready').length;
+  const paused = routes.filter(r => !r.enabled).length;
+  const stats = [
+    [ready, 'Ready'],
+    [routes.length - ready - paused, 'Need attention'],
+    [paused, 'Paused'],
+    [routes.reduce((n,r) => n + (r.active || 0), 0), 'Active connections'],
+  ];
+  return html`<div class="gw-stats section" aria-label="Gateway status on this device">
+    ${stats.map(([n,label]) => html`<div class="gw-stat"><strong>${n}</strong><span>${label}</span></div>`)}
+  </div>`;
 }
 
 function routeCard(s, r, pending, check) {
@@ -23,20 +42,21 @@ function routeCard(s, r, pending, check) {
   const busy = pending?.op;
   const peer = peers(s).find(p => p.person === r.person && p.device === r.device);
   const button = (op, label, cls = '') => html`<button type="button" class="${cls}" data-gateway="${op}" data-domain="${r.domain}" ${blocked(busy, op) ? raw('disabled') : ''}>${label}</button>`;
-  return html`<section class="gw-route list section" aria-label="${r.domain}">
+  return html`<section class="gw-route list section" data-console-item="${r.domain}" tabindex="-1" data-state="${routeState(r)}" aria-label="${r.domain}">
     <div data-item class="wrap">
-      <span class="grow"><strong class="row-title wraps">${isRelay(r.mode) && !origin ? relayURL(r) : r.domain + r.prefix}</strong>
-        <span class="row-sub wraps">${origin ? 'Service grant' : 'HTTPS route'} · ${r.service}${origin ? ' · Port ' + r.port : ' · ' + r.listen} · ${access(r.mode)}</span>
+      <span class="grow"><strong class="row-title wraps">${endpoint(r)}</strong>
+        <span class="row-sub wraps">${isRelay(r.mode) ? 'WSS · Exact path' : 'HTTPS · Path prefix'} · ${access(r.mode)}</span>
       </span>
-      <span class="badge ${r.enabled ? 'tint' : ''}">${r.enabled ? r.state || 'Enabled' : 'Paused'}</span>
+      <span class="badge ${routeState(r) === 'ready' ? 'tint' : ''}">${stateTitle(r)}</span>
     </div>
     <div data-item><div class="grow">
-      <span class="row-title wraps">${origin ? 'Gateway' : 'Origin'} · <bdi>${peer?.name || 'Unknown contact'}</bdi></span>
-      <span class="row-sub wraps" role="status">${r.active || 0} active${r.detail ? ' · ' + r.detail : ''}</span>
+      <span class="row-title wraps">${destination(r)} · ${origin ? 'To gateway' : 'From origin'} <bdi>${peer?.name || 'Unknown contact'}</bdi></span>
+      <span class="row-sub wraps" role="status">${r.active || 0} active · ${r.detail || (r.enabled ? 'Check the route before use' : 'No traffic accepted on this device')}</span>
       ${check ? html`<span class="row-sub wraps" role="status">Last check · ${check.state} · ${check.detail}</span>` : ''}
       <details data-category="gw-${r.domain}"><summary>Connection details</summary>
         ${identities(r)}
-        ${isRelay(r.mode) && !origin ? button('url', 'Copy WSS address', 'plain') : ''}
+        <span class="row-sub wraps">${origin ? 'Check tests the local service and contact session.' : 'Check tests the TLS configuration and matching grant.'} Verify public DNS and access separately from another network.</span>
+        ${!origin ? button('url', isRelay(r.mode) ? 'Copy WSS address' : 'Copy HTTPS address', 'plain') : ''}
         ${isRelay(r.mode) ? relayInfo(r.mode === 'nostr-private') : ''}
         ${r.mode === 'nostr-private' ? html`<span class="row-sub wraps">Use this digest on both sides. Pause both routes to replace it.</span>
           <div class="link-line"><code>sha256:${r.access_hash}</code>${button('digest', 'Copy digest', 'plain')}</div>` : ''}
@@ -54,24 +74,32 @@ function routeCard(s, r, pending, check) {
 
 function overview(s, busy) {
   const disabled = busy ? raw('disabled') : '';
-  return html`<div class="list gw-start section">
-    <div data-item><div class="grow">
-      <span class="row-title wraps">Serve a website or Nostr relay through your Linux VM.</span>
-      <span class="row-sub wraps">The VM handles HTTPS and can read traffic. Keep sign-in and permissions on the service.</span>
-    </div></div>
-    <div data-item class="wrap gw-actions">
+  return html`${summary(rows(s.routes))}
+  <div class="list gw-start section">
+    <div data-item class="wrap gw-toolbar gw-actions">
+      <div class="grow">
+        <strong class="row-title wraps">Origin · Service host</strong>
+        <span class="row-sub wraps">Grant one service to a separate gateway identity. ${services(s).length} registered HTTP ${services(s).length === 1 ? 'service' : 'services'}.</span>
+      </div>
       <button type="button" class="tinted" data-gateway="origin" ${disabled}>Grant a service</button>
+    </div>
+    <div data-item class="wrap gw-toolbar gw-actions">
+      <div class="grow">
+        <strong class="row-title wraps">Edge · Public gateway</strong>
+        <span class="row-sub wraps">Match a grant on the Linux VM. The VM terminates TLS and can read requests and credentials.</span>
+      </div>
       ${s.linux ? html`<button type="button" class="tinted" data-gateway="edge" ${disabled}>Add HTTPS route</button>` : html`<span class="row-sub wraps">Add the HTTPS route on Linux.</span>`}
     </div>
   </div>
-  <details class="category" data-category="gw-setup"><summary><sol-icon name="globe"></sol-icon><span class="grow">Setup &amp; safety</span><sol-icon name="chevron"></sol-icon></summary>
+  <details class="category gw-setup" data-category="gw-setup"><summary><sol-icon name="globe"></sol-icon><span class="grow">DNS, certificates &amp; setup</span><sol-icon name="chevron"></sol-icon></summary>
     <div class="category-body">
       <ol>
         <li>Give the VM a separate Sol identity. Add it in <a href="#/people">People</a>. Keep it outside your personal device list.</li>
-        <li>On the origin, register a <a href="#/sharing">Website (HTTP) in Sharing</a>. Leave contact sharing off. Grant one service to the VM.</li>
+        <li>On the origin, register a <a href="#/console/services">Website (HTTP) in Services</a>. Leave contact sharing off. Grant one service to the VM.</li>
         <li>Point your domain’s A or AAAA record at the VM’s public IP and allow the HTTPS port. Put <code>fullchain.pem</code> and <code>privkey.pem</code> in <code>${certPath(s, 'your.domain')}</code> on the VM. Add the matching route with the same service, domain, path and access. For a private Nostr relay, match the token digest too.</li>
         <li>Enable both sides, then check the route and test from another network. Sol changes no DNS records or firewall rules. Pause to edit, or revoke at the origin to cut access.</li>
       </ol>
+      <p>Keep sign-in and permissions on the upstream service. For Tor or I2P without public DNS, use <a href="#/console/routes">overlay routes</a>.</p>
       <strong>This device</strong>${identities(s)}
       <span class="row-sub wraps">In a terminal, run <code>sol gateway status</code>.</span>
     </div>
@@ -83,8 +111,8 @@ function editor(s, role, old, dialog, save) {
   const title = old ? 'Edit ' + old.domain : origin ? 'Grant a service' : 'Add HTTPS route';
   if (!contacts.length || (origin && !websites.length)) {
     const pair = !contacts.length;
-    return dialog(title, html`<p>${pair ? 'First, add the other Sol identity as a contact in People. Use a separate identity for the VM.' : 'Register a local Website (HTTP) in Sharing first. Choose Website (HTTP) and keep contact sharing off.'}</p>
-      <div class="dlg-actions"><a class="btn primary" href="${pair ? '#/people' : '#/sharing'}">${pair ? 'Open People' : 'Open Sharing'}</a></div>`, (d, close) => { d.querySelector('a').onclick = close; });
+    return dialog(title, html`<p>${pair ? 'First, add the other Sol identity as a contact in People. Use a separate identity for the VM.' : 'Register a local Website (HTTP) in Services first. Choose Website (HTTP) and keep contact sharing off.'}</p>
+      <div class="dlg-actions"><a class="btn primary" href="${pair ? '#/people' : '#/console/services'}">${pair ? 'Open People' : 'Open Services'}</a></div>`, (d, close) => { d.querySelector('a').onclick = close; });
   }
   return dialog(title, html`<form class="form gw-form" autocomplete="off">
     <p class="flush muted">${origin ? 'As a manager on this device, allow one gateway to serve this HTTP service.' : 'On the Linux VM, match the grant on the origin. Each domain needs its own certificate.'}</p>
@@ -178,11 +206,12 @@ function editor(s, role, old, dialog, save) {
 }
 
 // Pause and revoke always remain available on a broken or disconnected route.
-export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy }) {
-  let status, error, pending, sheet, check, seq = 0;
+export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy, embedded = false }) {
+  let status, error, pending, sheet, check, seq = 0, epoch = 0;
   const routes = () => rows(status?.routes);
   function clear() {
     seq++;
+    epoch++;
     status = error = pending = check = null;
     sheet?.close();
     sheet = null;
@@ -197,20 +226,32 @@ export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail,
       error = null;
     } catch (err) {
       if (now !== seq) return;
-      check = null;
+      status = check = null;
       error = err.message;
     }
     draw();
   }
-  function view() {
-    const reload = html`<button class="ghost icon-btn" aria-label="Refresh gateway" data-gateway="refresh"><sol-icon name="refresh"></sol-icon></button>`;
-    return html`<div class="page gateway">${pageHead('Public Gateway', reload, '#/settings/hosting')}
+  function group(role, title) {
+    const entries = routes().filter(r => r.role === role);
+    return html`<section class="gw-group" data-role="${role}">
+      <h3 class="group-title">${title} · ${entries.length}</h3>
+      ${entries.length ? entries.map(r => routeCard(status, r, pending, check?.domain === r.domain ? check : null)) :
+        html`<div class="list section"><div data-item class="muted">${role === 'origin' ? 'No services granted from this device' : 'No public listeners on this device'}</div></div>`}
+    </section>`;
+  }
+  function view(opts = {}) {
+    const inline = opts.embedded ?? embedded;
+    const reload = html`<button type="button" class="ghost icon-btn" aria-label="Refresh gateway" data-gateway="refresh"><sol-icon name="refresh"></sol-icon></button>`;
+    return html`<div class="${inline ? '' : 'page '}gateway gw-dashboard">
+      ${inline ? '' :
+        pageHead('Public Gateway', reload, '#/console')}
       ${error ? html`<p role="alert" class="card">${error} Check the local Sol session and refresh.</p>` : ''}
       ${status ? html`
         ${overview(status, pending)}
-        <h3 class="group-title">On this device</h3>
-        ${routes().length ? routes().map(r => routeCard(status, r, pending, check?.domain === r.domain ? check : null))
-          : html`<div class="list"><div data-item class="muted">No routes or grants yet</div></div>`}
+        <div class="gw-groups">
+          ${group('origin', 'Origin grants')}
+          ${group('edge', 'Edge routes')}
+        </div>
       ` : ''}
     </div>`;
   }
@@ -220,12 +261,12 @@ export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail,
     const request = pending = { op, domain };
     draw();
     try {
-      if (op === 'resume') {
+      if (op === 'resume' || op === 'remove') {
         const latest = await admin.gateway('status');
         if (pending !== request) return;
         const current = rows(latest.routes).find(x => x.domain === domain);
         if (!samePolicy(current, route))
-          throw new Error('Route changed. Review the current settings before enabling.');
+          throw new Error('Route changed. Review the current settings before continuing.');
       }
       check = null;
       const result = await admin.gateway(op, { domain });
@@ -242,11 +283,24 @@ export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail,
   function click({ gateway: op, domain }) {
     if (op === 'refresh') return refresh();
     if (!status || blocked(pending?.op, op)) return;
+    const session = epoch;
     const r = routes().find(x => x.domain === domain);
     if (op === 'origin' || (op === 'edge' && status.linux) || (op === 'edit' && r && !r.enabled)) {
-      sheet = editor(status, r?.role || op, r, dialog, async args => {
+      const snapshot = status;
+      sheet = editor(snapshot, r?.role || op, r, dialog, async args => {
+        if (session !== epoch) return;
         if (!r && routes().some(x => x.domain === args.domain)) throw new Error('This domain already has a route. Edit the existing route instead.');
+        const latest = await admin.gateway('status');
+        if (session !== epoch) return;
+        const current = rows(latest.routes).find(x => x.domain === args.domain);
+        if (r ? !samePolicy(current, r) : current) throw new Error('Route changed. Refresh and review the current settings.');
+        if (args.role === 'origin') {
+          const was = services(snapshot).find(x => x.name === args.service);
+          if (!was || !services(latest).some(x => x.name === was.name && x.port === was.port))
+            throw new Error('Service changed. Reopen the editor to review its port.');
+        }
         await admin.gateway('set', args);
+        if (session !== epoch) return;
         check = null;
         toast('Saved paused on this device');
         await refresh();
@@ -254,7 +308,7 @@ export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail,
       return;
     }
     if (!r) return;
-    if (op === 'url' && isRelay(r.mode) && r.role === 'edge') return copy(relayURL(r));
+    if (op === 'url' && r.role === 'edge') return copy(edgeURL(r));
     if (op === 'digest' && r.mode === 'nostr-private') return copy('sha256:' + r.access_hash);
     if (op === 'check' || op === 'pause') return apply(op, r);
     const origin = r.role === 'origin';
@@ -262,15 +316,15 @@ export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail,
       const target = origin ? r.service + ' on port ' + r.port : r.service + ' via ' + r.listen;
       sheet = confirmDialog({
         title: origin ? 'Enable service grant?' : 'Enable HTTPS route?',
-        text: html`<strong>${domain}${r.prefix}</strong> · ${target} · ${access(r.mode)}${identities(r)}<br>${isRelay(r.mode) ? relayNotice(r.mode === 'nostr-private') : 'Anyone can request this path when both sides are enabled.'} The gateway can read requests and credentials. The service must enforce its own permissions.`,
-        action: 'Enable', run: () => apply(op, r),
+        text: html`<strong class="wraps">${endpoint(r)}</strong> · ${target} · ${access(r.mode)}${identities(r)}<br>${isRelay(r.mode) ? relayNotice(r.mode === 'nostr-private') : 'Anyone can request this path when both sides are enabled.'} The gateway can read requests and credentials. The service must enforce its own permissions.`,
+        action: 'Enable', run: () => session === epoch && apply(op, r),
       });
     } else if (op === 'remove') {
       const action = origin ? 'Revoke' : 'Remove';
       sheet = confirmDialog({
         title: action + ' ' + domain + '?', action,
-        text: 'This stops requests and deletes the local ' + (origin ? 'grant' : 'route') + '. Remove the matching configuration on the other device separately.',
-        run: () => apply(op, r),
+        text: html`<strong class="wraps">${endpoint(r)}</strong> · ${destination(r)} · ${access(r.mode)}<br>This stops requests and deletes the local ${origin ? 'grant' : 'route'}. Remove the matching configuration on the other device separately.`,
+        run: () => session === epoch && apply(op, r),
       });
     }
   }

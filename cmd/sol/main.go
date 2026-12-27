@@ -29,7 +29,7 @@
 //	sol network-changed [reason]      redial peers now (OS network callbacks)
 //	sol nearby ad|match|interfaces|report|ble-ad|ble-match|ble-report   the Android shell's Wi-Fi Direct and Bluetooth LE plumbing (JSON)
 //	sol open [--print] [app]          open the Sol app (or one app, e.g. `sol open files`) in the browser, logged in
-//	sol service add|list|remove       share a local port with people (port sharing)
+//	sol service add|edit|list|remove       share a local port with people (port sharing)
 //	sol gateway --help                grant or serve one public HTTPS route
 //	sol tunnel open|list|close        open a contact's service on a local port
 //	sol ssh [user@]person [args]      ssh into a contact through their "ssh" service
@@ -74,6 +74,9 @@ import (
 func main() {
 	// Android has no /etc/resolv.conf; its shell names the DNS servers (internal/sysdns).
 	sysdns.Install()
+	if len(os.Args) > 1 && os.Args[1] == "onion" {
+		os.Exit(onionCmd(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "console" {
 		os.Exit(consoleCmd(os.Args[2:]))
 	}
@@ -91,7 +94,9 @@ func main() {
 
 // doCmd is `sol do`: it takes --dir and --as-agent out of the arguments, connects as the admin
 // or as an agent (--as-agent NAME, or SOL_AGENT_KEY=<key file>), and hands over to cli.Do.
-func doCmd(args []string) int {
+func doCmd(args []string) int { return runActionCmd(args, false) }
+
+func runActionCmd(args []string, localOnly bool) int {
 	dir, agent := daemon.DefaultDir(), ""
 	var rest []string
 	for i := 0; i < len(args); i++ {
@@ -120,7 +125,7 @@ func doCmd(args []string) int {
 	}
 	var c *daemon.Client
 	var err error
-	if parsed, _ := cli.ParseDo(rest); strings.HasPrefix(parsed.Action, "sol.gateway.") || strings.HasPrefix(parsed.Action, "sol.console.") {
+	if parsed, _ := cli.ParseDo(rest); localOnly || strings.HasPrefix(parsed.Action, "sol.gateway.") || strings.HasPrefix(parsed.Action, "sol.console.") {
 		if agent != "" || key != "" || parsed.Person != "" || os.Getenv("SOL_APP_TOKEN") != "" {
 			fmt.Fprintln(os.Stderr, "Hosting requires the local owner on this device.")
 			return cli.ExitUsage
@@ -189,7 +194,9 @@ const usage = `usage: sol <command> [flags]
                                     the Android app's Wi-Fi Direct and Bluetooth LE plumbing (JSON; requests on stdin)
   open [--print] [app]              open the Sol app, or one app (sol open files), in the browser; --print only prints the URL
   service add <name> <port> [--http] [--with PERSON]... | service list | service remove <name>
-  console --help                    operate HTTP services over onion, I2P and public HTTPS
+  service edit <name> [--port N] [--http=true|false] [--with PERSON ... | --clear-people]
+  onion --help                      host a raw public port on Tor (no HTTP policy)
+  console --help                    overview, node controls and HTTP or relay routes on onion and I2P
   gateway --help                    serve one HTTP service over public HTTPS through a separate Sol contact
   tunnel open <person> <service> [--port N] | tunnel list | tunnel close <id>
   ssh [user@]person [ssh args...]   ssh into a contact's device through their shared "ssh" service (they allow it with sol service add ssh 22 --with YOU)
@@ -234,7 +241,9 @@ func run(args []string) error {
 			rest = append([]string{"list"}, rest...)
 		}
 		cmd, rest = cmd+" "+rest[0], rest[1:]
-	case "app", "agent", "theme", "backup", "service", "tunnel", "nearby":
+	case "service", "tunnel":
+		return sharingCmd(cmd, rest)
+	case "app", "agent", "theme", "backup", "nearby":
 		if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
 			return errors.New(usage)
 		}
@@ -378,10 +387,6 @@ func run(args []string) error {
 	buddy := fs.Bool("buddy", false, "people set: every transport (the default for a contact)")
 	noBrowser := fs.Bool("print", false, "open: only print the login URL")
 	confirmName := fs.String("confirm", "", "reset: your name, to confirm removing Sol from this device")
-	svcHTTP := fs.Bool("http", false, "service add: it is a web service (contacts can open it in the browser)")
-	var people list
-	fs.Var(&people, "with", "service add: a person (ID or petname) to share with; repeatable")
-	port := fs.Int("port", 0, "tunnel open: the local port (default: the first free from 9000)")
 	var scopes list
 	fs.Var(&scopes, "scope", "agent new: an action pattern the agent may run (files.*, notes.read, *); repeatable")
 	person := fs.String("person", "", "agent new: limit the agent to this person's apps (an ID, or self)")
@@ -782,8 +787,6 @@ func run(args []string) error {
 		return sshCmd(ctx, c, fs.Args())
 	case "nc":
 		return ncCmd(ctx, c, fs.Args())
-	case "service add", "service list", "service remove", "tunnel open", "tunnel list", "tunnel close":
-		return portCmd(ctx, c, cmd, fs.Args(), *asJSON, *svcHTTP, people, *port)
 	case "transports list", "transports enable", "transports disable":
 		return transportsCmd(ctx, c, cmd, fs.Args(), *asJSON)
 	case "nearby ad", "nearby match", "nearby interfaces", "nearby report", "nearby ble-ad", "nearby ble-match", "nearby ble-report":
@@ -1029,8 +1032,7 @@ func portCmd(ctx context.Context, c *daemon.Client, cmd string, args []string, a
 		if err := c.Do(ctx, "POST", "/admin/v1/services", daemon.Service{Name: args[0], Port: p, HTTP: httpSvc, People: ids}, &s); err != nil {
 			return err
 		}
-		fmt.Printf("Sharing 127.0.0.1:%d as %s with %d people.\n", s.Port, s.Name, len(s.People))
-		return nil
+		return serviceReceipt(s, asJSON)
 	case "service list":
 		var ss []daemon.Service
 		if err := c.Do(ctx, "GET", "/admin/v1/services", nil, &ss); err != nil {
@@ -1051,6 +1053,9 @@ func portCmd(ctx context.Context, c *daemon.Client, cmd string, args []string, a
 		}
 		if err := c.Do(ctx, "DELETE", "/admin/v1/services/"+url.PathEscape(args[0]), nil, nil); err != nil {
 			return err
+		}
+		if asJSON {
+			return printJSON(map[string]string{"removed": args[0]})
 		}
 		fmt.Println("Stopped sharing", args[0])
 		return nil
@@ -1090,6 +1095,9 @@ func portCmd(ctx context.Context, c *daemon.Client, cmd string, args []string, a
 		}
 		if err := c.Do(ctx, "DELETE", "/admin/v1/tunnels/"+url.PathEscape(args[0]), nil, nil); err != nil {
 			return err
+		}
+		if asJSON {
+			return printJSON(map[string]string{"closed": args[0]})
 		}
 		fmt.Println("Closed", args[0])
 		return nil

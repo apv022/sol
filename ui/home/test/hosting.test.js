@@ -1,9 +1,11 @@
 import { test, assert } from '../../kit/testing.js';
 import { render } from '/sol.js';
 import { createAdmin } from '../admin.js';
+import { parseRoute } from '../util.js';
+import { consolePage, overview } from '../console.js';
 import { createHosting } from '../hosting.js';
 
-function fixture() {
+function fixture(tab = 'routes') {
   const page = document.createElement('main'), sheet = document.createElement('section');
   const calls = [], issues = [];
   const state = { supported:true, routes:[], hints:[{app:'post', service:'hidden', description:'<img src=x>'}],
@@ -15,7 +17,7 @@ function fixture() {
     const { action, args } = JSON.parse(init.body);
     assert.equal(url, '/admin/v1/actions/call');
     assert.equal(init.credentials, 'same-origin');
-    if (action === 'sol.gateway.status') return Response.json(gateway);
+    if (action === 'sol.console.overview') return Response.json({hosting:state, gateway});
     if (action === 'sol.console.status') return Response.json(state);
     calls.push({action,args});
     if (action === 'sol.console.node') {
@@ -34,7 +36,7 @@ function fixture() {
     if (action === 'sol.console.pause') r.enabled = false;
     return Response.json({});
   }});
-  const ui = createHosting({admin, pageHead: () => '', draw: () => render(page,ui.view()),
+  const ui = createHosting({admin, section: () => tab, draw: () => render(page,ui.view()),
     toast() {}, fail: e => issues.push(e.message),
     dialog(title, body, build) {
       render(sheet, body);
@@ -56,16 +58,17 @@ function fixture() {
     f.elements.address.value = address;
     return f;
   }
-  return {page, sheet, state, calls, issues, click, form, ui, confirm: () => confirm()};
+  return {page, sheet, state, calls, issues, click, form, ui, navigate(id) { tab = id; ui.clear(); return ui.refresh(); }, confirm: () => confirm()};
 }
 const submit = f => f.onsubmit({preventDefault() {}});
 
 test('Hosting lists gateway scopes and two independent routes without authorizing app hints or TCP', async () => {
-  const f = fixture();
+  const f = fixture(null);
   await f.ui.refresh();
   assert.ok(f.page.textContent.includes('Grant to gateway') && f.page.textContent.includes('HTTPS to origin'));
   assert.ok(!f.page.querySelector('img'));
   for (const label of ['Private Share', 'Host', 'Publish', 'Unavailable here', 'Nostr']) assert.ok(f.page.textContent.includes(label));
+  await f.navigate('routes');
   await submit(f.form('onion','one'));
   assert.deepEqual(f.calls, [{action:'sol.console.set',args:{id:'one',confirm:'one',address:'',service:'site',
     mode:'read',access:'private',network:'onion',prefix:'/',limit:8,rate:60}}]);
@@ -78,7 +81,10 @@ test('Hosting lists gateway scopes and two independent routes without authorizin
   const second = f.form('i2p','two','demo.b32.i2p');
   second.elements.access.value = 'public';
   await submit(second);
+  await f.navigate(null);
   assert.ok(f.page.textContent.includes('3 routes'));
+  assert.ok(!f.page.textContent.includes('/test/key'));
+  await f.navigate('routes');
   assert.equal(f.page.querySelectorAll('[data-hosting=rotate]').length,1);
   f.click('rotate','one');
   await f.confirm();
@@ -120,7 +126,7 @@ test('Hosting rejects stale activation and port changes and drops sensitive stat
 });
 
 test('App node control requires explicit confirmation, checks version, and never registers a website', async () => {
-  const f = fixture();
+  const f = fixture('nodes');
   const hint = {app:'relay',version:'2.1.0',service:'inbox',description:'Local test',
     node:{port:8084,capacity:25,storage_bytes:10000,bandwidth_bytes_per_second:512,identity_volume:'keys',data_volume:'data'}};
   const click = op => f.ui.click({hosting:'node', app:'relay', op});
@@ -169,4 +175,31 @@ test('Overlay Nostr mode preserves private default and explicitly warns about pu
     assert.ok(f.sheet.textContent.includes('NIP-42'));
     await f.confirm();
   }
+});
+
+
+test('Console navigation keeps existing bookmarks and cannot open controls from hash parameters', () => {
+  const main = document.createElement('main');
+  for (const [hash,id] of [['sharing','services'],['services','services'],['settings/services','services'],
+    ['settings/hosting',null],['settings/gateway','gateway'],['console/nodes','nodes'],['console/routes','routes'],
+    ['console/resume/relay',null],['console',null]]) {
+    const route = parseRoute('#/' + hash);
+    assert.deepEqual(route, {name:'console',id});
+    render(main,consolePage(id,'<img>', ''));
+    assert.equal(main.querySelectorAll('[aria-current=page]').length,1);
+    assert.equal(main.querySelector('[aria-current=page]').getAttribute('href'), '#/console' + (id ? '/' + id : ''));
+    assert.ok(!main.querySelector('img'));
+  }
+});
+
+test('Overview reports partial status, never renders access files, and separates direct publication', () => {
+  const main = document.createElement('main');
+  render(main,overview({hosting:{supported:false,issue:'Host required',routes:[{id:'example',network:'i2p',access:'private',mode:'nostr',enabled:true,
+    state:'blocked',active:3,token_file:'sensitive',instructions:'secret'}]},
+    gateway_error:'<img>',onions:[{name:'raw'}]}));
+  assert.ok(main.textContent.includes('Host required'));
+  assert.ok(main.textContent.includes('Gateway unavailable') && main.textContent.includes('direct public Tor'));
+  assert.ok(main.textContent.includes('Token required') && main.textContent.includes('3 active connections'));
+  assert.ok(!main.querySelector('img') && !/sensitive|secret/.test(main.textContent));
+  assert.ok(!main.querySelector('[data-hosting=resume],[data-gateway=resume]'));
 });

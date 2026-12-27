@@ -2,7 +2,9 @@
 
 ## Sol Console branch
 
-- [x] Separate Private Share, Host and Publish in Settings → Hosting. Manage multiple scoped HTTP routes per registered service. Reuse the contact-only HTTPS edge and add local Tor v3 and i2pd router handoffs, private route credentials, limits and revocation. See [operations](design/CONSOLE.md).
+- [x] Put Console in the sidebar and phone tabs. Consolidate service management, routes and app nodes, preserve old links and verify [terminal equivalents](design/CONSOLE_CLI.md) in paired disposable profiles.
+
+- [x] Separate Private Share, Host and Publish in Console. Manage multiple scoped HTTP routes per registered service. Reuse the contact-only HTTPS edge and add local Tor v3 and i2pd router handoffs, private route credentials, limits and revocation. See [operations](design/CONSOLE.md).
 - [x] Offer optional [SDK node hooks](design/CONSOLE_NODES.md) and owner-only controls alongside independent HTTP services. Exercise a disposable application across an upgrade and verify no implicit route.
 - [x] Record the [interoperability decision](design/CONSOLE_DECISIONS.md) and exercise an approved Nostr event only in an isolated signer and relay fixture.
 - [x] Add opt-in [relay routes](design/CONSOLE_RELAYS.md). Check both grants, signed NIP-01 round trips, NIP-11, NIP-42, private Tor circuits, credential failures, lifecycle and revocation. Keep HTTP modes unchanged.

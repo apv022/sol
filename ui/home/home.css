@@ -390,3 +390,91 @@ body { --label-2: color-mix(in srgb, var(--label) 72%, var(--surface)); }
 .host-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .host-limits input { width: 100%; min-width: 0; }
 .hosting .link-line code { white-space: normal; overflow-wrap: anywhere; }
+
+/* Console. The shell owns safe areas, browser history and scroll. */
+.page.console { max-width: 64rem; }
+.console .page-head { margin-bottom: var(--space-2); }
+.console-host, .console-note, .console-heading a, .console-alert, .console-nav, .console-state, .gw-stats, .console-stat { font-size: var(--fs-subhead); }
+.console-host, .console-heading, .console-actions, .console-alert, .gw-toolbar, .console-nav, .console-state {
+  display: flex; align-items: center; gap: var(--space-2);
+}
+.console-host { margin-left: auto; min-width: 0; }
+.console-host bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.console-host sol-icon, .console-alert sol-icon, .console-stat sol-icon { color: var(--tint-text); flex: none; }
+.console-nav { flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-5); border-bottom: 1px solid var(--separator); }
+.console-nav a, .console-heading a {
+  min-height: var(--target); display: inline-flex; align-items: center; text-decoration: none; font-weight: 550;
+}
+.console-nav a {
+  justify-content: center; color: inherit; padding: var(--space-1) var(--space-3);
+  border-bottom: 3px solid transparent; border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+.console-nav [aria-current=page] { border-color: var(--tint); background: var(--tint-subtle); font-weight: 650; }
+.console-stats, .gw-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--space-2); margin-bottom: var(--space-4); }
+.console-stat, .gw-stat {
+  min-width: 0; background: var(--surface); color: inherit; text-decoration: none;
+  padding: var(--space-4); border-radius: var(--radius-group); box-shadow: var(--shadow-1);
+}
+.console-stat { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2); align-items: center; }
+.console-stat strong, .gw-stat strong {
+  display: block; grid-column: 1/-1; font-size: var(--fs-title-1);
+  line-height: var(--lh-title-1); font-weight: 630; font-variant-numeric: tabular-nums;
+}
+.console [data-console-item]:focus { outline: 2px solid var(--tint); outline-offset: -2px; }
+.console-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-4); }
+.console-heading { justify-content: space-between; flex-wrap: wrap; min-height: var(--target); margin-bottom: var(--space-1); }
+.console-heading h2 { margin: 0; font-weight: 630; letter-spacing: var(--tr-title-2); font-size: var(--fs-title-2); }
+.console-actions { flex-wrap: wrap; margin-bottom: var(--space-4); }
+.console-note { margin: 0 0 var(--space-4); }
+.console-heading .console-note { margin: 0; }
+.console .row-sub, .console .group-footer, .console .muted, .console-note, .console-host {
+  color: color-mix(in srgb, var(--label) 72%, var(--surface));
+}
+.console-overview .list > [data-item] { padding-block: var(--space-3); }
+.console-overview [data-item] .grow { flex: 1 1 8rem; min-width: 0; }
+.console-overview .row-title { font-weight: 570; }
+.console-state { flex: none; font-size: var(--fs-footnote); font-weight: 540; }
+.console-state:not([data-state=""]) { text-transform: capitalize; }
+.console-state:not([data-state=""])::before { content: ''; background: var(--label-3); width: 8px; height: 8px; border-radius: 50%; }
+.console-state:is([data-state=ready],[data-state=listening])::before { background: var(--green); }
+.console-state:is([data-state=offline],[data-state=blocked],[data-state=setup])::before { background: var(--orange); }
+.console-alert { margin-block: var(--space-2); color: inherit; }
+.console .gw-toolbar { margin-bottom: var(--space-2); }
+.console .list .gw-toolbar { margin: 0; }
+.gw-group { margin-top: var(--space-5); }
+.gw-route:is([data-state=blocked],[data-state=offline]) .badge { background: var(--red-subtle); }
+.gw-route:is([data-state=ready],[data-state=listening]) .badge { background: var(--green-subtle); color: var(--label); }
+.console .gw-setup ol { padding-inline-start: var(--space-5); }
+.console .gw-setup li { margin-bottom: var(--space-2); }
+.console .solnet-dev .grow { flex: 1 1 15rem; }
+.console .gw-actions { gap: var(--space-2); }
+@media (hover: hover) {
+  .console-nav a:hover, .console-stat:hover, .console-overview .list > a[data-item]:hover { background: var(--surface-hover); }
+  .console-heading a:hover { text-decoration: underline; }
+}
+@media (max-width: 1030px) {
+  .console-stats, .gw-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .console-columns { display: block; }
+  .console-stat { grid-template-columns: auto 1fr auto; }
+  .console-stat strong { grid-column: auto; }
+}
+@media (max-width: 760px), (min-width: 761px) and (max-width: 900px) {
+  .page.console { padding: var(--space-4) var(--space-3) var(--space-6); }
+  .console-nav { margin-bottom: var(--space-3); gap: 0; }
+  .console-nav a { padding-inline: var(--space-2); min-height: 48px; flex: auto; font-size: var(--fs-footnote); }
+  .console-stat, .gw-stat { padding: var(--space-3); }
+  .console-stat { grid-template-columns: 1fr auto; }
+  .console-stat sol-icon { display: none; }
+  .console-stat strong, .gw-stat strong { font-size: var(--fs-title-2); }
+  .console .solnet-dev .grow { flex-basis: 100%; }
+  .console > .page-head { flex-wrap: nowrap; gap: var(--space-1); }
+  .console-host { font-size: var(--fs-footnote); }
+  .console-heading { gap: var(--space-1); margin-bottom: var(--space-2); }
+}
+@media (max-width: 430px) {
+  .console-nav a { padding-inline: var(--space-1); }
+  .console-stat { font-size: var(--fs-footnote); padding: var(--space-2) var(--space-3); gap: var(--space-1); }
+}
+@media (forced-colors: active) {
+  .console-nav [aria-current=page], .console-stat { outline: 1px solid Highlight; outline-offset: -2px; }
+}

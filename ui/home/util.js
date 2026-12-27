@@ -96,7 +96,11 @@ export function appIconSpec(app, glyphs = null) {
 /** Parses the route from a location hash: "#/people/bob" -> {name: 'people', id: 'bob'}. */
 export function parseRoute(hash) {
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
-  const name = ['apps', 'people', 'devices', 'inbox', 'sharing', 'settings'].includes(parts[0]) ? parts[0] : 'home';
+  // Preserve old bookmarks and Android history without a second redirect entry.
+  if (['services','sharing'].includes(parts[0])) return {name:'console', id:'services'};
+  if (parts[0] === 'settings' && ['gateway','hosting','services'].includes(parts[1])) return {name:'console', id:parts[1] === 'hosting' ? null : parts[1]};
+  if (parts[0] === 'console') return {name:'console', id:['services','nodes','gateway','routes'].includes(parts[1]) ? parts[1] : null};
+  const name = ['apps', 'people', 'devices', 'inbox', 'settings'].includes(parts[0]) ? parts[0] : 'home';
   return { name, id: name === 'home' ? null : parts[1] || null };
 }
 

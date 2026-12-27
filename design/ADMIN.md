@@ -267,8 +267,8 @@ Hosting a channel (the developer's node; `sol channel …`). The channel key sta
 
 Per design/UI.md: a plain sidebar app, not a desktop OS.
 
-- **Layout:** a sidebar (the logo, the installed apps, then People, Devices, Inbox, Sharing,
-  Settings) on desktop; a tab bar (Home, Apps, People, Inbox, Settings) on phones. Every app's
+- **Layout:** a sidebar (the logo, the installed apps, then People, Devices, Inbox, Console,
+  Settings) on desktop; a tab bar (Home, Apps, People, Inbox, Console, Settings) on phones. Every app's
   shell gets a way back (Home and the other apps) from `GET /_sol/nav` (API.md §10).
 - **Home:** the wallpaper, a greeting and the date, widgets (people online, my devices, the
   Sol folder's size and the device's free space), the apps, and the Inbox preview. Tapping an
@@ -286,7 +286,12 @@ Per design/UI.md: a plain sidebar app, not a desktop OS.
 - **Devices:** my devices; **Add my device** shows a join QR code ("Scan with your phone's
   camera"), rename, mark as anchor, remove.
 - **Inbox:** notices and approvals with Approve / Deny.
-- **Sharing:** services I share (port sharing) and tunnels I opened; add a service.
+- **[Console](CONSOLE.md)** manages shared services, tunnels, app nodes and
+  independent, explicitly authorized hosting routes. The local owner action
+  `sol.console.overview` reads snapshots without opening any connections.
+  Service edits submit `expected` to `PATCH services/{name}` with the reviewed
+  name, port, HTTP flag and person IDs. A mismatch returns a conflict. Older
+  clients may omit this field.
 - **Settings:** a profile card at the top (my picture or letter, my name, **Change name**,
   **Change picture**, **Remove picture**; ADMIN.md §Profile), appearance (theme, accent, density, corners, glass, font, wallpaper), **Notifications** (Desktop notifications on/off; hidden where unsupported), backup words
   (show once, confirm), agents (list, revoke, **New agent key**: name, scopes picked from the installed apps' actions, expiry; the key is shown once with Copy and the exact `sol do` commands), browser sessions, advanced (endpoints,

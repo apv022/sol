@@ -37,7 +37,7 @@ sol gateway status --json
 
 ## Approve on both ends
 
-In **Settings → Public Gateway** on each machine, check the contact and device. At home choose **Grant a service** (register HTTP in Sharing first). On the VM choose **Add HTTPS route**. Use the same domain, service name, path and mode. Review, confirm by typing the domain, then choose Enable at home and on the VM. **Check** verifies the current route. The page also shows active requests and supports pause, edit and removal. Keep the VM UI loopback-only. The equivalent CLI uses the opposite contact's person and device IDs from status. Run `sol gateway set --help` for schema or add `--dry-run` for a preview.
+In **Console → Gateway** on each machine, check the contact and device. At home choose **Grant a service** (register HTTP under Console → Services first). On the VM choose **Add HTTPS route**. Use the same domain, service name, path and mode. Review, confirm by typing the domain, then choose Enable at home and on the VM. **Check** verifies the current route. The page also shows active requests and supports pause, edit and removal. Keep the VM UI loopback-only. The equivalent CLI uses the opposite contact's person and device IDs from status. Run `sol gateway set --help` for schema or add `--dry-run` for a preview.
 
 ```sh
 # home

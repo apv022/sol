@@ -1,19 +1,47 @@
 # Hosting on your own computer
 
-Open **Settings → Hosting** on the host as the local owner, or run
-`sol console --help`. Hosting is a role of this device. A laptop can still
+Open **Console** in the sidebar or phone tab bar on the host as the local
+owner. Run `sol console overview --json` for the same snapshot and see
+the [CLI reference](CONSOLE_CLI.md) for every control. Hosting is a role of this device. A laptop can still
 be a personal client. Neither storage size nor installing an app makes it a node.
 
 | Intent | Decision | Who gets access |
 | --- | --- | --- |
-| Private Share | In Home or People, grant a contact access to a specific object or service. | The selected Sol identity, over authenticated private transport. |
+| Private Share | In an app or People, grant access to an object. In Console → Services, share a port. | The selected Sol identity, over authenticated private transport. |
 | Host | Register a dedicated HTTP endpoint and enable each reviewed route independently. | The route's audience, subject to the app's own authorization. |
-| Publish | In a supporting app, review the exact event, signing identity, audience, relays and media source. | A relay may retain and redistribute the event. This is unavailable in Hosting. |
+| Publish | In a supporting app, review the exact event, signing identity, audience, relays and media source. | A relay may retain and redistribute the event. This is unavailable in Console. |
 
 An address anyone can open is distinct from announcing content. Creating a
 route does not send an event. Never include private links, contact lists,
 Sol IDs or credentials in a public event. Private relays alone do not encrypt
 content end to end. See [decisions and interoperability](CONSOLE_DECISIONS.md).
+
+## Find a service or route
+
+**Overview** shows this device only. Select a route to jump to its controls.
+Ready and listening describe local state. Refresh to sample connection
+counts. Verify reachability from a separate client. Service and grant
+changes arrive through Sol events. The screen never polls an app for health
+or sends a probe just because the dashboard is open.
+
+- **Services** lists device and contact access and your local tunnels.
+  Choose **Edit** to review and confirm a new port, protocol or recipient
+  list. If the original registration has changed, reopen it. A changed
+  registration can revoke route bindings. Review or recreate grants before
+  enabling them again. Keep personal files and contact sharing in their apps.
+- **Nodes** offers status, health and start/stop only for apps declaring
+  those operations. Check status before trying to start or stop a node.
+- **Gateway** separates the service host's grant from the VM's public
+  HTTPS or WebSocket listener. Open setup for certificate and DNS steps.
+- **Tor & I2P** manages scoped router handoffs, including rate limits and
+  recent request times and response codes. A direct public Tor port is a
+  separate choice that bypasses all managed route rules.
+
+Existing links to `#/sharing`, `#/services`, `#/settings/hosting` and
+`#/settings/gateway` open Services, Services, Overview and Gateway
+respectively. No profile migration is required. Returning to the previous
+Console build restores the prior navigation. Revoke any unwanted grants
+before rolling back because navigation changes do not turn off listeners.
 
 ## Prepare the service
 
@@ -140,7 +168,7 @@ move to another registration. Removing and recreating a registration
 invalidates its routes. Use a new identity for a different service to avoid
 browser credential reuse. Stop and remove router mappings separately. Legacy
 raw public onions remain independent and bypass these controls. Review them
-in Sharing. Revoke every grant and unregister the port before stopping a node.
+in **Console → Tor & I2P → Direct public Tor ports**. Revoke every grant and unregister the port before stopping a node.
 
 Enabled routes resume on clean restart if still valid. Keep a protected
 backup of the private profile including service revisions, console.json,
@@ -161,6 +189,8 @@ Run from the checkout with disposable local profiles and no production keys.
 make check
 make browser-test
 make build
+python3 test/console/parity.py ./bin/sol
+python3 test/console/relay_browser.py ./bin/sol
 python3 test/console/cli.py ./bin/sol
 python3 test/console/browser.py ./bin/sol
 python3 test/gateway/cli.py ./bin/sol

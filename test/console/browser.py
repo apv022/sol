@@ -1,7 +1,7 @@
 """Run python3 test/console/browser.py ./bin/sol [node-fixture-dir] on Linux.
 Requires Python 3.10+, Python Playwright, Chromium, openssl and curl.
 Use a disposable runner with free loopback ports 37371–37372, 37471–37472,
-37377, 37379 and 39293. Screenshots remain in a fresh temporary directory.
+37377, 37379 and 39293. Set SOL_TEST_SCREENS for a screenshot parent directory.
 Tor and I2P clients are simulated at their local Unix socket boundaries.
 """
 import http.client
@@ -16,7 +16,7 @@ if not __debug__:
     raise SystemExit('Run with assertions enabled')
 sol = str(Path(sys.argv[1]).resolve())
 fixture = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path(__file__).resolve().with_name('node')
-output = Path(tempfile.mkdtemp(prefix='hosting-screens-'))
+output = Path(tempfile.mkdtemp(prefix='browser-', dir=os.getenv('SOL_TEST_SCREENS')))
 print('Screenshots', output)
 os.chdir(output)
 os.umask(0o077)
@@ -70,7 +70,9 @@ def run():
     (root / 'html').mkdir(exist_ok=True)
     (root / 'html' / 'index.html').write_text('synthetic manual')
     svc = http.server.ThreadingHTTPServer(('127.0.0.1', 37379), lambda *args: http.server.SimpleHTTPRequestHandler(*args, directory=str(root / 'html')))
-    threading.Thread(target=svc.serve_forever, daemon=True).start()
+    draft = http.server.ThreadingHTTPServer(('127.0.0.1', 0), svc.RequestHandlerClass)
+    for server in (draft, svc):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=shutil.which('chromium'), headless=True, args=['--no-sandbox', '--disable-background-networking', '--no-proxy-server'])
         windows = {}
@@ -80,9 +82,10 @@ def run():
             p.on('pageerror', lambda e: errors.append(e))
             windows[role] = p
             p.goto('http://localhost:' + str(addr[role]) + '/?local=1#/settings')
-            p.locator('a[href="#/settings/hosting"]').click()
+            p.locator('#side a[href="#/console"]:visible, #tabs a[href="#/console"]:visible').click()
+            p.locator('.console-overview').wait_for()
             if role == 'origin':
-                p.get_by_text('Publish', exact=True).wait_for()
+                p.locator('.console-nav a[href="#/console/nodes"]').click()
 
                 def node(op):
                     p.locator('[data-hosting=node][data-app=gallery][data-op=' + op + ']').click()
@@ -102,16 +105,41 @@ def run():
                 p.get_by_text('Stopped', exact=True).wait_for()
                 assert not status(role)['services']
                 print('PASS app node status/start/health/HTTP/stop without sharing')
+                p.locator('.console-nav a[href="#/console/services"]').click()
                 p.locator('[data-act=add-service]').first.click()
                 sh = p.locator('[data-share-form]')
                 sh.locator('[name=name]').fill('manual')
-                sh.locator('[name=port]').fill('37379')
+                sh.locator('[name=port]').fill(str(draft.server_port))
                 sh.locator('[type=submit]').click()
                 sh.wait_for(state='hidden')
                 assert status(role)['services'][0]['name'] == 'manual'
-                p.locator('[data-hosting=onion]').wait_for()
+                p.locator('[data-act=rm-service][data-id=manual]').wait_for()
+                assert not p.locator('[data-act=add-onion]').count()
+                edit = p.locator('[data-act=edit-service]')
+                for cancel in (True, False):
+                    edit.click()
+                    assert sh.locator('[name=name]').is_editable() is False
+                    assert sh.locator('[name=port]').input_value() == str(draft.server_port)
+                    sh.locator('[name=port]').fill('37379')
+                    p.screenshot(path='edit-service.png')
+                    sh.locator('[type=submit]').click()
+                    p.locator('[data-yes]').wait_for()
+                    p.locator('sol-dialog:has([data-yes]) [data-no]' if cancel else '[data-yes]').click()
+                    if cancel and sh.is_visible():
+                        sh.locator('[data-no]').click()
+                    sh.wait_for(state='hidden')
+                    if not cancel:
+                        p.get_by_text('manual · Port 37379', exact=False).first.wait_for()
+                    saved = status(role)['services'][0]
+                    assert saved['port'] == (draft.server_port if cancel else 37379)
+                    assert saved['http'] and not saved['people'] and not status(role)['routes']
+                print('PASS edit service cancel and confirm, no route or contact grant')
+                for protocol in ('TCP', 'HTTP'):
+                    cmd(role, 'service', 'edit', 'manual', '--http=' + str(protocol == 'HTTP').lower(), '--json')
+                    p.get_by_text('manual · Port 37379 · ' + protocol, exact=False).first.wait_for()
+                p.screenshot(path='services.png')
                 print('UI website registered')
-            p.locator('a[href="#/settings/gateway"]').click()
+            p.locator('.console-nav a[href="#/console/gateway"]').click()
             p.locator('[data-gateway=origin]').wait_for()
             p.wait_for_timeout(200)
             p.screenshot(path=role + '-start.png')
@@ -160,7 +188,7 @@ def run():
             return sp.run(['curl', '--noproxy', '*', '--resolve', 'docs.example.org:37377:127.0.0.1', '--cacert', str(target / 'fullchain.pem'), '-fs', '--max-time', '8', 'https://docs.example.org:37377/'], capture_output=True, text=True).stdout
         assert fetch() == 'synthetic manual'
         p = windows['origin']
-        p.locator('a[href="#/settings/hosting"]').click()
+        p.locator('.console-nav a[href="#/console/routes"]').click()
         p.locator('[data-hosting=onion]').wait_for()
 
         def shot(name):
@@ -227,7 +255,54 @@ def run():
         assert request('library', i2p) == 200
         assert fetch() == 'synthetic manual'
         p.reload()
-        p.get_by_text('3 routes', exact=True).wait_for()
+        control('pause', 'books').wait_for()
+        control('pause', 'library').wait_for()
+        p.locator('[data-act=add-onion]').wait_for()
+        p.locator('.console-nav a[href="#/console"]').click()
+        p.locator('.console-overview').wait_for()
+        overview = json.loads(cmd('origin', 'console', 'overview', '--json'))
+        assert [r['domain'] for r in overview['gateway']['routes']] == ['docs.example.org']
+        assert {r['id'] for r in overview['hosting']['routes'] if r['enabled']} == {'books', 'library'}
+        assert [s['name'] for s in overview['hosting']['services']] == ['manual']
+        assert any(h['app'] == 'gallery' and h.get('node') for h in overview['hosting']['hints'])
+        assert not overview['onions'] and not overview['tunnels']
+        for size, width, height in [('desktop', 1280, 956), ('phone', 380, 840)]:
+            p.set_viewport_size({'width': width, 'height': height})
+            for scheme in ('light', 'dark'):
+                p.goto(f'http://localhost:{addr["origin"]}/?local=1&theme={scheme}#/console')
+                p.locator('.console-overview').wait_for()
+                p.locator('[data-hosting=refresh]').click()
+                p.wait_for_function("scheme => document.documentElement.dataset.theme === scheme", arg=scheme)
+                panel = p.locator('.console-overview')
+                panel.get_by_text('3 enabled', exact=False).wait_for()
+                assert panel.locator('.console-stat strong').all_text_contents() == ['1', '1', '1', '2']
+                for label in ('books', 'library', 'docs.example.org/', 'manual'):
+                    panel.get_by_text(label, exact=True).first.wait_for()
+                p.evaluate('document.querySelector("main").scrollTop = 0')
+                p.evaluate('window.scrollTo(0,0)')
+                shot(f'overview-{size}-{scheme}')
+                assert p.locator('.console-nav [aria-current=page]').get_attribute('href') == '#/console'
+                if size == 'phone':
+                    assert p.locator('.console-nav a, .console-stat').evaluate_all('''links => links.every(a => {
+                        const rect = a.getBoundingClientRect();
+                        return rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth &&
+                            a.scrollWidth <= a.clientWidth + 1;
+                    })''')
+        panel.get_by_text('library', exact=True).click()
+        p.locator('[data-console-item=library]:focus').wait_for()
+        assert p.evaluate('location.hash') == '#/console/routes'
+        p.go_back()
+        p.locator('.console-overview').wait_for()
+        for path, selector in [('settings/hosting','.console-overview'),
+                               ('settings/gateway','[data-gateway=pause]'),
+                               ('sharing','[data-act=rm-service][data-id=manual]')]:
+            p.goto(f'http://localhost:{addr["origin"]}/?local=1&theme=light#/{path}')
+            p.reload()
+            p.locator(selector).wait_for()
+            p.locator('.console-nav').wait_for()
+        print('PASS legacy links and Console navigation')
+        p.locator('.console-nav a[href="#/console/routes"]').click()
+        control('pause', 'books').wait_for()
         p.set_viewport_size({'width': 1180, 'height': 980})
         shot('three')
         p.locator('[data-category=events-books] summary').click()
@@ -238,6 +313,19 @@ def run():
         p.locator('[data-category=router-library] summary').click()
         p.locator('[data-category=router-library]').scroll_into_view_if_needed()
         shot('setup-phone')
+        def overlay(id):
+            routes = json.loads(cmd('origin', 'console', 'status', '--json'))['routes']
+            return next(route for route in routes if route['id'] == id)
+        assert overlay('books')['enabled'] and overlay('books')['limit'] == 4
+        assert overlay('library')['access'] == 'public'
+        cmd('origin', 'console', 'pause', '--id', 'books', '--json')
+        control('edit', 'books').wait_for()
+        assert not overlay('books')['enabled']
+        assert request('library', i2p) == 200
+        cmd('origin', 'console', 'resume', '--id', 'books', '--confirm', 'books', '--json')
+        control('pause', 'books').wait_for()
+        assert request('books', onion) == 403
+        print('PASS browser edits visible to CLI and CLI pause/resume reflected in UI without reload')
         control('pause', 'books').click()
         control('edit', 'books').click()
         assert p.locator('.host-form [name=service]').get_attribute('readonly') is not None
@@ -249,7 +337,7 @@ def run():
             control('remove', id).wait_for(state='hidden')
         assert fetch() == 'synthetic manual'
         print('PASS three independent routes, socket 403/200, HTTPS, refresh, events, mobile, pause and removal')
-        p.locator('a[href="#/settings/gateway"]').click()
+        p.locator('.console-nav a[href="#/console/gateway"]').click()
         p = windows['origin']
         p.locator('[data-gateway=pause]').click()
         p.locator('[data-gateway=edit]').wait_for()
@@ -280,6 +368,13 @@ def run():
             p.locator('[data-gateway=remove]').wait_for(state='hidden')
             assert not status(role)['routes']
             assert not fetch()
+        p = windows['origin']
+        p.locator('.console-nav a[href="#/console/services"]').click()
+        remove = p.locator('[data-act=rm-service][data-id=manual]')
+        remove.click()
+        p.locator('[data-yes]').click()
+        remove.wait_for(state='hidden')
+        assert not status('origin')['services']
         assert not errors
         print('PASS paired local UI lifecycle')
 procs = {}

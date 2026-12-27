@@ -1,5 +1,6 @@
 // Hosting data and private token file locations stay in this view, outside Home's cache.
 import { html, raw, render } from '/sol.js';
+import { overview } from './console.js';
 import { access, relayNotice, relayInfo } from './relay.js';
 
 const rows = v => Array.isArray(v) ? v : [];
@@ -17,7 +18,7 @@ const endpoint = r => r.mode === 'nostr' ? 'ws://' + r.address + r.prefix : r.ad
 function card(r, busy, check) {
   const button = (op, title, cls = '') => html`<button type="button" class="${cls}" data-hosting="${op}" data-id="${r.id}"
     ${disabled(busy && !(interruptible(busy) && op === 'pause'))}>${title}</button>`;
-  return html`<section aria-label="${r.id}" class="gw-route list section">
+  return html`<section aria-label="${r.id}" data-console-item="${r.id}" tabindex="-1" data-state="${r.state}" class="gw-route list section">
     <div data-item class="wrap"><div class="grow">
       <strong class="row-title wraps">${r.id} · ${networkName(r.network)}</strong>
       <span class="row-sub wraps">${r.service} · Port ${r.port} · ${r.prefix}</span>
@@ -38,7 +39,7 @@ function card(r, busy, check) {
         <span class="row-sub wraps">Check tests the local service only. Listening means the socket is open. Test the address separately in a ${networkName(r.network)} client.</span>
       </details>
       <details data-category="events-${r.id}"><summary>Recent requests</summary>
-        <span class="row-sub wraps">UTC · HTTP status · Refresh Hosting for the latest requests.</span>
+        <span class="row-sub wraps">UTC · HTTP status · Refresh Console for the latest requests.</span>
         ${rows(r.events).length ? r.events.map(e => html`<span class="log-event row-sub"><time>${e.time}</time><code>${e.code}</code></span>`) : html`<span class="row-sub">No requests recorded</span>`}
       </details>
     </div></div>
@@ -55,7 +56,7 @@ function nodeCard(h, result, busy) {
   const n = h.node;
   const limit = (amount, unit) => amount ? amount.toLocaleString() + ' ' + unit : 'Unspecified';
   const button = (op, label, cls = '') => html`<button type="button" data-hosting="node" data-op="${op}" data-app="${h.app}" class="${cls}" ${disabled(busy)}>${label}</button>`;
-  return html`<section class="gw-route list section">
+  return html`<section class="gw-route list section" data-console-item="${h.app}" tabindex="-1">
     <div data-item class="wrap"><span class="grow">
       <strong class="row-title wraps"><bdi>${h.app}</bdi> · ${h.version}</strong>
       <span class="row-sub wraps"><bdi>${h.description}</bdi></span>
@@ -139,8 +140,8 @@ function editor(dialog, sites, network, old, save) {
 }
 
 // Keep local router operations independent of the HTTPS gateway on the same device.
-export function createHosting({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy }) {
-  let status, error, gateway, sheet, pending, check, seq = 0, epoch = 0;
+export function createHosting({ admin, draw, dialog, confirmDialog, toast, fail, copy, section = () => null }) {
+  let status, error, snapshot, sheet, pending, check, seq = 0, epoch = 0;
   const results = new Map();
   const nodes = () => rows(status?.hints).filter(h => h.node);
   const routes = () => rows(status?.routes);
@@ -149,78 +150,51 @@ export function createHosting({ admin, draw, dialog, confirmDialog, toast, fail,
     seq++;
     epoch++;
     results.clear();
-    status = error = gateway = pending = check = null;
+    status = error = snapshot = pending = check = null;
     sheet?.close();
     sheet = null;
   }
   async function refresh() {
     const now = ++seq;
-    const [local, https] = await Promise.allSettled([admin.hosting('status'), admin.gateway('status')]);
-    if (now !== seq) return;
-    gateway = https.value;
-    status = local.value;
-    error = local.reason?.message;
-    if (check && !routes().some(r => same(r, check))) check = null;
+    try {
+      const next = section() ? {hosting:await admin.hosting('status')} : await admin.hosting('overview');
+      if (now !== seq) return;
+      snapshot = next;
+      status = next.hosting;
+      error = null;
+      if (check && !routes().some(r => same(r, check))) check = null;
+    } catch (err) {
+      if (now !== seq) return;
+      status = snapshot = null;
+      error = err.message;
+    }
     draw();
   }
-  function view() {
-    const reload = html`<button class="ghost icon-btn" aria-label="Refresh Hosting" data-hosting="refresh"><sol-icon name="refresh"></sol-icon></button>`;
+  function view(tab = section()) {
+    if (error) return html`<p role="alert" class="card">${error} Open the local Sol session and refresh.</p>`;
+    if (!status) return html``;
+    if (!tab) return overview(snapshot);
     const sites = websites();
-    const domains = rows(gateway?.routes);
-    const suggestions = rows(status?.hints).filter(h => !h.node);
-    function scope(role, label) {
-      return domains.filter(r => r.role === role).map(r => {
-        const peer = rows(gateway.peers).find(p => p.device === r.device && p.person === r.person);
-        return html`<span class="row-sub wraps"><strong>${label}</strong> · ${r.domain}${r.prefix} · ${r.state}<br>
-          ${r.service} · ${role === 'origin' ? 'Port ' + r.port : r.listen} · ${access(r.mode)} · ${peer?.name || r.device}</span>`;
-      });
-    }
-    return html`<div class="page gateway hosting">${pageHead('Hosting', reload, '#/settings')}
-      ${error ? html`<p role="alert" class="card">${error} Open the local Sol session and refresh.</p>` : ''}
-      ${status ? html`<div class="list section">
-        <a data-item data-chevron href="#/sharing"><span class="grow"><strong>Private Share</strong>
-          <span class="row-sub wraps">Encrypted access for your devices and selected contacts. No public route.</span></span></a>
-        <div data-item><span class="grow"><strong>Host</strong>
-          <span class="row-sub wraps">Serve a website or Nostr relay over HTTPS, Tor and I2P on this device. Approve each route separately.</span></span></div>
-        <div data-item><span class="grow"><strong>Publish</strong> · Unavailable here
-          <span class="row-sub wraps">Hosting never announces a URL. A Nostr announcement needs an explicit event from your app. A WebSocket route only provides access to a relay.</span></span></div>
-      </div>
-        ${nodes().length ? html`<h3 class="group-title">App nodes</h3>
-          ${nodes().map(h => nodeCard(h, results.get(JSON.stringify(h)), pending))}` : ''}
-        <h3 class="group-title">HTTP services on this device</h3>
-        <div class="list section">
-          ${sites.length ? sites.map(s => {
-            const count = routes().filter(r => r.service === s.name && r.port === s.port).length +
-              domains.filter(r => r.role === 'origin' && r.service === s.name && r.port === s.port).length;
-            return html`<div data-item><span class="grow wraps">${s.name}<span class="row-sub">HTTP · Port ${s.port}</span></span>
-              <span class="row-sub">${count} ${count === 1 ? 'route' : 'routes'}</span></div>`;
-          }) : html`<div data-item class="muted">Share a Website (HTTP) with your devices first. Leave contact sharing off.</div>`}
-          ${suggestions.length ? html`<div data-item><details class="grow" data-category="host-hints">
-            <summary>Suggestions from apps</summary><span class="row-sub wraps">App descriptions only. Verify the service and port before sharing.</span>
-            ${suggestions.map(h => html`<span class="row-sub wraps"><bdi>${h.app}</bdi> · <bdi>${h.service}</bdi> · <bdi>${h.description}</bdi></span>`)}
-          </details></div>` : ''}
-          <div data-item class="wrap gw-actions"><button type="button" data-act="add-service" class="tinted">Share a service</button>
-            <a class="btn plain" href="#/sharing">Manage sharing</a></div>
-        </div>` : ''}
-      <h3 class="group-title">HTTPS</h3>
-      <div class="list section"><a data-item data-chevron href="#/settings/gateway"><span class="grow">
-        <strong class="row-title">Public Gateway</strong>
-        <span class="row-sub wraps">Connect a domain through your own Linux VM. Manage grants, DNS instructions and TLS.</span>
-        ${scope('origin', 'Grant to gateway')}${scope('edge', 'HTTPS to origin')}
-      </span></a></div>
-      ${status ? html`<h3 class="group-title">Tor &amp; I2P</h3>
-        <div class="list section"><div data-item><span class="grow">
-          <strong class="row-title wraps">Use your own router</strong>
-          <span class="row-sub wraps">Add separate addresses for one service. Each route starts paused. Set up Tor or I2P separately, then enable and test each address.</span>
-          ${status.issue ? html`<span class="row-sub wraps" role="status">${status.issue}</span>` : ''}
-        </span></div>
-        ${status.supported && sites.length ? html`<div data-item class="wrap gw-actions">
-          <button class="tinted" data-hosting="onion" ${disabled(pending)}>Add onion route</button>
-          <button class="tinted" data-hosting="i2p" ${disabled(pending)}>Add I2P route</button>
-        </div>` : ''}</div>
-        <p class="group-footer">Raw public onions in <a href="#/sharing">Sharing</a> expose the port directly. These route controls do not protect them.</p>
-        ${routes().map(r => card(r, pending?.op, check?.id === r.id ? check : null))}
-      ` : ''}
+    const suggestions = rows(status.hints).filter(h => !h.node);
+    if (tab === 'nodes') return html`<div class="gateway hosting">
+      <header class="console-heading"><h2>App nodes</h2></header>
+      <p class="console-note">Start or stop a service supplied by an installed app. Starting a node never shares it.</p>
+      ${nodes().length ? nodes().map(h => nodeCard(h, results.get(JSON.stringify(h)), pending))
+        : html`<p class="card">No installed app offers node controls. Use <a href="#/console/services">Services</a> for an existing HTTP listener.</p>`}
+      ${suggestions.length ? html`<h3 class="group-title">Service suggestions</h3>
+        <p class="console-note">App descriptions only. Verify the service and port before sharing.</p>
+        <div class="list">${suggestions.map(h => html`<div data-item><span class="grow wraps"><bdi>${h.app}</bdi> · <bdi>${h.service}</bdi>
+        <span class="row-sub wraps"><bdi>${h.description}</bdi></span></span></div>`)}</div>` : ''}
+    </div>`;
+    return html`<div class="gateway hosting">
+      <header class="console-heading"><h2>Tor &amp; I2P routes</h2></header>
+      <p class="console-note">Connect your own router to a local HTTP service or Nostr relay. Save paused, configure the router and verify each address before enabling.</p>
+      ${status.issue ? html`<p role="status" class="card">${status.issue}</p>` : ''}
+      ${status.supported && sites.length ? html`<div class="console-actions">
+        <button class="tinted" data-hosting="onion" ${disabled(pending)}>Add onion route</button>
+        <button class="tinted" data-hosting="i2p" ${disabled(pending)}>Add I2P route</button>
+      </div>` : status.supported ? html`<p class="card">First <a href="#/console/services">share a website</a> with your devices.</p>` : ''}
+      ${routes().map(r => card(r, pending?.op, check?.id === r.id ? check : null))}
     </div>`;
   }
   async function apply(op, route, args, site) {
