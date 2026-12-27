@@ -11,8 +11,8 @@ const gatewayUsage = `Sol Public Gateway
 
   sol gateway status [--json]
   sol gateway set --role origin|edge --domain DOMAIN --confirm DOMAIN
-      --peer PERSON_ID --device DEVICE_ID --service NAME --prefix / --mode read|full
-      [--listen :443]
+      --peer PERSON_ID --device DEVICE_ID --service NAME --prefix / --mode read|full|nostr-public|nostr-private
+      [--listen :443] [--access-hash SHA256_HEX]
   sol gateway check|pause|resume|remove --domain DOMAIN
 
 Start Sol separately on the home computer and Linux gateway. Pair as contacts,
@@ -28,6 +28,10 @@ Review the paused routes, then resume and check both sides. Anyone reaching the
 gateway can request the allowed paths. Read mode permits GET, HEAD and Git
 fetch. Full mode permits writes. The gateway can see the traffic it terminates.
 Keep authentication enabled on the service.
+Nostr modes enable WebSockets for reads AND writes only on the exact path.
+Public allows strangers. Private requires the same SHA-256 digest of a random
+64-hex X-Sol-Access token on each side. Never put the token on the command line.
+Relay authorization remains separate. Ordinary HTTP routes reject upgrades.
 Pause before editing. Remove the origin grant to revoke access at the source.
 
 These local owner commands use sol do sol.gateway.<action> and accept --dir DIR,
@@ -48,7 +52,7 @@ func gatewayCmd(args []string) int {
 
 func consoleCmd(args []string) int {
 	const usage = `sol console status | check --id NAME
-sol console set --id NAME --network onion|i2p --service WEB --prefix / --mode read|full --access private|public --confirm NAME [--address HOST] [--limit 8] [--rate 60]
+sol console set --id NAME --network onion|i2p --service WEB --prefix / --mode read|full|nostr --access private|public --confirm NAME [--address HOST] [--limit 8] [--rate 60]
 sol console resume|rotate|remove --id NAME --confirm NAME
 sol console pause --id NAME
 sol console node --app APP --operation status|health|start|stop --confirm APP
@@ -57,7 +61,7 @@ Register with sol service add WEB PORT --http. Save a paused route first.
 Inspect status for router instructions. Pin its exact hostname with set before
 resume. Private requires X-Sol-Access from token_file. Rotate while paused.
 Public allows strangers. Keep application authentication enabled. Read allows
-Git fetch. Full permits writes. Limit counts connections, rate requests/minute.
+Git fetch. Full permits writes. Nostr allows relay reads and writes on one exact path. Limit counts connections, rate requests/minute.
 Listening only confirms a local Unix socket. Check tests local TCP reachability.
 For HTTPS via an independent edge run sol gateway --help and sol gateway status.
 Local owner only. Supports --dir DIR, --json, --dry-run and set --help.`

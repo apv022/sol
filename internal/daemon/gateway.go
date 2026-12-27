@@ -1,12 +1,14 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -27,17 +29,18 @@ const gatewayPath = "/p/gateway/v1/"
 // GatewayRoute is a local, device-specific authorization. The two ends
 // independently approve the same policy. No request selects a destination.
 type GatewayRoute struct {
-	Role    string `json:"role"`
-	Domain  string `json:"domain"`
-	Person  string `json:"person"`
-	Device  string `json:"device"`
-	Service string `json:"service"`
-	Prefix  string `json:"prefix"`
-	Mode    string `json:"mode"`
-	Listen  string `json:"listen,omitempty"`
-	Confirm string `json:"confirm,omitempty"`
-	Enabled bool   `json:"enabled"`
-	Port    int    `json:"port,omitempty"`
+	AccessHash string `json:"access_hash,omitempty"`
+	Role       string `json:"role"`
+	Domain     string `json:"domain"`
+	Person     string `json:"person"`
+	Device     string `json:"device"`
+	Service    string `json:"service"`
+	Prefix     string `json:"prefix"`
+	Mode       string `json:"mode"`
+	Listen     string `json:"listen,omitempty"`
+	Confirm    string `json:"confirm,omitempty"`
+	Enabled    bool   `json:"enabled"`
+	Port       int    `json:"port,omitempty"`
 }
 
 type gatewayGrant struct {
@@ -53,8 +56,10 @@ type gatewayStatus struct {
 }
 
 type gatewayEntry struct {
-	grant   gatewayGrant
-	streams map[*gatewayOp]context.CancelFunc
+	since    time.Time
+	attempts int
+	grant    gatewayGrant
+	streams  map[*gatewayOp]context.CancelFunc
 }
 type gatewayOp struct{ marker byte }
 type gatewayState struct {
@@ -66,7 +71,21 @@ type gatewayState struct {
 func (r GatewayRoute) policy() gateway.Policy {
 	return gateway.Policy{Domain: r.Domain, Prefix: r.Prefix, Mode: r.Mode}
 }
+func (r GatewayRoute) isRelay() bool { return r.Mode == "nostr-private" || r.Mode == "nostr-public" }
+func (r GatewayRoute) validatePolicy() error {
+	if r.isRelay() {
+		return (gateway.Relay{Policy: r.policy(), AccessHash: r.AccessHash}).Validate()
+	}
+	if r.AccessHash != "" {
+		return sol.Errorf("bad_request", "access hash requires a private relay")
+	}
+	return r.policy().Validate()
+}
 func (r GatewayRoute) binding() string {
+	if r.isRelay() {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{"nostr-v1", r.Domain, r.Service, r.Prefix, r.Mode, r.AccessHash}, "\x00"))))
+	}
+
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{r.Domain, r.Service, r.Prefix, r.Mode}, "\x00"))))
 }
 func (d *Daemon) gatewayFile() string { return filepath.Join(d.dir, "gateway.json") }
@@ -81,14 +100,28 @@ func (d *Daemon) startGateway() {
 	g.Lock()
 	defer g.Unlock()
 	var saved []gatewayGrant
-	if err := readJSON(d.gatewayFile(), &saved); err != nil {
+	// Only load daemon-written grants. Refuse repeated, unknown or
+	// case-folded policy fields rather than silently upgrading a route.
+	data, err := os.ReadFile(d.gatewayFile())
+	if !os.IsNotExist(err) {
+		if err != nil || json.Unmarshal(data, &saved) != nil || saved == nil {
+			d.log.Error("invalid gateway configuration; disabled")
+			return
+		}
+		canonical, _ := json.MarshalIndent(saved, "", "  ")
+		if !bytes.Equal(data, canonical) {
+			d.log.Error("ambiguous gateway configuration; disabled")
+			return
+		}
+	}
+	if len(saved) > 64 {
 		d.log.Error("invalid gateway configuration; disabled")
 		return
 	}
 	g.servers = map[string]*edgeServer{}
 	g.routes = map[string]*gatewayEntry{}
 	for _, v := range saved {
-		if v.policy().Validate() != nil || g.routes[v.Domain] != nil {
+		if v.validatePolicy() != nil || g.routes[v.Domain] != nil {
 			g.routes = nil
 			d.log.Error("invalid gateway route; disabled")
 			return
@@ -199,8 +232,8 @@ func (d *Daemon) validateGrant(v gatewayGrant) error { return d.reviewGateway(v,
 
 func (d *Daemon) reviewGateway(v gatewayGrant, staging bool) error {
 	r := v.GatewayRoute
-	if err := r.policy().Validate(); err != nil {
-		return sol.Errorf("bad_request", "invalid public domain, path or access mode")
+	if err := r.validatePolicy(); err != nil {
+		return sol.Errorf("bad_request", "check domain, exact relay path, access mode and private access hash")
 	}
 	if !serviceNameRe.MatchString(r.Service) {
 		return sol.Errorf("bad_request", "invalid service name")

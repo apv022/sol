@@ -14,7 +14,7 @@ func localHostingAction(s string) bool {
 func consoleActions() []sol.ActionSpec {
 	str := &sol.Schema{Type: "string"}
 	choice := func(v ...string) *sol.Schema { return &sol.Schema{Type: "string", Enum: enumOf(v)} }
-	set := &sol.Schema{Type: "object", Required: []string{"id", "confirm", "network", "service", "prefix", "mode", "access"}, Properties: map[string]*sol.Schema{"id": str, "confirm": str, "network": choice("onion", "i2p"), "service": str, "address": str, "prefix": str, "mode": choice("read", "full"), "access": choice("private", "public"), "limit": {Type: "integer"}, "rate": {Type: "integer"}}}
+	set := &sol.Schema{Type: "object", Required: []string{"id", "confirm", "network", "service", "prefix", "mode", "access"}, Properties: map[string]*sol.Schema{"id": str, "confirm": str, "network": choice("onion", "i2p"), "service": str, "address": str, "prefix": str, "mode": choice("read", "full", "nostr"), "access": choice("private", "public"), "limit": {Type: "integer"}, "rate": {Type: "integer"}}}
 	id := &sol.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*sol.Schema{"id": str}}
 	confirm := &sol.Schema{Type: "object", Required: []string{"id", "confirm"}, Properties: map[string]*sol.Schema{"id": str, "confirm": str}}
 	return []sol.ActionSpec{

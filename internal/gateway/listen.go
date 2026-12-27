@@ -244,6 +244,7 @@ func (r *result) Write(p []byte) (int, error) {
 	r.bytes += int64(n)
 	return n, e
 }
+func (r *result) RecordUpgrade()              { r.status = 101 }
 func (r *result) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (l *limitedListener) access(next http.Handler) http.Handler {

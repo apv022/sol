@@ -146,3 +146,27 @@ test('App node control requires explicit confirmation, checks version, and never
     ({action:'sol.console.node', args:{app:'relay',operation,confirm:'relay'}})));
   assert.ok(f.page.textContent.includes('Stopped'));
 });
+
+test('Overlay Nostr mode preserves private default and explicitly warns about public read/write relay access', async () => {
+  const f = fixture();
+  await f.ui.refresh();
+  for (const [network, access] of [['onion','private'],['i2p','public']]) {
+    const form = f.form(network, network, 'example.' + network);
+    const fields = form.elements;
+    assert.equal(fields.mode.value,'read');
+    assert.equal(fields.access.value,'private');
+    fields.mode.value = 'nostr';
+    fields.access.value = access;
+    fields.mode.dispatchEvent(new Event('input',{bubbles:true}));
+    assert.equal(form.querySelector('[data-path]').textContent,'Exact WebSocket path');
+    fields.prefix.value = '/news';
+    await submit(form);
+    assert.equal(f.calls.at(-1).args.mode,'nostr');
+    assert.equal(f.calls.at(-1).args.access,access);
+    assert.ok(f.page.textContent.includes('ws://example.' + network + '/news'));
+    f.click('resume',network);
+    assert.ok(f.sheet.textContent.includes(access === 'private' ? 'X-Sol-Access' : 'reads and writes'));
+    assert.ok(f.sheet.textContent.includes('NIP-42'));
+    await f.confirm();
+  }
+});

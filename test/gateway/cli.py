@@ -286,7 +286,7 @@ def drill(stack):
     print("PASS offline, restart, removed service stays revoked after re-add, both routes removed, log marker absent")
 
 
-with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+def isolated(scenario, stack, tmp):
     stack.callback(os.chdir, os.getcwd())
     os.chdir(tmp)
     os.environ.update(HOME=tmp, SOL_NOTIFY="off", SOL_NO_BROWSER="1", GIT_TERMINAL_PROMPT="0",
@@ -294,4 +294,9 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
                       GIT_AUTHOR_EMAIL="test@example.test", GIT_COMMITTER_EMAIL="test@example.test")
     for name in ("SOL_AGENT_KEY","SOL_DIR","SOL_API","SOL_APP_TOKEN","GIT_DIR","GIT_WORK_TREE"):
         os.environ.pop(name, None)
-    drill(stack)
+    scenario(stack)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+        isolated(drill, stack, tmp)

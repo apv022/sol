@@ -1,15 +1,22 @@
 // Public routes are local to a daemon. Never persist grants in the Home cache.
-import { html, raw } from '/sol.js';
+import { html, raw, render } from '/sol.js';
+import { access, isRelay, relayNotice, relayInfo, copyNewToken } from './relay.js';
 
 const rows = v => Array.isArray(v) ? v : [];
-const access = m => m === 'read' ? 'Read only' : 'Allow writes';
+
 const identities = p => html`<span class="row-sub wraps">Person <code>${p.person}</code><br>Device <code>${p.device}</code></span>`;
 const certPath = (s, domain) => s.cert_dir + '/' + domain;
 const selected = yes => yes ? raw('selected') : '';
 const peers = s => rows(s.peers).filter(p => p.person && p.person !== s.person && p.device && p.device !== s.device);
 const services = s => rows(s.services).filter(x => x.http);
-const samePolicy = (a, b) => a && b && ['domain', 'enabled', 'role', 'person', 'device', 'service', 'port', 'listen', 'mode', 'prefix'].every(k => a[k] === b[k]);
+const samePolicy = (a, b) => a && b && ['domain', 'enabled', 'role', 'person', 'device', 'service', 'port', 'listen', 'mode', 'access_hash', 'prefix'].every(k => a[k] === b[k]);
 const blocked = (busy, op) => busy && !(busy === 'check' && (op === 'pause' || op === 'remove'));
+
+// Only the edge knows the listening port. An origin grant cannot infer an external port.
+function relayURL(r) {
+  const port = r.listen?.split(':').pop();
+  return 'wss://' + r.domain + (port && port !== '443' ? ':' + port : '') + r.prefix;
+}
 
 function routeCard(s, r, pending, check) {
   const origin = r.role === 'origin';
@@ -18,7 +25,7 @@ function routeCard(s, r, pending, check) {
   const button = (op, label, cls = '') => html`<button type="button" class="${cls}" data-gateway="${op}" data-domain="${r.domain}" ${blocked(busy, op) ? raw('disabled') : ''}>${label}</button>`;
   return html`<section class="gw-route list section" aria-label="${r.domain}">
     <div data-item class="wrap">
-      <span class="grow"><strong class="row-title wraps">${r.domain}${r.prefix}</strong>
+      <span class="grow"><strong class="row-title wraps">${isRelay(r.mode) && !origin ? relayURL(r) : r.domain + r.prefix}</strong>
         <span class="row-sub wraps">${origin ? 'Service grant' : 'HTTPS route'} · ${r.service}${origin ? ' · Port ' + r.port : ' · ' + r.listen} · ${access(r.mode)}</span>
       </span>
       <span class="badge ${r.enabled ? 'tint' : ''}">${r.enabled ? r.state || 'Enabled' : 'Paused'}</span>
@@ -29,6 +36,10 @@ function routeCard(s, r, pending, check) {
       ${check ? html`<span class="row-sub wraps" role="status">Last check · ${check.state} · ${check.detail}</span>` : ''}
       <details data-category="gw-${r.domain}"><summary>Connection details</summary>
         ${identities(r)}
+        ${isRelay(r.mode) && !origin ? button('url', 'Copy WSS address', 'plain') : ''}
+        ${isRelay(r.mode) ? relayInfo(r.mode === 'nostr-private') : ''}
+        ${r.mode === 'nostr-private' ? html`<span class="row-sub wraps">Use this digest on both sides. Pause both routes to replace it.</span>
+          <div class="link-line"><code>sha256:${r.access_hash}</code>${button('digest', 'Copy digest', 'plain')}</div>` : ''}
         ${origin ? '' : html`<span class="row-sub wraps">TLS directory <code>${certPath(s, r.domain)}</code></span>`}
         <span class="row-sub wraps">Inspect locally with <code>sol gateway check --domain ${r.domain}</code></span>
       </details>
@@ -45,7 +56,7 @@ function overview(s, busy) {
   const disabled = busy ? raw('disabled') : '';
   return html`<div class="list gw-start section">
     <div data-item><div class="grow">
-      <span class="row-title wraps">Serve one website through your own Linux VM.</span>
+      <span class="row-title wraps">Serve a website or Nostr relay through your Linux VM.</span>
       <span class="row-sub wraps">The VM handles HTTPS and can read traffic. Keep sign-in and permissions on the service.</span>
     </div></div>
     <div data-item class="wrap gw-actions">
@@ -57,8 +68,8 @@ function overview(s, busy) {
     <div class="category-body">
       <ol>
         <li>Give the VM a separate Sol identity. Add it in <a href="#/people">People</a>. Keep it outside your personal device list.</li>
-        <li>On the origin, register a <a href="#/sharing">website in Sharing</a>. Leave contact sharing off. Grant one service to the VM.</li>
-        <li>Point your domain’s A or AAAA record at the VM’s public IP and allow the HTTPS port. Put <code>fullchain.pem</code> and <code>privkey.pem</code> in <code>${certPath(s, 'your.domain')}</code> on the VM. Add the matching route with the same service, domain, path and access.</li>
+        <li>On the origin, register a <a href="#/sharing">Website (HTTP) in Sharing</a>. Leave contact sharing off. Grant one service to the VM.</li>
+        <li>Point your domain’s A or AAAA record at the VM’s public IP and allow the HTTPS port. Put <code>fullchain.pem</code> and <code>privkey.pem</code> in <code>${certPath(s, 'your.domain')}</code> on the VM. Add the matching route with the same service, domain, path and access. For a private Nostr relay, match the token digest too.</li>
         <li>Enable both sides, then check the route and test from another network. Sol changes no DNS records or firewall rules. Pause to edit, or revoke at the origin to cut access.</li>
       </ol>
       <strong>This device</strong>${identities(s)}
@@ -72,29 +83,64 @@ function editor(s, role, old, dialog, save) {
   const title = old ? 'Edit ' + old.domain : origin ? 'Grant a service' : 'Add HTTPS route';
   if (!contacts.length || (origin && !websites.length)) {
     const pair = !contacts.length;
-    return dialog(title, html`<p>${pair ? 'First, add the other Sol identity as a contact in People. Use a separate identity for the VM.' : 'Register a local website in Sharing first. Choose Website (HTTP) and keep contact sharing off.'}</p>
+    return dialog(title, html`<p>${pair ? 'First, add the other Sol identity as a contact in People. Use a separate identity for the VM.' : 'Register a local Website (HTTP) in Sharing first. Choose Website (HTTP) and keep contact sharing off.'}</p>
       <div class="dlg-actions"><a class="btn primary" href="${pair ? '#/people' : '#/sharing'}">${pair ? 'Open People' : 'Open Sharing'}</a></div>`, (d, close) => { d.querySelector('a').onclick = close; });
   }
   return dialog(title, html`<form class="form gw-form" autocomplete="off">
-    <p class="flush muted">${origin ? 'As a manager on this device, allow one gateway to serve this website.' : 'On the Linux VM, match the grant on the origin. Each domain needs its own certificate.'}</p>
+    <p class="flush muted">${origin ? 'As a manager on this device, allow one gateway to serve this HTTP service.' : 'On the Linux VM, match the grant on the origin. Each domain needs its own certificate.'}</p>
     <label>Domain<input name="domain" required value="${old?.domain || ''}" placeholder="code.example.org" autocapitalize="none" spellcheck="false" maxlength="253" ${old ? raw('readonly') : ''}></label>
     <label>${origin ? 'Gateway' : 'Origin'} device<select name="contact" required>
       <option value="">Choose a contact’s device</option>
       ${contacts.map((p, i) => html`<option value="${i}" ${selected(p.person === old?.person && p.device === old?.device)}>${p.name} · ${p.device.slice(-10)}</option>`)}
     </select><span class="row-sub wraps" data-ids></span></label>
-    ${origin ? html`<label>Local website<select name="service" required><option value="">Choose a website</option>${websites.map(x => html`<option value="${x.name}" ${selected(x.name === old?.service && x.port === old?.port)}>${x.name} · Port ${x.port}</option>`)}</select></label>`
+    ${origin ? html`<label>Local service<select name="service" required><option value="">Choose a service</option>${websites.map(x => html`<option value="${x.name}" ${selected(x.name === old?.service && x.port === old?.port)}>${x.name} · Port ${x.port}</option>`)}</select></label>`
     : html`<label>Service name on origin<input name="service" value="${old?.service || ''}" required maxlength="32" autocapitalize="none" placeholder="code"></label>
       <label>HTTPS listen address<input name="listen" required value="${old?.listen || ':443'}" spellcheck="false"><span class="row-sub wraps">Use 127.0.0.1:8443 for a local test. Install fullchain.pem and privkey.pem in <code data-cert></code>.</span></label>`}
-    <label>Path prefix<input name="prefix" required value="${old?.prefix || '/'}" autocapitalize="none" spellcheck="false"><span class="row-sub wraps">/ covers the entire website. For a subpath, use /public without a trailing slash.</span></label>
-    <label>Access<select name="mode"><option value="read">Read only · Includes Git clone</option><option value="full" ${selected(old?.mode === 'full')}>Allow writes · Includes Git push</option></select></label>
-    <p class="flush muted">Saved paused. Enabling both sides allows public requests without a Sol login.</p>
+    <label>Access<select name="mode"><option value="read">Read only · Includes Git clone</option>
+      <option value="full" ${selected(old?.mode === 'full')}>Allow writes · Includes Git push</option>
+      <option value="nostr-private" ${selected(old?.mode === 'nostr-private')}>Nostr relay · Private WSS</option>
+      <option value="nostr-public" ${selected(old?.mode === 'nostr-public')}>Nostr relay · Public WSS</option></select></label>
+    <label><span data-path>Path prefix</span><input name="prefix" required value="${old?.prefix || '/'}" autocapitalize="none" spellcheck="false">
+      <span class="row-sub wraps" data-http>/ covers the entire website. For a subpath, use /public without a trailing slash.</span></label>
+    <div data-private hidden>
+      <label>Token digest<input name="digest" pattern="sha256:[a-f0-9]{64}" placeholder="sha256:…" autocomplete="off" autocapitalize="none" spellcheck="false"
+        value="${old?.access_hash ? 'sha256:' + old.access_hash : ''}"></label>
+      <span class="row-sub wraps">Paste the matching digest from Connection details. Never paste a client token here. Generate a new token only once, on the origin.</span>
+      ${origin ? html`<button type="button" class="tinted" data-token>Generate &amp; copy new token</button>
+        <span class="row-sub wraps" data-result role="status">Clipboard history and sync may expose this token. Use a trusted device. Save the client token securely before copying the digest.</span>` : ''}
+    </div>
+    <p class="flush muted" data-warning></p>
     <p role="alert" hidden></p>
     <div class="dlg-actions"><button type="button" data-no>Cancel</button><button type="submit" class="primary">Save paused</button></div>
   </form>`, (d, close) => {
     const form = d.querySelector('form'), fields = form.elements, button = form.querySelector('[type=submit]');
     d.querySelector('[data-no]').onclick = close;
     const contact = () => contacts[fields.contact.value];
+    const digest = fields.digest;
+    const generate = form.querySelector('[data-token]');
+    if (generate) generate.onclick = async e => {
+      if (!e.isTrusted || generate.disabled || fields.mode.value !== 'nostr-private') return;
+      generate.disabled = button.disabled = fields.mode.disabled = digest.disabled = true;
+      const result = form.querySelector('[data-result]');
+      try {
+        digest.value = await copyNewToken(value => navigator.clipboard.writeText(value));
+        result.textContent = 'Client token copied once. Save it securely and clear clipboard history. Only its digest will be saved here. Match it on the gateway.';
+      } catch {
+        result.textContent = 'Copy failed. Use local HTTPS or localhost and allow clipboard access, then try again. The digest has not changed.';
+      } finally {
+        generate.disabled = button.disabled = fields.mode.disabled = digest.disabled = false;
+      }
+    };
     function hints() {
+      const mode = fields.mode.value, relay = isRelay(mode), restricted = mode === 'nostr-private';
+      form.querySelector('[data-path]').textContent = relay ? 'Exact WebSocket path' : 'Path prefix';
+      form.querySelector('[data-http]').hidden = relay;
+      form.querySelector('[data-private]').hidden = !restricted;
+      digest.disabled = !restricted;
+      digest.required = restricted;
+      const warning = form.querySelector('[data-warning]');
+      if (relay) render(warning, html`Saved paused. ${relayNotice(restricted)}`);
+      else warning.textContent = 'Saved paused. Enabling both sides allows public requests without a Sol login.';
       const pID = contact()?.person;
       if (origin) {
         websites.forEach((site, i) => {
@@ -118,7 +164,9 @@ function editor(s, role, old, dialog, save) {
       button.disabled = true;
       const domain = fields.domain.value.trim().toLowerCase();
       try {
-        await save({ role, domain, peer: contact().person, device: contact().device, service: fields.service.value.trim(),
+        const restricted = fields.mode.value === 'nostr-private';
+        if (restricted && !/^sha256:[a-f0-9]{64}$/.test(digest.value)) throw new Error('Use the sha256: digest from the origin, never the client token.');
+        await save({ role, ...(restricted ? {access_hash: digest.value.slice(7)} : {}), domain, peer: contact().person, device: contact().device, service: fields.service.value.trim(),
           mode: fields.mode.value, prefix: fields.prefix.value.trim(), ...(origin ? {} : {listen: fields.listen.value.trim()}), confirm: domain });
         close();
       } catch (err) {
@@ -130,7 +178,7 @@ function editor(s, role, old, dialog, save) {
 }
 
 // Pause and revoke always remain available on a broken or disconnected route.
-export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead }) {
+export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy }) {
   let status, error, pending, sheet, check, seq = 0;
   const routes = () => rows(status?.routes);
   function clear() {
@@ -206,13 +254,15 @@ export function createGateway({ admin, draw, dialog, confirmDialog, toast, fail,
       return;
     }
     if (!r) return;
+    if (op === 'url' && isRelay(r.mode) && r.role === 'edge') return copy(relayURL(r));
+    if (op === 'digest' && r.mode === 'nostr-private') return copy('sha256:' + r.access_hash);
     if (op === 'check' || op === 'pause') return apply(op, r);
     const origin = r.role === 'origin';
     if (op === 'resume' && !r.enabled) {
       const target = origin ? r.service + ' on port ' + r.port : r.service + ' via ' + r.listen;
       sheet = confirmDialog({
         title: origin ? 'Enable service grant?' : 'Enable HTTPS route?',
-        text: html`<strong>${domain}${r.prefix}</strong> · ${target} · ${access(r.mode)}${identities(r)}<br>Anyone can request this path when both sides are enabled. The gateway can read requests and credentials. The service must enforce its own permissions.`,
+        text: html`<strong>${domain}${r.prefix}</strong> · ${target} · ${access(r.mode)}${identities(r)}<br>${isRelay(r.mode) ? relayNotice(r.mode === 'nostr-private') : 'Anyone can request this path when both sides are enabled.'} The gateway can read requests and credentials. The service must enforce its own permissions.`,
         action: 'Enable', run: () => apply(op, r),
       });
     } else if (op === 'remove') {

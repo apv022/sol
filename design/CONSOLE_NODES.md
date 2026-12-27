@@ -103,3 +103,40 @@ directory, checking channel identity and video bytes, and testing owner
 start, health, stop and restart. A viewer must not control the listener,
 edit Studio, see private videos or publish a stream. Confirm Watch routing
 requires independent owner approval and preserve its stopped state on update.
+
+## Run the two adapter examples
+
+Use a Sol checkout with Go 1.27.5, the pinned app commits above in local
+repositories and a populated Go module cache. Run from Sol's root.
+
+```sh
+bash test/console/adapters.sh /path/to/ares /path/to/raytube
+```
+
+The [driver](../test/console/adapters.sh) archives each exact commit to a
+temporary directory, replaces its Sol v0.3.39 module **only in the copy**
+with the local SDK and runs the race detector offline. No router, Sol
+daemon, release signer or live profile is needed. The test uses a fresh
+loopback port for each run, frozen in the in-memory example manifest.
+
+The [shared example](../test/console/adapters/common.go.txt) starts with
+the app's actual manifest. It adds four actions named
+`<id>.console.status`, `<id>.console.health`, `<id>.console.start` and
+`<id>.console.stop`, then re-parses the resulting manifest. A private
+`sol.NewActions` test router receives simulated SDK caller headers. It
+refuses guest, sibling, agent and app start requests, handles dry runs and
+bind conflicts, and checks idempotent owner start and stop. It verifies
+that the app's existing detailed status is unsuitable for `sol.NodeStatus`.
+Never accept these caller headers from the listener under test.
+
+| Example | Interface exercised | Checks on disposable data |
+| --- | --- | --- |
+| [Ares](../test/console/adapters/ares.go.txt) | `node.Open`, `UploadAudio`, `MediaHandler`, `CreatorState` | The media handler serves public CSS. An Ogg draft from the app's test fixtures stays inaccessible even by exact hash. Reopening the data directory preserves the artist ID and draft hash. |
+| [RayTube](../test/console/adapters/raytube.go.txt) | `raytube.New`, `CreateChannel`, `ServePublic`, `ClosePublic`, `Channels` | The Watch listener serves a newly created channel's catalog. Studio remains inaccessible. Reopening the directory preserves the channel ID and name. |
+
+Both listeners reject control requests. Only the test harness implements
+the four new actions. Quotas and logical volumes are declarations only.
+These checks cover source compatibility and listener isolation. Production
+owner authentication, media playback, backup restore, upgrade continuity,
+resource enforcement and persistence of a stopped listener still require
+separate integrated app tests before adoption.

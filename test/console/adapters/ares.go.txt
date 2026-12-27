@@ -1,0 +1,66 @@
+package adopter
+
+import (
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/apv022/ares/internal/node"
+)
+
+func example(t *testing.T) demo {
+	dir := t.TempDir()
+	check(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"mode":"creator","discovery":false}`), 0600))
+	open := func() *node.Node {
+		a, err := node.Open(node.Options{Dir: dir})
+		check(t, err)
+		return a
+	}
+	a := open()
+	audio, err := os.Open("../fixtures/audio/first-light.ogg")
+	check(t, err)
+	track, err := a.UploadAudio(t.Context(), audio, "draft.ogg")
+	audio.Close()
+	check(t, err)
+	if track.Visibility != node.Draft {
+		t.Fatal("expected draft")
+	}
+	hidden := "/ares/v1/media/" + strings.TrimPrefix(track.Media.Hash, "sha256:")
+	if !a.Status()["media_listener"].(bool) || a.Status()["index_listener"].(bool) {
+		t.Fatal("expected creator-only configuration")
+	}
+	// Wrap only the real media handler. Never run the index or private UI.
+	var server *http.Server
+	return demo{"ares", "music", "/static/public.css", hidden, a.Status(),
+		func(addr string) error {
+			l, err := net.Listen("tcp4", addr)
+			if err != nil {
+				return err
+			}
+			server = &http.Server{Handler: a.MediaHandler()}
+			go server.Serve(l)
+			return nil
+		},
+		func() {
+			if server != nil {
+				server.Close()
+				server = nil
+			}
+		},
+		func() {
+			id := a.ArtistID()
+			a.Stop()
+			b := open()
+			defer b.Stop()
+			tracks := b.CreatorState().Tracks
+			if len(tracks) != 1 || tracks[0].Visibility != node.Draft || tracks[0].Media.Hash != track.Media.Hash {
+				t.Fatal("draft lost")
+			}
+			if id == "" || id != b.ArtistID() {
+				t.Fatal("artist identity changed")
+			}
+		}}
+}

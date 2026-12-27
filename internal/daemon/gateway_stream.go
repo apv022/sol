@@ -87,6 +87,17 @@ func (d *Daemon) reserve(ctx context.Context, domain string, allow func(gatewayG
 	if e == nil || !e.grant.Enabled || len(e.streams) >= 48 || !allow(e.grant) || d.validateGrant(e.grant) != nil {
 		return GatewayRoute{}, nil, nil, false
 	}
+	if e.grant.isRelay() {
+		// Charge each new relay reservation independently on both devices.
+		if time.Since(e.since) >= time.Minute {
+			e.since = time.Now()
+			e.attempts = 0
+		}
+		if e.attempts >= 120 {
+			return GatewayRoute{}, nil, nil, false
+		}
+		e.attempts++
+	}
 	if e.streams == nil {
 		e.streams = map[*gatewayOp]context.CancelFunc{}
 	}
@@ -121,6 +132,11 @@ func (d *Daemon) publicRequest(w http.ResponseWriter, req *http.Request, addr st
 		return
 	}
 	defer done()
+	if route.isRelay() {
+		relay := gateway.Relay{Policy: route.policy(), AccessHash: route.AccessHash, Peer: func(setup context.Context) (net.Conn, error) { return d.gatewayConn(setup, route, false) }}
+		relay.ServeHTTP(w, req.WithContext(ctx))
+		return
+	}
 	// Dial exactly one upgraded stream. Disable connection reuse and redirects.
 	// Do not use a regular network dialer even when the peer is unavailable.
 	tr := &http.Transport{DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32 << 10, ResponseHeaderTimeout: 2 * time.Minute, DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
@@ -161,6 +177,9 @@ func (d *Daemon) checkGateway(ctx context.Context, s gatewayStatus) gatewayStatu
 		s.Detail = "TLS configured; peer accepted the grant and reached its service"
 	}
 	s.State = "verified"
+	if s.isRelay() {
+		s.Detail += " (TCP only, relay handshake not tested)"
+	}
 	if err != nil {
 		s.State = "unavailable"
 		s.Detail = "Check that both ends are enabled, policies match and service is running"
@@ -199,6 +218,9 @@ func (d *Daemon) peerGateway(w http.ResponseWriter, r *http.Request) {
 	// gateway. Parse and reauthorize one bounded HTTP exchange at home.
 	one := &gatewayListener{Conn: &bufConn{Conn: conn, r: rw.Reader}, done: make(chan struct{})}
 	origin := gateway.Origin(route.Port)
+	if route.isRelay() {
+		origin = gateway.Relay{Policy: route.policy(), AccessHash: route.AccessHash, Port: route.Port}
+	}
 	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A slow header must not retain rights across a service or membership change.
 		g := &d.gateway
@@ -211,10 +233,14 @@ func (d *Daemon) peerGateway(w http.ResponseWriter, r *http.Request) {
 		}
 		origin.ServeHTTP(w, r)
 	})
+	var handler http.Handler = checked
+	if !route.isRelay() {
+		handler = route.policy().Wrap(checked, false)
+	}
 	srv := &http.Server{
 		DisableGeneralOptionsHandler: true,
 		BaseContext:                  func(net.Listener) context.Context { return ctx },
-		Handler:                      route.policy().Wrap(checked, false),
+		Handler:                      handler,
 		MaxHeaderBytes:               32 << 10, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 15 * time.Minute, WriteTimeout: 15 * time.Minute, ErrorLog: log.New(io.Discard, "", 0),
 	}
 	srv.SetKeepAlivesEnabled(false)

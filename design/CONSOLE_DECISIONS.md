@@ -5,8 +5,7 @@ role identifies work a device should do. Enabling it grants no additional
 authority to that device, its visitors, or the apps it hosts. Continue to
 use [Sol identity](IDENTITY.md), the [admin boundary](ADMIN.md) and the
 [app API](API.md). Keep the normal personal experience available without
-configuring a server. The relay discussion below is a design constraint
-for future work. This decision adds no relay implementation.
+configuring a server. The [relay route](CONSOLE_RELAYS.md) carries a separately installed relay. Sol does not implement a relay or issue a Nostr identity.
 
 ## What informed this choice
 
@@ -78,9 +77,9 @@ forged identity headers must never reach personal UI, admin, app-internal
 operations or another host. Verify that switching a role, restarting or
 updating the app cannot silently create a route.
 
-## Future Nostr relay and media boundary
+## Nostr relay and media boundary
 
-A Nostr relay would be a separate service with its own storage and policy.
+A Nostr relay is a separate service with its own storage and policy.
 A generic route cannot provide the following protocol behavior on its own.
 
 * [NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md)

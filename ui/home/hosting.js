@@ -1,15 +1,18 @@
 // Hosting data and private token file locations stay in this view, outside Home's cache.
-import { html, raw } from '/sol.js';
+import { html, raw, render } from '/sol.js';
+import { access, relayNotice, relayInfo } from './relay.js';
 
 const rows = v => Array.isArray(v) ? v : [];
 const networkName = key => key === 'onion' ? 'Tor onion' : 'I2P';
 const policy = r => (r.access === 'public' ? 'Public' : 'Token required') + ' · ' +
-  (r.mode === 'read' ? 'Read only' : 'Writes allowed');
+  access(r.mode);
 const same = (a, b) => a && b && ['id','network','address','service','port','prefix','mode','access','limit','rate','enabled']
   .every(k => a[k] === b[k]);
 const selected = yes => yes ? raw('selected') : '';
 const interruptible = op => op === 'check' || op === 'node';
 const disabled = yes => yes ? raw('disabled') : '';
+
+const endpoint = r => r.mode === 'nostr' ? 'ws://' + r.address + r.prefix : r.address;
 
 function card(r, busy, check) {
   const button = (op, title, cls = '') => html`<button type="button" class="${cls}" data-hosting="${op}" data-id="${r.id}"
@@ -25,12 +28,13 @@ function card(r, busy, check) {
       ${r.since ? html`<span class="row-sub wraps">${Number(r.requests || 0).toLocaleString()} completed · ${Number(r.bytes_out || 0).toLocaleString()} response bytes since <time>${r.since}</time></span>` : ''}
       <span class="row-sub wraps" role="status">${r.detail}</span>
       ${check ? html`<span class="row-sub wraps" role="status">Last local check · ${check.detail}</span>` : ''}
-      ${r.address ? html`<div class="link-line"><code class="wraps">${r.address}</code>${button('copy', 'Copy', 'plain')}</div>`
+      ${r.address ? html`<div class="link-line"><code class="wraps">${endpoint(r)}</code>${button('copy', 'Copy', 'plain')}</div>`
         : html`<span class="row-sub wraps">Configure your router, then edit this route to add its hostname.</span>`}
       <details data-category="router-${r.id}"><summary>Router setup &amp; access</summary>
         <span class="row-sub wraps">Point your ${networkName(r.network)} service at <code>${r.socket}</code>. Keep that socket private.</span>
         <pre class="router-steps">${r.instructions}</pre>
         ${r.access === 'private' ? html`<span class="row-sub wraps">Send the token from <code>${r.token_file}</code> in the <code>X-Sol-Access</code> header. Keep it out of URLs and logs. Pause to rotate it.</span>` : ''}
+        ${r.mode === 'nostr' ? relayInfo(r.access === 'private') : ''}
         <span class="row-sub wraps">Check tests the local service only. Listening means the socket is open. Test the address separately in a ${networkName(r.network)} client.</span>
       </details>
       <details data-category="events-${r.id}"><summary>Recent requests</summary>
@@ -80,20 +84,22 @@ function editor(dialog, sites, network, old, save) {
     <label>Route ID<input required name="id" pattern="[a-z][a-z0-9\\x2d]{0,23}" maxlength="24" autocapitalize="none"
       placeholder="docs-${network}" value="${old?.id || ''}" ${old ? raw('readonly') : ''}>
       <span class="row-sub">Start with a lowercase letter. Use letters, digits or hyphens.</span></label>
-    ${old?.address ? html`<label>Local website<input name="service" value="${old.service}" readonly>
+    ${old?.address ? html`<label>Local service<input name="service" value="${old.service}" readonly>
       <span class="row-sub wraps">Pinned to port ${old.port}. Use a new route for another service.</span></label>`
-      : html`<label>Local website<select name="service" required><option value="">Choose an HTTP service</option>
+      : html`<label>Local service<select name="service" required><option value="">Choose an HTTP service</option>
       ${sites.map(s => html`<option value="${s.name}" ${selected(old?.service === s.name && old.port === s.port)}>${s.name} · Port ${s.port}</option>`)}</select></label>`}
     <label>Router hostname<input name="address" autocapitalize="none" spellcheck="false" placeholder="…${suffix}"
       value="${old?.address || ''}" ${old?.address ? raw('readonly') : ''}>
       <span class="row-sub wraps">Leave blank for setup instructions. Once saved, a hostname is fixed. Use a new route to change it.</span></label>
-    <label>Path prefix<input required name="prefix" value="${old?.prefix || '/'}" autocapitalize="none" spellcheck="false">
-      <span class="row-sub">Use / for all paths or a prefix like /docs.</span></label>
+    <label><span data-path>Path prefix</span><input required name="prefix" value="${old?.prefix || '/'}" autocapitalize="none" spellcheck="false">
+      <span class="row-sub" data-http>Use / for all paths or a prefix like /docs.</span></label>
     <label>Who can connect<select name="access">
       <option value="private">Private · Require X-Sol-Access</option>
       <option value="public" ${selected(old?.access === 'public')}>Public · Anyone with the address</option></select></label>
     <label>Requests<select name="mode"><option value="read">Read only</option>
-      <option value="full" ${selected(old?.mode === 'full')}>Allow writes</option></select></label>
+      <option value="full" ${selected(old?.mode === 'full')}>Allow writes</option>
+      <option value="nostr" ${selected(old?.mode === 'nostr')}>Nostr relay · WebSocket</option></select></label>
+    <p class="flush muted" data-relay hidden></p>
     <div class="host-limits"><label>Concurrent<input name="limit" type="number" min="1" max="64" required value="${old?.limit ?? 8}"></label>
       <label>Requests/min<input name="rate" type="number" min="1" max="600" required value="${old?.rate ?? 60}"></label></div>
     <p class="flush muted">Keep sign-in on your service. Each route has its own access rules. Sol leaves your router configuration unchanged.</p>
@@ -102,6 +108,16 @@ function editor(dialog, sites, network, old, save) {
   </form>`, (d, close) => {
     d.querySelector('[data-no]').onclick = close;
     const form = d.querySelector('form'), submit = form.querySelector('[type=submit]');
+    function hints() {
+      const relay = form.elements.mode.value === 'nostr';
+      form.querySelector('[data-path]').textContent = relay ? 'Exact WebSocket path' : 'Path prefix';
+      form.querySelector('[data-http]').hidden = relay;
+      const note = form.querySelector('[data-relay]');
+      note.hidden = !relay;
+      if (relay) render(note, relayNotice(form.elements.access.value === 'private'));
+    }
+    hints();
+    form.oninput = hints;
     form.onsubmit = async e => {
       e.preventDefault();
       if (submit.disabled) return;
@@ -156,7 +172,7 @@ export function createHosting({ admin, draw, dialog, confirmDialog, toast, fail,
       return domains.filter(r => r.role === role).map(r => {
         const peer = rows(gateway.peers).find(p => p.device === r.device && p.person === r.person);
         return html`<span class="row-sub wraps"><strong>${label}</strong> · ${r.domain}${r.prefix} · ${r.state}<br>
-          ${r.service} · ${role === 'origin' ? 'Port ' + r.port : r.listen} · ${r.mode === 'read' ? 'Read only' : 'Writes allowed'} · ${peer?.name || r.device}</span>`;
+          ${r.service} · ${role === 'origin' ? 'Port ' + r.port : r.listen} · ${access(r.mode)} · ${peer?.name || r.device}</span>`;
       });
     }
     return html`<div class="page gateway hosting">${pageHead('Hosting', reload, '#/settings')}
@@ -165,13 +181,13 @@ export function createHosting({ admin, draw, dialog, confirmDialog, toast, fail,
         <a data-item data-chevron href="#/sharing"><span class="grow"><strong>Private Share</strong>
           <span class="row-sub wraps">Encrypted access for your devices and selected contacts. No public route.</span></span></a>
         <div data-item><span class="grow"><strong>Host</strong>
-          <span class="row-sub wraps">Serve the same website over HTTPS, Tor and I2P on this device. Approve each route separately.</span></span></div>
+          <span class="row-sub wraps">Serve a website or Nostr relay over HTTPS, Tor and I2P on this device. Approve each route separately.</span></span></div>
         <div data-item><span class="grow"><strong>Publish</strong> · Unavailable here
-          <span class="row-sub wraps">Hosting never announces a URL. A Nostr announcement needs an explicit event from your app. These HTTP routes do not support WebSocket relays.</span></span></div>
+          <span class="row-sub wraps">Hosting never announces a URL. A Nostr announcement needs an explicit event from your app. A WebSocket route only provides access to a relay.</span></span></div>
       </div>
         ${nodes().length ? html`<h3 class="group-title">App nodes</h3>
           ${nodes().map(h => nodeCard(h, results.get(JSON.stringify(h)), pending))}` : ''}
-        <h3 class="group-title">Websites on this device</h3>
+        <h3 class="group-title">HTTP services on this device</h3>
         <div class="list section">
           ${sites.length ? sites.map(s => {
             const count = routes().filter(r => r.service === s.name && r.port === s.port).length +
@@ -195,7 +211,7 @@ export function createHosting({ admin, draw, dialog, confirmDialog, toast, fail,
       ${status ? html`<h3 class="group-title">Tor &amp; I2P</h3>
         <div class="list section"><div data-item><span class="grow">
           <strong class="row-title wraps">Use your own router</strong>
-          <span class="row-sub wraps">Add separate addresses for the same website. Each route starts paused. Set up Tor or I2P separately, then enable and test each address.</span>
+          <span class="row-sub wraps">Add separate addresses for one service. Each route starts paused. Set up Tor or I2P separately, then enable and test each address.</span>
           ${status.issue ? html`<span class="row-sub wraps" role="status">${status.issue}</span>` : ''}
         </span></div>
         ${status.supported && sites.length ? html`<div data-item class="wrap gw-actions">
@@ -279,13 +295,13 @@ export function createHosting({ admin, draw, dialog, confirmDialog, toast, fail,
       return;
     }
     if (!r) return;
-    if (op === 'copy') return copy(r.address);
+    if (op === 'copy') return copy(endpoint(r));
     if (op === 'pause' || op === 'check') return apply(op, r, {id});
     const run = () => session === epoch && apply(op, r, {id, confirm:id});
     if (op === 'resume' && !r.enabled && r.address) {
       sheet = confirmDialog({ title:'Enable ' + id + '?', action:'Enable', run,
         text: html`<strong class="wraps">${r.address}${r.prefix}</strong><br>${r.service} · Port ${r.port} · ${policy(r)}<br>
-        ${r.access === 'public' ? 'Anyone with this address can send requests without a Sol login.' : 'Clients need the X-Sol-Access token.'}
+        ${r.mode === 'nostr' ? relayNotice(r.access === 'private') : r.access === 'public' ? 'Anyone with this address can send requests without a Sol login.' : 'Clients need the X-Sol-Access token.'}
         Keep the website’s own sign-in and permissions enabled.` });
     } else if (op === 'rotate' && !r.enabled && r.access === 'private') {
       sheet = confirmDialog({ title:'Rotate token for ' + id + '?', action:'Rotate', run,

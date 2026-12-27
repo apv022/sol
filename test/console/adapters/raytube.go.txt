@@ -1,0 +1,32 @@
+package adopter
+
+import (
+	"testing"
+
+	"github.com/apv022/raytube"
+)
+
+func example(t *testing.T) demo {
+	dir := t.TempDir()
+	open := func() *raytube.App {
+		a, err := raytube.New(raytube.Config{Data: dir})
+		check(t, err)
+		return a
+	}
+	a := open()
+	t.Cleanup(a.ClosePublic)
+	c, err := a.CreateChannel("sample", "Disposable channel", "")
+	check(t, err)
+	return demo{"raytube", "watch", "/c/" + c.ID + "/catalog.json", "/studio", a.Status(),
+		func(addr string) error { _, err := a.ServePublic(addr); return err },
+		a.ClosePublic,
+		func() {
+			a.Stop()
+			b := open()
+			defer b.Stop()
+			channels := b.Channels()
+			if len(channels) != 1 || channels[0].ID != c.ID || channels[0].Name != c.Name {
+				t.Fatal("channel state changed")
+			}
+		}}
+}

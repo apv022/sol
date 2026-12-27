@@ -77,6 +77,9 @@ func (d *Daemon) tokenFile(g consoleGrant) string {
 }
 func (d *Daemon) plan(g consoleGrant) (hosting.PlanInfo, error) {
 	p := gateway.Policy{Prefix: g.Prefix, Mode: g.Mode}
+	if g.Mode == "nostr" {
+		p.Mode = "read"
+	} // Reuse path grammar only. Relay enforces exact equality.
 	if !routeID.MatchString(g.ID) || !handleID.MatchString(g.Handle) || !serviceNameRe.MatchString(g.Service) || g.Access != "private" && g.Access != "public" || g.Limit < 1 || g.Limit > 64 || g.Rate < 1 || g.Rate > 600 || p.ValidateRoute() != nil || g.Enabled && g.Address == "" {
 		return hosting.PlanInfo{}, sol.Errorf("bad_request", "check route name, policy, limit (1–64) and rate (1–600)")
 	}
@@ -243,6 +246,7 @@ func (w *routeResponse) Write(p []byte) (int, error) {
 	w.written += int64(n)
 	return n, err
 }
+func (w *routeResponse) RecordUpgrade()              { w.code = 101 }
 func (w *routeResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (d *Daemon) listenConsole(e *consoleEntry) error {
@@ -263,6 +267,9 @@ func (d *Daemon) listenConsole(e *consoleEntry) error {
 	}
 	g := e.consoleGrant
 	forward := gateway.ConsoleHandler(gateway.Policy{Domain: g.Address, Prefix: g.Prefix, Mode: g.Mode}, g.Port)
+	if g.Mode == "nostr" {
+		forward = gateway.Relay{Policy: gateway.Policy{Domain: g.Address, Prefix: g.Prefix, Mode: g.Mode}, Overlay: true, Port: g.Port}
+	}
 	s := &http.Server{ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 3 * time.Minute, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 16384, DisableGeneralOptionsHandler: true, ErrorLog: log.New(io.Discard, "", 0)}
 	ctx, cancel := context.WithCancel(d.ctx)
 	e.cancel = cancel
@@ -286,6 +293,10 @@ func (d *Daemon) listenConsole(e *consoleEntry) error {
 			defer c.Unlock()
 			if w.code == 0 {
 				w.code = 502
+			}
+			// net/http never reports StateClosed after hijack.
+			if w.code == 101 {
+				e.active.Add(-1)
 			}
 			e.requests++
 			e.bytesOut += w.written

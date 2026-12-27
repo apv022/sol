@@ -713,7 +713,7 @@ async function manualUpdate(id) {
 
 const hosting = createHosting({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy });
 const atHosting = () => !locked && route.name === 'settings' && route.id === 'hosting';
-const gateway = createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead });
+const gateway = createGateway({ admin, draw, dialog, confirmDialog, toast, fail, pageHead, copy });
 const atGateway = () => !locked && route.name === 'settings' && route.id === 'gateway';
 
 function refreshHosting() {
@@ -740,7 +740,7 @@ function settingsView() {
     <section class="section"><h3 class="group-title">Browser sessions</h3><div class="list">${list(st.sessions).map((b) => html`<div data-item><span class="row-icon">${ic('globe')}</span><span class="grow"><span class="row-title">${b.client || b.name || 'Browser'}</span><span class="row-sub">Last used ${relTime(b.last_used)}</span></span>${b.current ? html`<span class="badge tint">This browser</span>${inApp ? '' : html`<button type="button" data-act="logout">Sign out of this browser</button>`}` : html`<button type="button" class="danger" data-act="revoke-session" data-id="${b.id}">Revoke</button>`}</div>`)}</div></section>
     `, 'name avatar photo sign out logout revoke')}
     <a class="category-link" href="#/apps" data-filter="Apps Home installed pinned shortcuts locations default device">${ic('grid')}Apps &amp; Home${ic('chevron')}</a>
-    <a class="category-link" href="#/settings/hosting" data-filter="Hosting Public Gateway HTTPS domain website publishing service route ingress Tor onion I2P">${ic('globe')}Hosting${ic('chevron')}</a>
+    <a class="category-link" href="#/settings/hosting" data-filter="Hosting Public Gateway HTTPS Nostr WebSocket WSS relay domain website publishing service route ingress Tor onion I2P">${ic('globe')}Hosting${ic('chevron')}</a>
     ${category('updates', 'refresh', 'Updates & about', 'Check for new versions of Sol and apps', html`
     ${updateView()}
     <section class="section"><h3 class="group-title">About</h3><div class="list"><div data-item><span class="grow">Version</span><span class="muted">${st.version ? `Sol ${st.version}` : 'Unknown'}</span></div></div></section>

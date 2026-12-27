@@ -1,0 +1,165 @@
+// Only the test owns this adapter. Neither application ships its node actions.
+package adopter
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/apv022/sol/sdk/go/sol"
+)
+
+type demo struct {
+	app, service, probe, denied string
+	detail                      any
+	start                       func(string) error
+	stop, reopen                func()
+}
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNodeAdapter(t *testing.T) {
+	d := example(t)
+	detail, err := json.Marshal(d.detail)
+	check(t, err)
+	if json.Unmarshal(detail, new(sol.NodeStatus)) == nil {
+		t.Fatal("legacy detailed status accepted")
+	}
+	file, err := os.ReadFile("../app.json")
+	check(t, err)
+	m, err := sol.ParseManifest(file)
+	check(t, err)
+	if m.ID != d.app || m.Operator != nil {
+		t.Fatal("review app contract again")
+	}
+	// Reserve a disposable fixed port and prove start refuses collisions.
+	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	check(t, err)
+	defer busy.Close()
+	prefix := m.ID + ".console."
+	n := &sol.NodeSpec{Status: prefix + "status", Start: prefix + "start", Stop: prefix + "stop", Health: prefix + "health", Port: busy.Addr().(*net.TCPAddr).Port, Capacity: 4, StorageBytes: 1048576, BandwidthBytesPerSecond: 65536, IdentityVolume: "identity", DataVolume: "library"}
+	m.Operator = &sol.OperatorSpec{Service: d.service, Description: "Public listener", Node: n}
+	for _, name := range []string{n.Start, n.Stop, n.Status, n.Health} {
+		effect := sol.EffectRead
+		if name == n.Start || name == n.Stop {
+			effect = sol.EffectWrite
+		}
+		m.Actions = append(m.Actions, sol.ActionSpec{Name: name, Effect: effect, Input: &sol.Schema{Type: "object"}})
+	}
+	raw, err := json.Marshal(m)
+	check(t, err)
+	m, err = sol.ParseManifest(raw)
+	check(t, err)
+	actions := sol.NewActions(m)
+	addr := "127.0.0.1:" + strconv.Itoa(m.Operator.Node.Port)
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	probe := func(path string) int {
+		res, err := client.Get("http://" + addr + path)
+		if err != nil {
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	running := false
+	defer d.stop()
+	for _, name := range []string{n.Start, n.Stop, n.Status, n.Health} {
+		actions.Handle(name, func(ctx context.Context, c sol.Call) (any, error) {
+			// This test simulates trusted SDK headers on a private control socket.
+			if !c.Caller.Self || c.Caller.Device != "local" || c.Caller.IsAgent() || c.Caller.App != "" {
+				return nil, sol.Errorf("forbidden", "owner only")
+			}
+			if !c.DryRun {
+				switch name {
+				case n.Start:
+					if !running {
+						if err := d.start(addr); err != nil {
+							return nil, sol.Errorf("unavailable", "listener unavailable")
+						}
+						running = true
+					}
+				case n.Stop:
+					if running {
+						d.stop()
+						running = false
+					}
+				}
+			}
+			return sol.NodeStatus{Running: running, Healthy: running && probe(d.probe) == 200}, nil
+		})
+	}
+	call := func(name, role string, code int, want bool) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/_sol/actions/"+name, strings.NewReader("{}"))
+		r.Header.Set("Sol-Self", "1")
+		r.Header.Set("Sol-Device", "local")
+		switch role {
+		case "guest":
+			r.Header.Del("Sol-Self")
+		case "peer":
+			r.Header.Set("Sol-Device", "other")
+		case "agent":
+			r.Header.Set("Sol-Agent", "fixture")
+		case "app":
+			r.Header.Set("Sol-App", "fixture")
+		case "dry":
+			r.Header.Set("Sol-Dry-Run", "1")
+		}
+		w := httptest.NewRecorder()
+		actions.ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatalf("%s %s got %d, want %d", name, role, w.Code, code)
+		}
+		if code == 200 {
+			var s sol.NodeStatus
+			check(t, json.Unmarshal(w.Body.Bytes(), &s))
+			if s.Running != want || s.Healthy != want {
+				t.Fatalf("%s unexpected state %+v", name, s)
+			}
+		}
+	}
+	call(n.Start, "owner", 503, false)
+	check(t, busy.Close())
+	for _, role := range []string{"guest", "peer", "agent", "app"} {
+		call(n.Start, role, 403, false)
+	}
+	call(n.Start, "dry", 200, false)
+	if probe(d.probe) != 0 {
+		t.Fatal("unexpected listener")
+	}
+	call(n.Status, "owner", 200, false)
+	call(n.Start, "owner", 200, true)
+	call(n.Start, "owner", 200, true)
+	call(n.Health, "owner", 200, true)
+	for _, path := range []string{d.denied, "/_sol/actions/" + n.Start} {
+		if code := probe(path); code != 404 && code != 403 && code != 405 {
+			t.Fatalf("unexpected %s response %d", path, code)
+		}
+	}
+	res, err := client.Post("http://"+addr+"/_sol/actions/"+n.Stop, "application/json", strings.NewReader("{}"))
+	check(t, err)
+	res.Body.Close()
+	if res.StatusCode != 404 && res.StatusCode != 403 && res.StatusCode != 405 {
+		t.Fatalf("control POST returned %d", res.StatusCode)
+	}
+	call(n.Stop, "agent", 403, false)
+	call(n.Status, "owner", 200, true)
+	call(n.Stop, "owner", 200, false)
+	call(n.Stop, "owner", 200, false)
+	if probe(d.probe) != 0 {
+		t.Fatal("listener survived stop")
+	}
+	d.reopen()
+}

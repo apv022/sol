@@ -13,7 +13,7 @@ const node = () => ({ person: 'owner', device: 'local', linux: true, cert_dir: '
 
 function fixture(snapshot = node()) {
   const page = document.createElement('main'), sheet = document.createElement('section');
-  const calls = [], issues = [];
+  const calls = [], issues = [], copied = [];
   let run;
   const admin = createAdmin({fetch: async (path, init) => {
     assert.equal(path, '/admin/v1/actions/call');
@@ -25,7 +25,7 @@ function fixture(snapshot = node()) {
       { ...snapshot.routes[0], state: 'verified', detail: 'Grant matched' } : {};
     return new Response(JSON.stringify(result));
   }});
-  const gateway = createGateway({ admin, pageHead: () => '', draw: () => render(page, gateway.view()),
+  const gateway = createGateway({ admin, copy: text => copied.push(text), pageHead: () => '', draw: () => render(page, gateway.view()),
     toast() {}, fail: err => issues.push(err.message),
     dialog(title, content, setup) {
       render(sheet, content);
@@ -36,7 +36,7 @@ function fixture(snapshot = node()) {
     confirmDialog(opts) { run = opts.run; },
   });
   const click = op => gateway.click({ gateway: op, domain: ['edge', 'origin'].includes(op) ? undefined : domain });
-  return { gateway, page, sheet, calls, click, confirm: () => run(), issues };
+  return { gateway, page, sheet, calls, copied, click, confirm: () => run(), issues };
 }
 
 test('Gateway grants bind a contact device and an HTTP registration without a raw share', async () => {
@@ -140,4 +140,67 @@ test('A slow gateway check cannot delay pause or restore stale verification', as
   await Promise.all([pause, probe]);
   assert.ok(!f.page.textContent.includes('verified'));
   assert.ok(f.page.querySelector('[data-gateway=edit]'));
+});
+
+test('Private relay digests bind both roles without sending the clipboard credential', async () => {
+  const { copyNewToken } = await import('../relay.js');
+  let token;
+  const digest = await copyNewToken(value => { token = value; });
+  assert.ok(/^[0-9a-f]{64}$/.test(token));
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  assert.equal(digest, 'sha256:' + [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2,'0')).join(''));
+  await assert.rejects(copyNewToken(() => { throw new Error('denied'); }));
+  for (const role of ['origin','edge']) {
+    const f = fixture();
+    await f.gateway.refresh();
+    f.click(role);
+    const form = f.sheet.querySelector('form'), fields = form.elements;
+    assert.equal(fields.mode.value, 'read');
+    fields.contact.value = '0';
+    fields.domain.value = domain;
+    fields.service.value = 'site';
+    fields.mode.value = 'nostr-private';
+    fields.prefix.value = '/relay';
+    fields.mode.dispatchEvent(new Event('input', {bubbles:true}));
+    assert.ok(form.textContent.includes('X-Sol-Access') && fields.digest.required);
+    assert.equal(!!form.querySelector('[data-token]'), role === 'origin');
+    fields.digest.value = token;
+    await form.onsubmit({preventDefault() {}});
+    assert.equal(f.calls.length,1);
+    fields.digest.value = digest;
+    await form.onsubmit({preventDefault() {}});
+    assert.equal(f.calls[1].args.access_hash,digest.slice(7));
+    assert.equal(f.calls[1].args.mode,'nostr-private');
+    assert.equal(f.calls[1].args.prefix,'/relay');
+    assert.ok(!JSON.stringify(f.calls).includes(token));
+  }
+});
+
+test('Changed relay digest invalidates approval and switching to public never retains a credential', async () => {
+  const s = node(), f = fixture(s);
+  s.routes = [{...origin, mode:'nostr-private', access_hash:'a'.repeat(64)}];
+  await f.gateway.refresh();
+  f.click('resume');
+  s.routes[0].access_hash = 'b'.repeat(64);
+  await f.confirm();
+  assert.ok(f.calls.every(c => c.action === 'sol.gateway.status'));
+  f.click('edit');
+  const form = f.sheet.querySelector('form'), fields = form.elements;
+  assert.equal(fields.digest.value,'sha256:' + 'b'.repeat(64));
+  fields.mode.value = 'nostr-public';
+  fields.mode.dispatchEvent(new Event('input',{bubbles:true}));
+  assert.ok(fields.digest.disabled && form.textContent.includes('reads and writes'));
+  await form.onsubmit({preventDefault() {}});
+  const set = f.calls.find(c => c.action === 'sol.gateway.set');
+  assert.equal(set.args.mode, 'nostr-public');
+  assert.ok(!('access_hash' in set.args));
+});
+
+test('Edge relay copies the configured port and exact path separately from the digest', async () => {
+  const s = node(), f = fixture(s);
+  s.routes = [{...origin, role:'edge', listen:'127.0.0.1:8443', mode:'nostr-private', access_hash:'f'.repeat(64)}];
+  await f.gateway.refresh();
+  f.click('url');
+  f.click('digest');
+  assert.deepEqual(f.copied,['wss://' + domain + ':8443/docs','sha256:' + 'f'.repeat(64)]);
 });

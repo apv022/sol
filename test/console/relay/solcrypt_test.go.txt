@@ -1,0 +1,18 @@
+// Run inside an archive of the pinned SolCrypt revision. No real profile.
+package solcrypt
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestGatewayDisposableNote(t *testing.T) {
+	s := newShop(t)
+	s.share()
+	event := s.signs(s.asks("sign_event", "", s.unsigned(1, "[]", "Disposable public event")))
+	data, err := json.Marshal(event)
+	if err != nil || os.WriteFile("event.json", data, 0600) != nil {
+		t.Fatal("temporary note")
+	}
+}

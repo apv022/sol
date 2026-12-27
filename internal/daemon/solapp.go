@@ -349,7 +349,7 @@ func (d *Daemon) callSol(ctx context.Context, c sol.ActionCall) (out json.RawMes
 		route := GatewayRoute{
 			Role: args["role"], Domain: args["domain"], Person: args["peer"],
 			Device: args["device"], Service: args["service"], Prefix: args["prefix"],
-			Mode: args["mode"], Listen: args["listen"], Confirm: args["confirm"],
+			AccessHash: args["access_hash"], Mode: args["mode"], Listen: args["listen"], Confirm: args["confirm"],
 		}
 		if res, err = d.GatewayAction(ctx, strings.TrimPrefix(c.Action, gatewayPrefix), route, c.DryRun); err != nil {
 			return nil, true, err

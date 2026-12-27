@@ -112,8 +112,8 @@ Consider Tor client authorization as an additional router barrier. **Public**
 admits strangers without a route credential. Both modes require application
 access controls. Read permits GET, HEAD and Git fetch. Full permits writes.
 A route cannot guarantee that a GET is side-effect free. Avoid method
-overrides and unsafe endpoints. WebSocket upgrades are refused. This cannot
-serve a Nostr relay. HTTP inside the overlay does not provide browser HTTPS
+overrides and unsafe endpoints. Ordinary HTTP grants reject WebSockets. The separate
+[Nostr route](CONSOLE_RELAYS.md) supports exact-path upgrades. HTTP inside the overlay does not provide browser HTTPS
 features or protect traffic from a compromised router.
 
 Each overlay listener limits concurrent connections and requests per minute
