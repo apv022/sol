@@ -1,5 +1,9 @@
 # TASKS.md
 
+## Sol Nostr
+- [x] Register the personal Nostr reader in Apps alongside other builtins. Preserve external registrations and removal markers. Keep relay operation in Console, with no automatic subscription or publication.
+- [ ] Check a physical Android device and an installed compatible signer after distribution.
+
 ## Home review branch
 
 - [x] Bundle four original Home wallpapers, start new profiles on Solstice and preserve uploaded pictures and legacy defaults. Test both orientations, offline selection, upgrades and CLI settings.

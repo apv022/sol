@@ -6,11 +6,13 @@ tmp=$(mktemp -d)
 trap 'find "$tmp" -depth -delete' EXIT
 ln -s "$PWD/ui" "$tmp/ui"
 ln -s "$PWD/sdk" "$tmp/sdk"
-for id in files notes photos tasks calendar; do
+for id in files notes photos tasks calendar nostr; do
   dir=$(go list -f '{{.Dir}}' "github.com/apv022/sol-$id")
   dest="$tmp/apps/$id"
   mkdir -p "$dest"
-  ln -s "$dir/ui" "$dir/test" "$dest"
+  ln -s "$dir/test" "$dest"
+  if [ -d "$dir/ui" ]; then ln -s "$dir/ui" "$dest"; fi
+  if [ -d "$dir/web" ]; then ln -s "$dir/web" "$dest"; fi
   if [ -d "$dir/testdata" ]; then ln -s "$dir/testdata" "$dest"; fi
 done
 go build -o "$tmp/browser" ./cmd/browsertest

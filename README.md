@@ -30,6 +30,8 @@ devices. Every app action is also available to a script or AI agent through scop
 An always-on computer can keep your files available when other devices are asleep, but it is
 optional. A paired computer that hosts an app is still your computer, not a public app server.
 
+Open **Apps → Your apps → Sol Nostr** for the personal Nostr reader and publisher. It starts offline. Choose your relays and a compatible external signer before publication. Your Sol identity and contacts stay separate. Pin the app in Apps for a Home shortcut. [How Sol Nostr is bundled](design/BUNDLES.md#sol-nostr).
+
 <p align="center">
   <img src="docs/media/tour.gif" alt="Sol: home, Files with the viewer, Notes, Tasks and Calendar" width="860">
 </p>
@@ -125,7 +127,7 @@ is skipped to protect its custom data directory and paired-device allowlist.
 | Installed component | Local update path |
 |---|---|
 | Sol on Linux or macOS | `sol update --check`, then `sol update`. Run `sol restart` when safe. SSH over Sol can disconnect. Reauthorize Linux System routing in Devices if needed. |
-| Files, Photos, Notes, Calendar, Tasks | Ship with Sol. Use `sol update` and restart. |
+| Files, Photos, Notes, Calendar, Tasks, Sol Nostr | Ship with Sol. Use `sol update` and restart. |
 | Standalone Raygent | `raygent update --check`, then `raygent update`. This checks the raw binary against the signed checksum list. |
 | Standalone Ares or RayTube | `ares update` or `raytube update` with optional `--check`. These require a current GitHub CLI with access to the official attestation and matching release commit. RayTube is Linux-only. |
 | Installed Sol bundles for Raygent, Raychat, SolCrypt, Ares | `sol update --app raygent --check`, then `sol update --app raygent`. Substitute `raychat`, `solcrypt` or `ares`. Uses the running local daemon and the same signed offer as Settings. Does not update separately unpacked launchers, browser extensions or native messaging hosts. |

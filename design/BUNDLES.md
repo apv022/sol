@@ -1,8 +1,8 @@
 # Default apps
 
-A regular `make build` links Files, Photos, Notes, Tasks and Calendar. Raygent is installed separately. The first build downloads Go modules. End users need only the Sol binary. The release build also embeds Tor. No app checkout, package installation, provider login or network request is required to start the bundled UIs.
+A regular `make build` links Files, Photos, Notes, Tasks, Calendar and Sol Nostr. Raygent is installed separately. The first build downloads Go modules. End users need only the Sol binary. The release build also embeds Tor. No app checkout, package installation, provider login or network request is required to start the bundled UIs.
 
-Each app owns its manifest, UI, tests and data format. The Go module versions in go.mod and checksums in go.sum select the source. No sibling checkout or replace directive is needed. The extracted apps use the public Sol SDK, shared UI kit and embedded JavaScript. Their source history through 22f7656 is in this repo under apps/. Standalone repos are github.com/apv022/sol-files, sol-photos, sol-notes, sol-tasks and sol-calendar. Raygent lives at github.com/apv022/raygent.
+Each app owns its manifest, UI, tests and data format. The Go module versions in go.mod and checksums in go.sum select the source. No sibling checkout or replace directive is needed. The extracted apps use the public Sol SDK, shared UI kit and embedded JavaScript. Their source history through 22f7656 is in this repo under apps/. Standalone repos are github.com/apv022/sol-files, sol-photos, sol-notes, sol-tasks, sol-calendar and sol-nostr. Raygent lives at github.com/apv022/raygent.
 
 ## Updating an app
 
@@ -28,3 +28,9 @@ hosted updates.
 Before shipping an external app release, verify the actual installed package and a paired device
 on the target hardware. For Raygent, verify model configuration, tool isolation and remote
 execution separately from its scripted offline demo.
+
+## Sol Nostr
+
+The client is a regular builtin with ID `nostr`. It appears under **Apps → Your apps**, independently of Console relay hosting. Pin it there for a Sol Home shortcut. On Android use the app's menu to add an Android home screen shortcut. The launcher reads the same app registration. No separate APK, signed app directory entry or new publisher is required. A previous removal or a separately installed app takes precedence.
+
+The app starts offline and anonymous. A compatible external signer and selected write relay are required for publication. There is no private key entry, automatic contact import, relay enrollment or automatic network access. Private Console routes requiring a custom access header are unsupported. The built-in client does not introduce a signing bridge in the Android WebView.

@@ -7,7 +7,7 @@ import (
 
 func TestDefaultApps(t *testing.T) {
 	all := All()
-	for _, id := range []string{"files", "notes", "photos", "calendar", "tasks"} {
+	for _, id := range []string{"files", "notes", "photos", "calendar", "tasks", "nostr"} {
 		b := all[id]
 		m, err := sol.ParseManifest(b.Manifest)
 		if err != nil {

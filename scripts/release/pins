@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Resolve only public, canonical heads. Never accept a ref or command from dispatch.
 set -euo pipefail
-for app in sol-files sol-notes sol-photos sol-tasks sol-calendar; do
+for app in sol-files sol-notes sol-photos sol-tasks sol-calendar sol-nostr; do
  pin=$(cd sol && go list -m -f '{{.Version}}' github.com/apv022/"$app")
  old=${pin##*-}
  url=https://github.com/apv022/$app.git
