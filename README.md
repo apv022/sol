@@ -32,14 +32,19 @@ optional. A paired computer that hosts an app is still your computer, not a publ
 
 Open **Apps → Your apps → Sol Nostr** for the personal Nostr reader and publisher. It starts offline. Choose your relays and a compatible external signer before publication. Your Sol identity and contacts stay separate. Pin the app in Apps for a Home shortcut. [How Sol Nostr is bundled](design/BUNDLES.md#sol-nostr).
 
+**A trip across three devices.** Pin apps from **Apps → Your apps**, open the Lisbon checklist in Notes and compare the itinerary with Calendar. The Inbox keeps pending requests in view.
+
 <p align="center">
-  <img src="docs/media/tour.gif" alt="Sol: home, Files with the viewer, Notes, Tasks and Calendar" width="860">
+<a href="docs/tour/sol-home-dark.webp"><img src="docs/tour/sol-home-dark.webp" alt="Home with six pinned apps and two approval requests" width="75%"></a>
+<a href="docs/tour/sol-phone-home-dark.webp"><img src="docs/tour/sol-phone-home-dark.webp" alt="Sol Home shortcuts at phone width" width="21%"></a>
 </p>
 
-| | |
-|---|---|
-| <img src="docs/media/home-light.png" alt="Sol home screen" width="420"> | <img src="docs/media/files-viewer.png" alt="Files with its image viewer" width="420"> |
-| <img src="docs/media/notes.png" alt="Notes" width="420"> | <img src="docs/media/calendar-week.png" alt="Calendar, week view" width="420"> |
+<p align="center">
+<a href="docs/tour/sol-notes-light.webp"><img src="docs/tour/sol-notes-light.webp" alt="Trip checklist with Markdown preview" width="48%"></a>
+<a href="docs/tour/sol-calendar-light.webp"><img src="docs/tour/sol-calendar-light.webp" alt="A week of plans" width="48%"></a>
+</p>
+
+*Sol 0.3.42 in Chromium with fictional contacts and files. The local build uses loopback TCP for app connections. [See the full tour](https://solarae.io/sol/).*
 
 > **This is a beta.** It is tested by its author on Linux, an Android emulator and
 > an Android phone. There is no iOS app. macOS builds exist but are lightly tested; Windows runs
@@ -182,10 +187,10 @@ version alone doesn't prove data arrived.
 | **Calendar** | day, week, month and list views, time zones, repeats, alerts, shared calendars, invites | synced feed (CRDT) | `.ics` in and out, plus a read-only `.ics` subscription file for desktop calendar apps |
 
 <p align="center">
-  <img src="docs/media/phone-home.png" alt="Sol on a phone" width="190">
-  <img src="docs/media/phone-files.png" alt="Files on a phone" width="190">
-  <img src="docs/media/phone-calendar.png" alt="Calendar on a phone" width="190">
-  <img src="docs/media/phone-notes.png" alt="Notes on a phone" width="190">
+<a href="docs/tour/sol-phone-files-light.webp"><img src="docs/tour/sol-phone-files-light.webp" alt="Files" width="23%"></a>
+<a href="docs/tour/sol-phone-photos-light.webp"><img src="docs/tour/sol-phone-photos-light.webp" alt="Photos" width="23%"></a>
+<a href="docs/tour/sol-phone-calendar-light.webp"><img src="docs/tour/sol-phone-calendar-light.webp" alt="Calendar" width="23%"></a>
+<a href="docs/tour/sol-phone-notes-light.webp"><img src="docs/tour/sol-phone-notes-light.webp" alt="Notes" width="23%"></a>
 </p>
 
 Each app does one thing and stands alone: removable and replaceable without touching the others.
@@ -205,6 +210,10 @@ Sol's core installer.
 
 | App | Use | Where to start |
 |---|---|---|
+| Ares | Music on this device or an Anchor | [Listening guide](https://solarae.io/ares/) |
+| Freeman Market | In-person checkout with Practice mode | [Install on Sol](https://solarae.io/freeman-market/#install) |
+| Gitbox | Git hosting and review | [Setup](https://github.com/apv022/gitbox) |
+| RayTube | Video channels and mirrors | [Linux release](https://github.com/apv022/Raytube/releases/latest) |
 | Raygent | Personal AI assistant and coding runner | [Setup and model configuration](https://github.com/apv022/raygent#get-started) |
 | SolCrypt | Encrypted password vault, autofill and Nostr signing | [Install and browser setup](https://github.com/apv022/solcrypt#download) |
 | Raychat | Messaging over Sol | [Setup and local demo](https://github.com/apv022/raychat) |
