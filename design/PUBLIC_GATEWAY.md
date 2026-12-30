@@ -37,7 +37,7 @@ sol gateway status --json
 
 ## Approve on both ends
 
-In **Console → Gateway** on each machine, check the contact and device. At home choose **Grant a service** (register HTTP under Console → Services first). On the VM choose **Add HTTPS route**. Use the same domain, service name, path and mode. Review, confirm by typing the domain, then choose Enable at home and on the VM. **Check** verifies the current route. The page also shows active requests and supports pause, edit and removal. Keep the VM UI loopback-only. The equivalent CLI uses the opposite contact's person and device IDs from status. Run `sol gateway set --help` for schema or add `--dry-run` for a preview.
+In **Console → Gateway** on each machine, check the contact and device. At home choose **Grant a service** (register HTTP under Console → Services first). On the VM choose **Add HTTPS route**. Use the same domain, service name, path and mode. Save both routes paused. After installing the certificate, choose Enable at home and on the VM and review each confirmation. **Check** verifies the current route. The page also shows active requests and supports pause, edit and removal. Keep the VM UI loopback-only. The equivalent CLI uses the opposite contact's person and device IDs from status. Run `sol gateway set --help` for schema or add `--dry-run` for a preview.
 
 ```sh
 # home
@@ -79,6 +79,15 @@ sol gateway remove --domain git.example.com
 ```
 
 Remove unused DNS, ingress rules and VM resources separately. If compromised, revoke the contact, rotate app secrets and TLS key, and pair a fresh identity. Before upgrading pause both ends, back up the private state securely, use the normal signed Sol update on each host and recheck before resume. Before downgrade remove grants on both ends so a later upgrade cannot reactivate old settings. Restore only a known-good compatible version and review grants again. Never run two copies of one identity.
+
+## Rehearse a hostname change before Google Cloud cutover
+
+1. In Console → Gateway, keep the current route intact. A domain identifies a grant and cannot be renamed. Create a second origin grant and matching edge route for the new name. For a new GCE VM, pair its fresh identity first and verify both IDs. On the same VM, reuse the exact listen address. Install the new name’s own PEM pair.
+2. Test with harmless content and read access first. Enable the new origin grant and edge route, run Check and use the curl example above with the new hostname and candidate IP before changing DNS. Verify the expected page, a denied out-of-scope path, application login, redirects and peer reconnection after restart. A successful Check alone does not verify these.
+3. Keep both names active only if both are authorized. After an approved DNS change, verify from an independent network. Pause the old origin first, then its edge. Retain the old configuration and valid certificate through the rollback window.
+4. To roll back, restore the old grant and edge and verify the old URL. Restore any changed DNS and application canonical URL. Pause the new grant and edge and confirm the candidate no longer serves content. For unintended exposure revoke the affected origin immediately, before any recovery steps.
+
+Run `python3 test/gateway/rotation.py ./bin/sol` for a local rehearsal with disposable certificates, two hostnames on one listener, a rejected key permission change and rollback. Use the loopback prerequisites below.
 
 ## Repeatable isolated checks
 

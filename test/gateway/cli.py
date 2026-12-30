@@ -194,12 +194,12 @@ def drill(stack):
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", ca,
             "-days", "2", "-subj", "/CN=" + DOMAIN, "-addext", "subjectAltName=DNS:" + DOMAIN)
 
-    def set_route(node, mode, *extra, fail=False):
+    def set_route(node, mode, *extra, device=None, fail=False):
         peer = node.gateway("status")["peers"][0]
         listen = ["--listen", address] if node == edge else []
         return node.gateway("set", *domain, "--role", node.role, "--confirm", DOMAIN, "--service", "demo",
                             "--prefix", "/" if GITBOX else "/demo.git", "--mode", mode, "--peer", peer["person"],
-                            "--device", peer["device"], *listen, *extra, fail=fail)
+                            "--device", device or peer["device"], *listen, *extra, fail=fail)
 
     def check():
         return edge.gateway("check", *domain)["state"] == "verified"
@@ -214,6 +214,8 @@ def drill(stack):
                    "-o", os.devnull, "--cacert", ca, "--resolve", resolve, *args, "https://" + authority + path)
 
     for node in origin, edge:
+        # A real contact person paired with our own device must be refused.
+        set_route(node, "read", device=node.gateway("status")["device"], fail=True)
         set_route(node, "read", "--dry-run")
         assert not node.gateway("status")["routes"]
         assert not set_route(node, "read")["enabled"]

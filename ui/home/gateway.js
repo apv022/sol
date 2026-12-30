@@ -118,7 +118,8 @@ function editor(s, role, old, dialog, save) {
   }
   return dialog(title, html`<form class="form gw-form" autocomplete="off">
     <p class="flush muted">${origin ? 'As a manager on this device, allow one gateway to serve this HTTP service.' : 'On the Linux VM, match the grant on the origin. Each domain needs its own certificate.'}</p>
-    <label>Domain<input name="domain" required value="${old?.domain || ''}" placeholder="code.example.org" autocapitalize="none" spellcheck="false" maxlength="253" ${old ? raw('readonly') : ''}></label>
+    <label>Domain<input name="domain" required value="${old?.domain || ''}" placeholder="code.example.org" autocapitalize="none" spellcheck="false" maxlength="253" ${old ? raw('readonly') : ''}>
+      ${old ? html`<span class="row-sub wraps">To change the domain, create a new grant and HTTPS route on both devices. Test the new domain before retiring the old one.</span>` : ''}</label>
     <label>${origin ? 'Gateway' : 'Origin'} device<select name="contact" required>
       <option value="">Choose a contact’s device</option>
       ${contacts.map((p, i) => html`<option value="${i}" ${selected(p.person === old?.person && p.device === old?.device)}>${p.name} · ${p.device.slice(-10)}</option>`)}

@@ -34,6 +34,8 @@
 
 ## Public Gateway
 
+- [ ] Verify the hostname rotation hint and [rollback drill](design/PUBLIC_GATEWAY.md#rehearse-a-hostname-change-before-google-cloud-cutover) on a Linux release runner. The loopback CLI drill passed with the TCP app API and in-process apps. Unix socket creation was denied on the review host, blocking the stock daemon and full checks. Repeat the complete paired browser lifecycle before release.
+
 - [x] Add paired, service-scoped origin grants and Linux HTTPS routes with local CLI and Settings management. Exercise separate home, gateway and visitor networks, Git clone and authenticated push, renewal, restart and revocation. Provider DNS and public CA validation remain operator steps. See [operations](design/PUBLIC_GATEWAY.md).
 
 ## Notes proportions

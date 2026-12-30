@@ -156,6 +156,8 @@ def run():
             p.screenshot(path=role + '-form.png')
             form.locator('[type=submit]').click()
             p.locator('[data-gateway=edit]').click()
+            assert not form.locator('[name=domain]').is_editable()
+            form.get_by_text('To change the domain', exact=False).wait_for()
             assert form.locator('[name=service]').input_value() == 'manual'
             form.locator('[name=prefix]').fill('/docs')
             form.locator('[type=submit]').click()
