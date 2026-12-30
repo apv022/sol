@@ -44,8 +44,29 @@ jobs:
           SOL_NO_BROWSER: '1'
         run: |
           bash scripts/release/test
-          source_id=$(bash scripts/release/proof capture)
+          # The release proof stays in Signed Latest on main. Check the pinned source here.
+          test "$(git rev-parse HEAD)" = "84f25ddfcd2c912f53e7d2b94ed82c42c9a4e74c"
+          git diff --exit-code HEAD
+          test "$(git write-tree)" = "249f296952136d1612e6e795ef0f6ea5bdd3df09"
           go mod verify
           bash android/test/run.sh
           make browser-test
-          test "$source_id" = "$(bash scripts/release/proof capture)"
+          git diff --exit-code HEAD
+          test "$(git write-tree)" = "249f296952136d1612e6e795ef0f6ea5bdd3df09"
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 84f25ddfcd2c912f53e7d2b94ed82c42c9a4e74c
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash android/test/upgrade/run
