@@ -1,0 +1,51 @@
+name: Console isolated validation
+on:
+  push:
+    branches: [validation/console-https-rotation]
+permissions:
+  contents: read
+jobs:
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 84f25ddfcd2c912f53e7d2b94ed82c42c9a4e74c
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build unmodified candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "84f25ddfcd2c912f53e7d2b94ed82c42c9a4e74c"
+          make build
+      - name: Paired CLI and hostname rollback
+        run: |
+          python3 -B test/gateway/cli.py ./bin/sol
+          python3 -B test/gateway/rotation.py ./bin/sol
+      - name: Paired Console in Chromium
+        if: success() || failure()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/console"
+          source "$RUNNER_TEMP/console/bin/activate"
+          pip install playwright==1.55.0
+          ln -s "$(command -v google-chrome)" "$VIRTUAL_ENV/bin/chromium"
+          python3 -Bu test/console/browser.py ./bin/sol
+      - name: Local checks
+        if: success() || failure()
+        run: make check
+      - name: Unsigned release checks
+        if: success() || failure()
+        env:
+          GOWORK: 'off'
+          SOL_NO_BROWSER: '1'
+        run: |
+          bash scripts/release/test
+          source_id=$(bash scripts/release/proof capture)
+          go mod verify
+          bash android/test/run.sh
+          make browser-test
+          test "$source_id" = "$(bash scripts/release/proof capture)"
