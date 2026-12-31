@@ -1,5 +1,9 @@
 # TASKS.md
 
+## Android documentation sync
+
+- [x] Rejoin the Android subtree and merge the original sol-mobile README and phone tour commit. Verified that the Android split matches sol-mobile main at 28ecc97746a573eab34ddbff4190c9b77eeb9578.
+
 ## Sol Nostr
 - [x] Register the personal Nostr reader in Apps alongside other builtins. Preserve external registrations and removal markers. Keep relay operation in Console, with no automatic subscription or publication.
 - [ ] Check a physical Android device and an installed compatible signer after distribution.
