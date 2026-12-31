@@ -3,7 +3,7 @@
 <h1 align="center">Sol for Android</h1>
 
 <p align="center"><b>Your own private network of devices and people, in your pocket.</b><br>
-The full <a href="https://github.com/apv022/sol">Sol</a> node on your phone: Files, Notes, Tasks and Calendar,
+The full <a href="https://github.com/apv022/sol">Sol</a> node on your phone: Files, Photos, Notes, Tasks and Calendar,
 synced directly with your other devices and the people you add.<br>
 No account, no server, no push service.</p>
 
@@ -16,11 +16,20 @@ No account, no server, no push service.</p>
 </p>
 
 <p align="center">
-<a href="https://solarae.io/sol-mobile/">Website</a> ·
+<a href="https://solarae.io/sol/#android">Website</a> ·
 <a href="https://github.com/apv022/sol-mobile/releases/latest">Download APK</a> ·
 <a href="https://solarae.io/sol/docs/">Docs</a> ·
 <a href="https://github.com/apv022/sol">Sol (desktop and server)</a>
 </p>
+
+<p align="center">
+<a href="docs/tour/sol-phone-home-dark.webp"><img src="docs/tour/sol-phone-home-dark.webp" alt="Home shortcuts and approvals" width="23%"></a>
+<a href="docs/tour/sol-phone-photos-dark.webp"><img src="docs/tour/sol-phone-photos-dark.webp" alt="Landscape gallery" width="23%"></a>
+<a href="docs/tour/sol-phone-notes-dark.webp"><img src="docs/tour/sol-phone-notes-dark.webp" alt="A travel checklist" width="23%"></a>
+<a href="docs/tour/sol-phone-calendar-dark.webp"><img src="docs/tour/sol-phone-calendar-dark.webp" alt="Agenda" width="23%"></a>
+</p>
+
+*Sol 0.3.42 at phone width in Chromium, using a local loopback build and sample data. The Android notification and long-press examples below show the native system controls.*
 
 The phone can also share its folder, send files to a person, and approve what an agent asks for,
 from a notification.
@@ -277,7 +286,7 @@ debug). The node restarts with the app and keeps its identity, contacts and file
   What changes the phone or the node is Home's alone: `reset`, `solnetVpn`, `wifiDirect`, `ble`,
   `installUpdate`, `addToHomeScreen`, `pinHostedApp`, the shortcut and access controls. Calendar
   sync is for Home and Calendar):
-  - Use the [SDK](../design/API.md#android-client-capabilities) `shareFile(url, mime, name)` from a user gesture in a local app declaring `share-file`. The older direct bridge is for Files compatibility. Both require one-use approval for one same-origin
+  - Use the [SDK](https://github.com/apv022/sol/blob/main/design/API.md#android-client-capabilities) `shareFile(url, mime, name)` from a user gesture in a local app declaring `share-file`. The older direct bridge is for Files compatibility. Both require one-use approval for one same-origin
     `/raw?path=…` URL (optionally `v`, `download=1`; no other host, path, parameter or earlier
     version). The shell fetches just that file into `cache/share/<id>/<name>` (at most 256 MB, one
     copy at a time, a copy no newer share replaced is dropped after an hour or at the next
